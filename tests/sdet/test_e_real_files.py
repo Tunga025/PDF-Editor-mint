@@ -1,4 +1,4 @@
-"""TC-121..129: problems found by running the program on public PDF test collections, rebuilt as small files."""
+"""TC-121..129 and 155: problems found by running the program on public PDF test collections, rebuilt as small files."""
 import pymupdf
 from PySide6.QtWidgets import QApplication
 
@@ -166,3 +166,19 @@ def test_outlined_bold(cat, raw):
     d.set_text(0, item(d, "Edit this line"), [[Run("แก้แล้ว", size=14)]], (60, 100))
     changed = sum(abs(a - b) > 60 for a, b in zip(before, pixels(d, 0, 4, spot)))
     assert changed < 0.02 * len(before), "แก้บรรทัดอื่นแล้ว ตัวหนาแบบวาดเส้นขอบหนาผิดไปจากเดิม"
+
+
+@case(155, GROUP, "แก้บรรทัดหนึ่งในหน้าที่มีเส้นคั่นเป็นรูปฝังแบบเก่า", "เส้นคั่นยังอยู่")
+def test_inline_picture(cat, raw):
+    def draw(page):
+        page.insert_text((60, 100), "Edit this line", fontsize=14)
+        page.insert_text((60, 160), "Other line", fontsize=14)
+        last = page.get_contents()[-1]
+        line = b"\nq 400 0 0 8 60 600 cm\nBI/CS[/I/RGB 1<0000AA0000AA>]/W 1/H 1/BPC 1 ID\n@\nEI\nQ\n"
+        page.parent.update_stream(last, page.parent.xref_stream(last) + line)
+    d = Document(cat, raw("line.pdf", draw))
+    spot = (60, 234, 460, 242)
+    before = dark(d, spot)
+    assert before > 1000
+    d.set_text(0, item(d, "Edit this line"), [[Run("แก้แล้ว", size=14)]], (60, 100))
+    assert dark(d, spot) > 0.9 * before, "แก้บรรทัดอื่นแล้วเส้นคั่นหายไปจากหน้า"
