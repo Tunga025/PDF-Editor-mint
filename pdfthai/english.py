@@ -359,6 +359,8 @@ _SIGNATURE = {
         "This is a picture of a signature, not a digital signature with a certificate",
     "ยังไม่มีลายเซ็น วาด พิมพ์ชื่อ หรือเลือกรูปก่อน": "There is no signature yet. Draw one, type a name or choose a picture",
     "เซ็นชื่อที่นี่ด้วยเมาส์ ปากกา หรือนิ้ว": "Sign here with the mouse, a pen or a finger",
+    "ไม่พบลายเซ็นในรูปนี้\nลองเซ็นด้วยปากกาสีเข้มขึ้น แล้วถ่ายใหม่":
+        "No signature was found in this picture\nSign with a darker pen and take a new photo",
     "เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ PNG หรือ JPG": "This picture can't be opened. Try a PNG or JPG file",
 }
 

@@ -182,6 +182,12 @@ class TypedSignature(SignatureSource):
         return trimmed(image)
 
 
+def _pictures_to_open() -> str:
+    """The filter for choosing a file. Photos of an iPhone are HEIC, which only some systems can open."""
+    pictures = tr(PICTURE_FILTER)
+    return pictures.replace(")", " *.heic)") if b"heic" in QImageReader.supportedImageFormats() else pictures
+
+
 class PictureSignature(SignatureSource):
     has_ink = False
 
@@ -220,7 +226,7 @@ class PictureSignature(SignatureSource):
         event.acceptProposedAction()
 
     def _choose(self):
-        path, _ = QFileDialog.getOpenFileName(self, tr("เลือกรูปลายเซ็น"), last_folder(), tr(PICTURE_FILTER))
+        path, _ = QFileDialog.getOpenFileName(self, tr("เลือกรูปลายเซ็น"), last_folder(), _pictures_to_open())
         if path:
             self.load(path)
 
@@ -245,6 +251,8 @@ class PictureSignature(SignatureSource):
         if picture is not None:
             self._sample.setPixmap(QPixmap.fromImage(picture.scaled(
                 330, 120, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
+        elif self._original is not None:
+            self._sample.setText(tr("ไม่พบลายเซ็นในรูปนี้\nลองเซ็นด้วยปากกาสีเข้มขึ้น แล้วถ่ายใหม่"))
         self.changed.emit()
 
     def picture(self):

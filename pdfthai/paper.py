@@ -15,6 +15,10 @@ FAINTEST_INK = 185
 SPECK = 0.02            # a part of the ink of the largest piece
 STROKE = 0.25           # a part of the length of the largest piece; longer ones are never specks
 PALEST = 100            # how solid the clearest dot of a piece is at least, from 0 to 255
+QUIET = 12              # shades; grain that is stronger could be taken for ink
+MOST_SMOOTHING = 4      # dots that are made one, at most, to be rid of grain
+MOST_MARKS = 60         # pieces; no signature has more dots and marks, so most of the small ones are grain
+ABOVE_GRAIN = 10        # times the ink of the larger pieces of grain; what has more is a dot of the signature
 FAR = 0.2               # a part of the size of the signature
 
 
@@ -75,16 +79,49 @@ def _on_white(image: QImage) -> QImage:
 
 
 def _evenly_lit(image: QImage) -> QImage:
-    """The picture in grey with the light of the paper divided out, so that all of the paper is white."""
+    """The picture in grey with the light of the paper divided out, so that all of the paper is white.
+
+    Pictures taken in the dark are full of grain. They are smoothed, but no more than it takes.
+    """
     gray = _on_white(image).convertToFormat(QImage.Format.Format_Grayscale8)
     light = _bare_paper(gray).convertToFormat(QImage.Format.Format_RGB32)
     light.invertPixels()
+    even = _divided(gray, light)
+    for dots in range(2, MOST_SMOOTHING + 1):
+        if _grain(_rows(even)) <= QUIET:
+            break
+        even = _divided(_smoothed(gray, dots), light)
+    return even
+
+
+def _divided(gray: QImage, inverted_light: QImage) -> QImage:
     even = gray.convertToFormat(QImage.Format.Format_RGB32)
     painter = QPainter(even)
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_ColorDodge)  # divides by the inverse
-    painter.drawImage(0, 0, light)
+    painter.drawImage(0, 0, inverted_light)
     painter.end()
     return even.convertToFormat(QImage.Format.Format_Grayscale8)
+
+
+def _smoothed(gray: QImage, dots: int) -> QImage:
+    exact, smooth = Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+    few = gray.scaled(max(1, gray.width() // dots), max(1, gray.height() // dots), exact, smooth)
+    return few.scaled(gray.size(), exact, smooth)
+
+
+def _grain(even: bytes) -> int:
+    """How much the shades of the paper differ from dot to dot. Ink covers too little of a picture to count."""
+    return _shade_at(even, 1 / 2) - _shade_at(even, 1 / 6)
+
+
+def _shade_at(even: bytes, part: float) -> int:
+    """The shade that this part of all dots are darker than, or as dark as."""
+    left = part * len(even)
+    for shade in range(256):
+        left -= even.count(shade)
+        if left <= 0:
+            return shade
+    return 255
 
 
 def _outside(image: QImage) -> QImage | None:
@@ -158,13 +195,18 @@ def _near_the_largest(pieces) -> list:
     if len(pieces) < 2:
         return pieces
     amounts = [sum(end - first for _, first, end in piece.runs) for piece in pieces]
-    longest = max(_length(piece.box) for piece, amount in zip(pieces, amounts) if amount > 0.5 * max(amounts))
-    main = [piece.box for piece, amount in zip(pieces, amounts)
-            if amount > SPECK * max(amounts) or _length(piece.box) > STROKE * longest]
+    most = max(amounts)
+    longest = max(_length(piece.box) for piece, amount in zip(pieces, amounts) if amount > 0.5 * most)
+    large = [piece for piece, amount in zip(pieces, amounts)
+             if amount > SPECK * most or _length(piece.box) > STROKE * longest]
+    grain = ABOVE_GRAIN * sorted(amounts)[len(amounts) * 19 // 20] if len(pieces) > MOST_MARKS else 0
+    main = [piece.box for piece in large]
     x0, y0, x1, y1 = min(b.x0 for b in main), min(b.y0 for b in main), max(b.x1 for b in main), max(b.y1 for b in main)
     room = round(FAR * max(x1 - x0, y1 - y0))
-    return [piece for piece in pieces if piece.box.x0 < x1 + room and piece.box.x1 > x0 - room
-            and piece.box.y0 < y1 + room and piece.box.y1 > y0 - room]
+    return large + [piece for piece, amount in zip(pieces, amounts)
+                    if grain < amount <= SPECK * most and _length(piece.box) <= STROKE * longest
+                    and piece.box.x0 < x1 + room and piece.box.x1 > x0 - room
+                    and piece.box.y0 < y1 + room and piece.box.y1 > y0 - room]
 
 
 def _length(box) -> int:

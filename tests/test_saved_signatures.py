@@ -1,6 +1,7 @@
 """Pictures of signatures without what is around the ink, and signatures that are remembered."""
 import random
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,32 @@ def test_dots_near_the_signature_stay_and_dirt_far_away_goes(qt):  # noqa: F811
     p.end()
     ink = trimmed(without_paper(image))
     assert ink.width() < 320 and ink.height() > 80
+
+
+def test_a_grainy_photo_is_quick_and_keeps_only_the_ink(qt):  # noqa: F811
+    image = photo().convertToFormat(QImage.Format.Format_Grayscale8)
+    p = QPainter(image)
+    p.setBrush(QColor("#30303a"))
+    p.drawEllipse(QPointF(400, 180), 6, 6)     # a dot of the signature
+    p.end()
+    dots, shades = random.Random(7), bytearray(image.constBits())
+    grainy = bytes(min(255, max(0, round(shade + dots.gauss(0, 22)))) for shade in shades)
+    grainy = QImage(grainy, WIDE, HIGH, image.bytesPerLine(), QImage.Format.Format_Grayscale8).copy()
+    start = time.perf_counter()
+    ink = trimmed(without_paper(grainy))
+    assert time.perf_counter() - start < 5
+    assert abs(ink.width() - 305) < 12 and 112 < ink.height() < 124  # from the dot down
+
+
+def test_a_picture_without_a_signature_says_so(qt, tmp_path):  # noqa: F811
+    dialog = SignatureDialog(None)
+    for name, image in (("signed", photo()), ("empty", QImage(300, 200, QImage.Format.Format_RGB32))):
+        if name == "empty":
+            image.fill(Qt.GlobalColor.white)
+        image.save(str(tmp_path / f"{name}.png"))
+        dialog.from_picture.load(str(tmp_path / f"{name}.png"))
+    assert dialog.from_picture.picture() is None
+    assert "ไม่พบลายเซ็น" in dialog.from_picture._sample.text() and dialog.from_picture._sample.pixmap().isNull()
 
 
 def signature(color="#1f3a93"):
