@@ -447,10 +447,19 @@ class PdfView(QGraphicsView):
         if not self.fit or not self.pages or self.size() == self._fitted_size:
             return  # the same size means that only a scroll bar came or went
         self._fitted_size = self.size()
-        top = self.mapToScene(0, 0).y()
+        top = self.top()
         getattr(self, self.fit)()
         if self.fit != self.fit_page.__name__:
-            self.verticalScrollBar().setValue(self.verticalScrollBar().value() + self.mapFromScene(QPointF(0, top)).y())
+            self.scroll_to(top)
+
+    def top(self):
+        """How far down the document the upper edge of the view is."""
+        return self.mapToScene(0, 0).y()
+
+    def scroll_to(self, top):
+        """Show the place that top() told."""
+        bar = self.verticalScrollBar()
+        bar.setValue(bar.value() + self.mapFromScene(QPointF(0, top)).y())
 
     def go_to(self, number):
         if 0 <= number < len(self.pages):

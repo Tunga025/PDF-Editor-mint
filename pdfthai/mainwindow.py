@@ -78,7 +78,7 @@ class MainWindow(QMainWindow):
 
     def _build_again(self):
         old = self.view
-        page, mode, new_style, paragraphs = old.current(), old.mode, old.new_style, old.paragraphs
+        top, mode, new_style, paragraphs = old.top(), old.mode, old.new_style, old.paragraphs
         zoom, fit = old.zoom, old.fit
         self._take_down()
         self._build()
@@ -90,7 +90,7 @@ class MainWindow(QMainWindow):
         self.mode_actions[mode].trigger()
         self.view.set_zoom(zoom)
         self.view.fit = fit
-        self.view.go_to(page)
+        self.view.scroll_to(top)
 
     def _take_down(self):
         for bar in (self.tool_bar, self.format_bar):
@@ -289,6 +289,7 @@ class MainWindow(QMainWindow):
     def _menu_button(text, picture):
         button = QToolButton()
         button.setText(text)
+        button.setToolTip(text)  # a narrow window shows only the picture
         button.setIcon(icon(picture))
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
