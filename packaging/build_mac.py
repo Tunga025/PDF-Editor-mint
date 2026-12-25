@@ -4,7 +4,12 @@ One app for Intel and Apple silicon. Needs the universal2 Python from python.org
     pip install pyinstaller==6.22.3 delocate==0.13.0
 The parts are older than on Windows on purpose: these are the last ones that still
 run on Intel Macs and on macOS 12.
+
+macOS warns about the app until Apple has checked it. With a paid Apple Developer account that happens here:
+    MAC_SIGN_NAME   the certificate in the keychain, "Developer ID Application: NAME (TEAM)"
+    MAC_NOTARY_KEY, MAC_NOTARY_KEY_ID, MAC_NOTARY_ISSUER   an App Store Connect API key (path of the .p8 file, two ids)
 """
+import os
 import plistlib
 import re
 import shutil
@@ -68,8 +73,40 @@ def make_app():
             "LSItemContentTypes": ["com.adobe.pdf"]}],
     })
     plist.write_bytes(plistlib.dumps(info))
-    # Changing Info.plist breaks the seal. "-" is a signature without a certificate; Apple silicon needs at least that.
-    run("codesign", "--force", "--deep", "--sign", "-", APP)
+    sign()
+
+
+def sign():
+    """Changing Info.plist broke the seal, so sign again, from the innermost files outwards."""
+    name = os.environ.get("MAC_SIGN_NAME")
+    if not name:  # "-" is a signature without a certificate; Apple silicon needs at least that
+        run("codesign", "--force", "--deep", "--sign", "-", APP)
+        return
+    seal = ("codesign", "--force", "--timestamp", "--options", "runtime", "--sign", name)
+    for f in sorted(APP.rglob("*"), key=lambda f: -len(f.parts)):
+        if not f.is_symlink() and f.is_file() and ".framework" not in str(f) and is_program(f):
+            run(*seal, f)
+    for f in APP.rglob("*.framework"):
+        if not f.is_symlink():
+            run(*seal, f)
+    run(*seal, "--entitlements", HERE / "mac.entitlements", APP)
+
+
+def notarize(image):
+    """Let Apple look for malware, then fasten its approval to the image."""
+    if not os.environ.get("MAC_NOTARY_KEY"):
+        print("not checked by Apple: macOS will warn the first time the app is opened")
+        return
+    run("codesign", "--force", "--timestamp", "--sign", os.environ["MAC_SIGN_NAME"], image)
+    run("xcrun", "notarytool", "submit", image, "--wait", "--key", os.environ["MAC_NOTARY_KEY"],
+        "--key-id", os.environ["MAC_NOTARY_KEY_ID"], "--issuer", os.environ["MAC_NOTARY_ISSUER"])
+    run("xcrun", "stapler", "staple", image)
+    run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose", image)
+
+
+def is_program(f):
+    with f.open("rb") as file:
+        return file.read(4) in (b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe")
 
 
 def check():
@@ -77,7 +114,7 @@ def check():
     bad = []
     count = 0
     for f in APP.rglob("*"):
-        if f.is_symlink() or not f.is_file() or f.open("rb").read(4) not in (b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe"):
+        if f.is_symlink() or not f.is_file() or not is_program(f):
             continue
         count += 1
         chips = subprocess.run(["lipo", "-archs", f], capture_output=True, text=True, check=True).stdout.split()
@@ -115,6 +152,7 @@ def main(out):
     make_app()
     check()
     make_image(Path(out).resolve())
+    notarize(Path(out).resolve())
 
 
 if __name__ == "__main__":
