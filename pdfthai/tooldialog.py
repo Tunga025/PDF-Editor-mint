@@ -7,14 +7,16 @@ from .messages import NAME
 
 
 class ToolDialog(QDialog):
-    """A heading, a form for the options, and the buttons to go on or stop."""
+    """A heading, what the tool will do, a form for the options, and the buttons to go on or stop."""
 
-    def __init__(self, parent, title, go_text):
+    def __init__(self, parent, title, go_text, intro):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(440)
         heading = QLabel(title)
         heading.setObjectName("heading")
+        about = QLabel(intro)
+        about.setWordWrap(True)
         self.form = QFormLayout()
         self.form.setVerticalSpacing(12)
         self.form.setHorizontalSpacing(16)
@@ -30,6 +32,7 @@ class ToolDialog(QDialog):
         self.column.setContentsMargins(20, 18, 20, 18)
         self.column.setSpacing(14)
         self.column.addWidget(heading)
+        self.column.addWidget(about)
         self.column.addLayout(self.form)
         self.column.addLayout(foot)
 

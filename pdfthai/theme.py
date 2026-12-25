@@ -119,10 +119,12 @@ QLabel#heading { font-size: 13pt; font-weight: 600; }
 QLabel#sheet { background: DESK; border-radius: 6px; }
 QFrame#drop { background: PANEL; border: 2px dashed #b4bbd6; border-radius: 14px; }
 QScrollArea#startarea { background: #ffffff; border: 0; }
-QToolButton#tile { background: #ffffff; border: 1px solid LINE; border-radius: 10px; padding: 10px 4px 8px 4px; }
-QToolButton#tile:hover { background: #f1f3fc; border-color: #a9b3e6; }
-QToolButton#tile:pressed { background: WASH; }
-QToolButton#tile:focus { border-color: BLUE; }
+QPushButton#tile { background: #ffffff; border: 1px solid LINE; border-radius: 10px; padding: 0; }
+QPushButton#tile QLabel { background: transparent; }
+QLabel#tool { font-size: 12pt; font-weight: 600; } QLabel#about { font-size: 10.5pt; color: SOFT; }
+QPushButton#tile:hover { background: #f1f3fc; border-color: #a9b3e6; }
+QPushButton#tile:pressed { background: WASH; }
+QPushButton#tile:focus { border-color: BLUE; }
 QTabBar::tab { background: transparent; color: SOFT; border: 0; border-bottom: 2px solid transparent; padding: 7px 16px; }
 QTabBar::tab:selected { color: BLUE; border-bottom-color: BLUE; font-weight: 500; }
 QTabBar::tab:focus { color: DEEP; }

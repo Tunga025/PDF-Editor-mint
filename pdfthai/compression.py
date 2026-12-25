@@ -13,8 +13,32 @@ class CompressionLevel:
     picture_quality: int = 0    # JPEG quality, 1 to 100
 
     def shrink_pictures(self, pdf):
-        if self.picture_dpi:
-            pdf.rewrite_images(dpi_threshold=self.picture_dpi + 10, dpi_target=self.picture_dpi, quality=self.picture_quality)
+        if not self.picture_dpi:
+            return
+        page = _page_with_negative(pdf)
+        before = _colours(pdf, page)
+        pdf.rewrite_images(dpi_threshold=self.picture_dpi + 10, dpi_target=self.picture_dpi, quality=self.picture_quality)
+        if any(abs(old - new) > 40 for old, new in zip(before, _colours(pdf, page))):
+            raise ColoursChanged
+
+
+class ColoursChanged(Exception):
+    """Some versions of MuPDF turn printing pictures that are stored as negatives inside out."""
+
+
+def _page_with_negative(pdf) -> int | None:
+    """The first page with a picture stored as a negative."""
+    return next((page.number for page in pdf for picture in page.get_images()
+                 if pdf.xref_get_key(picture[0], "Decode")[1].replace(" ", "").startswith("[10")), None)
+
+
+def _colours(pdf, page) -> bytes:
+    """The page in a few large dots."""
+    if page is None:
+        return b""
+    pixels = pdf[page].get_pixmap(dpi=36, alpha=False)
+    pixels.shrink(3)
+    return bytes(pixels.samples)
 
 
 LEVELS = (
@@ -32,7 +56,7 @@ def compressed(document, level: CompressionLevel) -> bytes:
         try:
             level.shrink_pictures(pdf)
             return _packed(pdf)
-        except Exception:  # a picture that MuPDF cannot rewrite; the rest can still be packed
+        except Exception:  # a picture that MuPDF cannot rewrite well; the file can still be packed
             pass
     with document.copy() as pdf:
         return _packed(pdf)

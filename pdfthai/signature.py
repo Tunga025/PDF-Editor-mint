@@ -3,7 +3,7 @@ from abc import abstractmethod
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QImageReader, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QTabWidget, QVBoxLayout, QWidget)
 
 from .messages import PICTURE_FILTER
@@ -13,6 +13,7 @@ from .tooldialog import ToolDialog
 INKS = (("น้ำเงิน", "#1f3a93"), ("ดำ", "#111111"))
 SHARPNESS = 4           # picture dots for each dot on the screen
 LARGEST_PICTURE = 1600  # dots along the longer side
+DARKEST_PAPER = 120     # a shade below this is not paper
 
 
 def png_bytes(image: QImage) -> bytes:
@@ -35,14 +36,26 @@ def trimmed(image: QImage) -> QImage | None:
     return image.copy(QRect(left, used[0], right - left, used[-1] - used[0] + 1))
 
 
+def _paper_shade(gray: bytes) -> int:
+    """How light the paper is, from 0 to 255. Photos taken indoors have grey paper."""
+    left = len(gray) * 3 // 10
+    for shade in range(255, DARKEST_PAPER, -1):
+        left -= gray.count(shade)
+        if left <= 0:
+            return shade
+    return 255
+
+
 def without_paper(image: QImage) -> QImage:
     """Turn the light paper of a photographed or scanned signature see-through."""
     image = image.convertToFormat(QImage.Format.Format_ARGB32)
     shades = image.convertToFormat(QImage.Format.Format_Grayscale8)
     width, height = image.width(), image.height()
     gray, gray_stride = bytes(shades.constBits()), shades.bytesPerLine()
-    # From solid ink at a shade of 110 to nothing at 200, so that the edges of the strokes stay smooth.
-    solid = bytes(255 if shade < 110 else 0 if shade > 200 else (200 - shade) * 255 // 90 for shade in range(256))
+    # From solid ink to nothing well below the shade of the paper, so that the edges of the strokes stay smooth.
+    paper = _paper_shade(gray)
+    ink, clear = paper * 110 // 255, paper * 200 // 255
+    solid = bytes(min(255, max(0, (clear - shade) * 255 // (clear - ink))) for shade in range(256))
     data, stride = bytearray(image.constBits()), image.bytesPerLine()
     for y in range(height):
         line = gray[y * gray_stride:y * gray_stride + width].translate(solid)
@@ -217,22 +230,33 @@ class PictureSignature(SignatureSource):
     def __init__(self):
         super().__init__()
         self._original = None
-        choose = QPushButton("เลือกรูปลายเซ็น…")
+        self.setAcceptDrops(True)
+        choose = QPushButton("เลือกรูปลายเซ็นจากเครื่อง…")
         choose.setAutoDefault(False)
         choose.clicked.connect(self._choose)
-        self.clear_paper = QCheckBox("ทำพื้นกระดาษสีขาวให้โปร่งใส")
+        self.clear_paper = QCheckBox("ลบพื้นกระดาษสีขาวออก ให้เหลือแต่ลายเซ็น")
         self.clear_paper.setChecked(True)
         self.clear_paper.toggled.connect(self._show)
-        self._sample = QLabel("ใช้รูปถ่ายหรือสแกนลายเซ็นบนกระดาษขาว")
+        self._sample = QLabel("หรือลากรูปมาวางที่นี่\n\nเซ็นบนกระดาษขาว แล้วถ่ายรูปหรือสแกน\nใช้ไฟล์ PNG หรือ JPG")
         self._sample.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._sample.setMinimumHeight(110)
-        row = QHBoxLayout()
-        row.addWidget(choose)
-        row.addWidget(self.clear_paper)
-        row.addStretch()
+        self._sample.setMinimumHeight(120)
+        area = QFrame()
+        area.setObjectName("drop")
+        inside = QVBoxLayout(area)
+        inside.setContentsMargins(16, 16, 16, 12)
+        inside.addWidget(choose, 0, Qt.AlignmentFlag.AlignHCenter)
+        inside.addWidget(self._sample, 1)
         column = QVBoxLayout(self)
-        column.addLayout(row)
-        column.addWidget(self._sample, 1)
+        column.addWidget(area, 1)
+        column.addWidget(self.clear_paper)
+
+    def dragEnterEvent(self, event):
+        if any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        self.load(next(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()))
+        event.acceptProposedAction()
 
     def _choose(self):
         path, _ = QFileDialog.getOpenFileName(self, "เลือกรูปลายเซ็น", last_folder(), PICTURE_FILTER)
@@ -260,7 +284,7 @@ class PictureSignature(SignatureSource):
         if picture is not None:
             from PySide6.QtGui import QPixmap
             self._sample.setPixmap(QPixmap.fromImage(picture.scaled(
-                400, 110, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
+                330, 120, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
         self.changed.emit()
 
     def picture(self):
@@ -271,12 +295,13 @@ class PictureSignature(SignatureSource):
 
 class SignatureDialog(ToolDialog):
     def __init__(self, parent):
-        super().__init__(parent, "ใส่ลายเซ็น", "เลือกตำแหน่ง")
+        super().__init__(parent, "ใส่ลายเซ็น", "เลือกตำแหน่ง",
+                         "วาด พิมพ์ชื่อ หรือใช้รูปลายเซ็นที่มีอยู่\nแล้วกด เลือกตำแหน่ง เพื่อวางบนหน้าเอกสาร")
         self.sources = QTabWidget()
         self.drawn, self.typed, self.from_picture = DrawnSignature(), TypedSignature(), PictureSignature()
         self.sources.addTab(self.drawn, "วาด")
         self.sources.addTab(self.typed, "พิมพ์ชื่อ")
-        self.sources.addTab(self.from_picture, "ใช้รูป")
+        self.sources.addTab(self.from_picture, "ใช้รูปลายเซ็นของฉัน")
         self.ink = QComboBox()
         self.ink.setMinimumHeight(30)
         for title, color in INKS:

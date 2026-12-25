@@ -4,14 +4,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
-                               QToolButton, QVBoxLayout, QWidget)
+                               QVBoxLayout, QWidget)
 
 from . import LABEL
 from .icons import icon
 from .messages import MAKER, NAME
 from .settings import recent_files
 
-COLUMNS = 4
+COLUMNS = 3
 RECENT_ROWS = 4
 
 
@@ -19,6 +19,47 @@ def _label(text, name):
     label = QLabel(text)
     label.setObjectName(name)
     return label
+
+
+class ToolTile(QPushButton):
+    """A button with a tool's name and, below it, what the tool does."""
+
+    def __init__(self, tool):
+        super().__init__()
+        self.setObjectName("tile")
+        self.setAccessibleName(tool.title)
+        self.setAccessibleDescription(tool.description)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setAutoDefault(False)
+        picture = QLabel()
+        picture.setPixmap(icon(tool.icon).pixmap(QSize(28, 28), self.devicePixelRatioF()))
+        about = _label(tool.description, "about")
+        about.setWordWrap(True)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        words.addWidget(_label(tool.title, "tool"))
+        words.addWidget(about)
+        words.addStretch()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 11, 10, 11)
+        row.setSpacing(12)
+        row.addWidget(picture, 0, Qt.AlignmentFlag.AlignTop)
+        row.addLayout(words, 1)
+        for label in self.findChildren(QLabel):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self.layout().totalHeightForWidth(width)
+
+    def sizeHint(self):
+        width = max(self.width(), 200)
+        return QSize(width, self.heightForWidth(width))
+
+    def minimumSizeHint(self):
+        return QSize(200, self.sizeHint().height())
 
 
 class StartPage(QWidget):
@@ -54,7 +95,7 @@ class StartPage(QWidget):
 
     def _work_area(self, tools):
         body = QWidget()
-        body.setMaximumWidth(760)
+        body.setMaximumWidth(860)
         column = QVBoxLayout(body)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(12)
@@ -111,17 +152,7 @@ class StartPage(QWidget):
         return grid
 
     def _tile(self, tool):
-        tile = QToolButton()
-        tile.setObjectName("tile")
-        tile.setText(tool.title)
-        tile.setIcon(icon(tool.icon))
-        tile.setIconSize(QSize(28, 28))
-        tile.setToolTip(tool.description)
-        tile.setAccessibleDescription(tool.description)
-        tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        tile.setMinimumHeight(82)
-        tile.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        tile = ToolTile(tool)
         tile.clicked.connect(lambda: self.toolWanted.emit(tool))
         return tile
 

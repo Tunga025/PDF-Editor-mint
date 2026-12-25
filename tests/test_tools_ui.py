@@ -1,10 +1,10 @@
 """The tools as a person uses them: tiles, menus, windows and what happens when something goes wrong."""
 import pymupdf
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QColor, QDropEvent, QImage, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QToolButton
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
 
 from pdfthai import tools
 from pdfthai.crashguard import CrashGuard
@@ -66,9 +66,9 @@ def page_texts(document):
 
 def test_every_tool_describes_itself_and_has_a_tile(qt):  # noqa: F811
     window = ui.MainWindow(Catalogue(), load_fonts=False)
-    tiles = [b for b in window.stack.widget(0).findChildren(QToolButton) if b.objectName() == "tile"]
-    assert [t.text() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 12
-    assert all(t.description and not t.icon.isspace() for t in tools.TOOLS)
+    tiles = [b for b in window.stack.widget(0).findChildren(QPushButton) if b.objectName() == "tile"]
+    assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 12
+    assert all(len(t.description.split("\n")) == 2 and not t.icon.isspace() for t in tools.TOOLS)
     assert [a.text() for a in window.tools_menu.actions()] == [t.title for t in tools.TOOLS]
 
 
@@ -329,3 +329,22 @@ def test_crash_guard_tells_once_and_writes_it_down(five, monkeypatch, told):
     text = open(guard._log.name, encoding="utf-8").read()
     assert "first" in text and "again" in text
 
+
+
+@pytest.mark.parametrize("paper", [255, 178])
+def test_photo_of_a_signature_loses_its_paper(qt, tmp_path, paper):  # noqa: F811
+    photo = QImage(400, 200, QImage.Format.Format_RGB32)
+    photo.fill(QColor(paper, paper, paper - 6))
+    painter = QPainter(photo)
+    painter.fillRect(100, 80, 200, 12, QColor(25, 35, 95))
+    painter.end()
+    photo.save(str(tmp_path / "ลายเซ็น.jpg"), quality=90)
+    dialog = SignatureDialog(None)
+    dialog.sources.setCurrentWidget(dialog.from_picture)
+    files_dropped = QMimeData()
+    files_dropped.setUrls([QUrl.fromLocalFile(str(tmp_path / "ลายเซ็น.jpg"))])
+    dialog.from_picture.dropEvent(QDropEvent(QPointF(9, 9), Qt.DropAction.CopyAction, files_dropped,
+                                             Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    picture = dialog.picture()
+    assert abs(picture.width() - 200) < 6 and abs(picture.height() - 12) < 6
+    assert picture.pixelColor(100, 6).alpha() == 255

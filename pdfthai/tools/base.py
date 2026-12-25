@@ -17,7 +17,7 @@ class Tool(ABC):
     """
 
     title: str
-    description: str
+    description: str  # what it does for the person, in two short lines
     icon: str
     needs_document = True
 

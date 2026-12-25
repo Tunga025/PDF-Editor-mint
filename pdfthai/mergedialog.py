@@ -35,6 +35,7 @@ class MergeDialog(QDialog):
         remove.clicked.connect(self._remove)
         up.clicked.connect(lambda: self._move(-1))
         down.clicked.connect(lambda: self._move(1))
+        about = QLabel("เพิ่มไฟล์ที่ต้องการ เรียงลำดับ แล้วกด รวมไฟล์ จะได้ PDF ไฟล์ใหม่ 1 ไฟล์ ไฟล์เดิมไม่เปลี่ยน")
         side = QHBoxLayout()
         for b in (add, remove, up, down):
             b.setAutoDefault(False)
@@ -54,6 +55,7 @@ class MergeDialog(QDialog):
         box = QVBoxLayout(self)
         box.setContentsMargins(18, 18, 18, 18)
         box.setSpacing(12)
+        box.addWidget(about)
         box.addLayout(side)
         box.addWidget(self.table)
         box.addLayout(foot)

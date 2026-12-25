@@ -16,7 +16,7 @@ from .base import Tool, ask_new_file, confirmed
 
 class NewDocument(Tool):
     title, icon = "เริ่มจากหน้าเปล่า", "blank"
-    description = "สร้างเอกสารใหม่แล้วพิมพ์ข้อความลงไป"
+    description = "สร้างเอกสารใหม่ที่ว่างอยู่\nแล้วพิมพ์ข้อความเอง"
     needs_document = False
 
     def run(self, window):
@@ -25,7 +25,7 @@ class NewDocument(Tool):
 
 class Merge(Tool):
     title, icon = "รวมไฟล์", "merge"
-    description = "รวม PDF และรูปภาพหลายไฟล์เป็นไฟล์เดียว"
+    description = "นำ PDF หรือรูปหลายไฟล์\nมาต่อเป็นไฟล์เดียว"
     needs_document = False
 
     def run(self, window):
@@ -34,7 +34,8 @@ class Merge(Tool):
 
 class SplitDialog(ToolDialog):
     def __init__(self, parent, page_count):
-        super().__init__(parent, "แยกไฟล์", "เลือกโฟลเดอร์…")
+        super().__init__(parent, "แยกไฟล์", "เลือกโฟลเดอร์…",
+                         "แบ่งเอกสารนี้เป็นหลายไฟล์ เลือกวิธีแบ่ง แล้วเลือกโฟลเดอร์ที่จะเก็บ")
         self._page_count = page_count
         self.every_few = QRadioButton("แยกทุก")
         self.by_ranges = QRadioButton("แยกตามช่วงหน้า")
@@ -75,7 +76,7 @@ class SplitDialog(ToolDialog):
 
 class Split(Tool):
     title, icon = "แยกไฟล์", "split"
-    description = "แบ่งเอกสารเป็นหลายไฟล์ ตามจำนวนหน้าหรือช่วงหน้า"
+    description = "แบ่งไฟล์เดียวเป็นหลายไฟล์\nเช่น ไฟล์ละ 1 หน้า"
 
     def run(self, window):
         document = window.document
@@ -98,10 +99,11 @@ class Split(Tool):
 
 class ExtractDialog(ToolDialog):
     def __init__(self, parent, page_count, current, marked):
-        super().__init__(parent, "แยกหน้า", "บันทึกเป็นไฟล์ใหม่…")
+        super().__init__(parent, "แยกหน้า", "บันทึกเป็นไฟล์ใหม่…",
+                         "บอกหน้าที่ต้องการ แล้วบันทึกหน้าเหล่านั้นเป็นไฟล์ใหม่ 1 ไฟล์")
         self.scope = PageScope(page_count, current, marked, every_page=False)
         self.form.addRow("หน้าที่ต้องการ", self.scope)
-        self.add_note("หน้าที่เลือกจะรวมอยู่ในไฟล์ใหม่ไฟล์เดียว ไฟล์เดิมไม่เปลี่ยน")
+        self.add_note("ไฟล์เดิมไม่เปลี่ยน ยังมีครบทุกหน้า")
 
     def problem(self):
         return self.scope.problem()
@@ -109,7 +111,7 @@ class ExtractDialog(ToolDialog):
 
 class ExtractPages(Tool):
     title, icon = "แยกหน้า", "extract"
-    description = "เก็บเฉพาะหน้าที่ต้องการเป็นไฟล์ใหม่"
+    description = "เลือกเฉพาะหน้าที่ต้องการ\nเก็บเป็นไฟล์ใหม่ 1 ไฟล์"
 
     def run(self, window):
         dialog = ExtractDialog(window, window.document.page_count, window.view.current(), window.pages.selected())
@@ -123,7 +125,8 @@ class ExtractPages(Tool):
 
 class CompressDialog(ToolDialog):
     def __init__(self, parent, size):
-        super().__init__(parent, "บีบอัดไฟล์", "บีบอัด")
+        super().__init__(parent, "บีบอัดไฟล์", "บีบอัด",
+                         "ทำให้ไฟล์เล็กลง ยิ่งเล็กมาก รูปในไฟล์ยิ่งคมชัดน้อยลง")
         self._choices = QButtonGroup(self)
         for number, level in enumerate(compression.LEVELS):
             button, hint = QRadioButton(level.title), QLabel(level.hint)
@@ -150,7 +153,7 @@ class CompressDialog(ToolDialog):
 
 class Compress(Tool):
     title, icon = "บีบอัดไฟล์", "compress"
-    description = "ลดขนาดไฟล์ให้ส่งและเก็บได้ง่ายขึ้น"
+    description = "ทำให้ขนาดไฟล์เล็กลง\nส่งต่อได้ง่ายขึ้น"
 
     def run(self, window):
         before = compression.current_size(window.document)
@@ -181,7 +184,8 @@ class Compress(Tool):
 
 class PasswordDialog(ToolDialog):
     def __init__(self, parent):
-        super().__init__(parent, "ใส่รหัสผ่าน", "บันทึกเป็นไฟล์ใหม่…")
+        super().__init__(parent, "ใส่รหัสผ่าน", "บันทึกเป็นไฟล์ใหม่…",
+                         "สร้างไฟล์ใหม่ที่ล็อกไว้ ทุกครั้งที่เปิด ต้องพิมพ์รหัสผ่านนี้")
         self.password, self.again = self._secret_box(), self._secret_box()
         self.show_typed = QCheckBox("แสดงรหัสผ่าน")
         self.show_typed.toggled.connect(self._show_or_hide)
@@ -220,7 +224,7 @@ class PasswordDialog(ToolDialog):
 
 class SetPassword(Tool):
     title, icon = "ใส่รหัสผ่าน", "lock"
-    description = "ล็อกไฟล์ให้เปิดได้เฉพาะคนที่มีรหัสผ่าน"
+    description = "ล็อกไฟล์ไว้ คนที่จะเปิด\nต้องพิมพ์รหัสผ่านก่อน"
 
     def run(self, window):
         dialog = PasswordDialog(window)

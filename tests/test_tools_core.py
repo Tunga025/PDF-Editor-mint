@@ -161,3 +161,39 @@ def test_errors_for_programmers_become_plain_words():
     from pdfthai.messages import explained
     assert "เสียหาย" in explained("<pymupdf.mupdf.FzErrorSyntax; proxy of <Swig Object>")
     assert explained(ValueError("ไฟล์นี้ไม่มีหน้าเลย")) == "ไฟล์นี้ไม่มีหน้าเลย"
+
+
+@pytest.mark.parametrize("plan, contents", [([0, 2], [(1, "a", 0), (2, "c", 1)]), ([2, 0], [(1, "a", 1), (2, "c", 0)])])
+def test_extracted_pages_keep_their_links_and_contents(tmp_path, plan, contents):
+    source = pages(tmp_path, 4)
+    source.doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "page": 2, "to": pymupdf.Point(50, 300), "from": pymupdf.Rect(60, 90, 200, 110)})
+    source.doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "page": 3, "to": pymupdf.Point(0, 0), "from": pymupdf.Rect(60, 190, 200, 210)})
+    source.doc.set_toc([[1, "a", 1], [2, "b", 2], [3, "c", 3], [1, "d", 4]])
+    source.save(tmp_path / "linked.pdf")
+    linked = Document(CAT, tmp_path / "linked.pdf")
+    linked.extract_pages(plan, tmp_path / "part.pdf")
+    part = Document(CAT, tmp_path / "part.pdf")
+    links = part.doc[plan.index(0)].get_links()
+    assert [(link["page"], round(link["to"].y)) for link in links] == [(plan.index(2), 300)]
+    assert part.contents() == contents
+
+
+@pytest.mark.parametrize("kind", ["words", "picture"])
+@pytest.mark.parametrize("rotation", [0, 90])
+@pytest.mark.parametrize("angle", [0.0, 45.0, -30.0])
+def test_repeated_watermark_covers_the_page_and_comes_off(tmp_path, kind, rotation, angle):
+    document = pages(tmp_path, 1, rotation)
+    before = document.render(0, 0.5)
+    options = {"angle": angle, "opacity": 1.0, "layout": stamps.Repeated()}
+    stamp = (stamps.TextStamp(catalogue=CAT, text="SAMPLE ตัวอย่าง", color=(1, 0, 0), **options) if kind == "words"
+             else stamps.PictureStamp(picture=picture(), **options))
+    document.add_watermark(stamp, [0])
+    width, height, stride, data = document.render(0, 0.5)
+    marked = [(at // 3 % (stride // 3), at // stride) for at in range(0, len(data), 3) if data[at + 1] < 90 and max(data[at:at + 3]) > 150]
+    for column in range(3):
+        for row in range(3):
+            assert any(column <= 3 * x / width < column + 1 and row <= 3 * y / height < row + 1 for x, y in marked)
+    marks = watermark.find(document)
+    assert len(marks) == 1 and marks[0].sure
+    document.remove_watermarks(marks, [0])
+    assert document.render(0, 0.5) == before

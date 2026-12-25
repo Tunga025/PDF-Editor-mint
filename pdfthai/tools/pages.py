@@ -1,6 +1,7 @@
 """Tools that change the opened document: edit, sign, rotate, delete pages, watermarks."""
 from PySide6.QtWidgets import QComboBox, QMessageBox
 
+from ..system import SYSTEM
 from .. import watermark
 from ..messages import NAME, UNDO_HINT, ProgressWindow
 from ..pagescope import PageScope
@@ -13,7 +14,7 @@ from .base import Tool, confirmed
 
 class Edit(Tool):
     title, icon = "แก้ไขข้อความ", "select"
-    description = "แก้ ลบ ย้าย และเพิ่มข้อความในหน้า"
+    description = "แก้คำผิด ลบข้อความ\nหรือพิมพ์ข้อความเพิ่ม"
 
     def run(self, window):
         window.a_select.trigger()
@@ -21,7 +22,7 @@ class Edit(Tool):
 
 class Sign(Tool):
     title, icon = "ใส่ลายเซ็น", "sign"
-    description = "เซ็นชื่อด้วยเมาส์ พิมพ์ชื่อ หรือใช้รูปลายเซ็น"
+    description = "เซ็นชื่อลงในเอกสาร\nวาด พิมพ์ หรือใช้รูปลายเซ็น"
 
     def run(self, window):
         dialog = SignatureDialog(window)
@@ -33,7 +34,7 @@ class RotateDialog(ToolDialog):
     TURNS = (("ตามเข็มนาฬิกา 90°", 90), ("ทวนเข็มนาฬิกา 90°", 270), ("กลับหัว 180°", 180))
 
     def __init__(self, parent, page_count, current, marked):
-        super().__init__(parent, "หมุนหน้า", "หมุน")
+        super().__init__(parent, "หมุนหน้า", "หมุน", "เลือกทิศที่จะหมุน และหน้าที่ต้องการหมุน")
         self.turn = QComboBox()
         self.turn.setMinimumHeight(30)
         for title, degrees in self.TURNS:
@@ -48,7 +49,7 @@ class RotateDialog(ToolDialog):
 
 class Rotate(Tool):
     title, icon = "หมุนหน้า", "rotate"
-    description = "หมุนทุกหน้าหรือเฉพาะหน้าที่เลือก"
+    description = "หมุนหน้าที่ตะแคงหรือกลับหัว\nให้อ่านได้ตรง"
 
     def run(self, window):
         dialog = RotateDialog(window, window.document.page_count, window.view.current(), window.pages.selected())
@@ -60,7 +61,8 @@ class Rotate(Tool):
 
 class DeleteDialog(ToolDialog):
     def __init__(self, parent, page_count, current, marked):
-        super().__init__(parent, "ลบหน้า", "ลบหน้า")
+        super().__init__(parent, "ลบหน้า", "ลบหน้า",
+                         f"บอกหน้าที่ไม่ต้องการ แล้วกด ลบหน้า ถ้าลบผิด กด {SYSTEM.undo_key} เพื่อเอาคืน")
         self.scope = PageScope(page_count, current, marked, every_page=False)
         self.form.addRow("หน้าที่จะลบ", self.scope)
 
@@ -74,7 +76,7 @@ class DeleteDialog(ToolDialog):
 
 class DeletePages(Tool):
     title, icon = "ลบหน้า", "delete"
-    description = "ลบหน้าที่ไม่ต้องการออกจากเอกสาร"
+    description = "เลือกหน้าที่ไม่ต้องการ\nแล้วลบออกจากเอกสาร"
 
     def run(self, window):
         dialog = DeleteDialog(window, window.document.page_count, window.view.current(), window.pages.selected())
@@ -86,7 +88,7 @@ class DeletePages(Tool):
 
 class AddWatermark(Tool):
     title, icon = "ใส่ลายน้ำ", "stamp"
-    description = "ใส่ข้อความหรือรูปจาง ๆ บนหน้าเอกสาร"
+    description = "พิมพ์คำหรือใส่โลโก้จาง ๆ\nลงบนหน้าเอกสาร"
 
     def run(self, window):
         dialog = StampDialog(window, window.document, window.view.current(), window.pages.selected())
@@ -99,7 +101,7 @@ class AddWatermark(Tool):
 
 class RemoveWatermark(Tool):
     title, icon = "ลบลายน้ำ", "watermark"
-    description = "หาลายน้ำแล้วลบออก โดยดูตัวอย่างก่อนได้"
+    description = "ค้นหาลายน้ำแล้วลบออก\nดูตัวอย่างก่อนลบได้"
 
     def run(self, window):
         document, here = window.document, window.view.current()
