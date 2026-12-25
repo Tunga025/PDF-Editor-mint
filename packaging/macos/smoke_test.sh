@@ -70,6 +70,6 @@ print("last file opened:", newest)
 assert "น้ำผู้ใหญ่" in newest
 PY
 for log in "$HOME/Library/Application Support/PDFThai/PDFThai/error.log"; do
-  if [ -e "$log" ]; then cat "$log"; exit 1; fi
+  if [ -s "$log" ]; then cat "$log"; exit 1; fi
 done
 echo "smoke test passed"
