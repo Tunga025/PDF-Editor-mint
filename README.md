@@ -4,6 +4,7 @@
 
 - [ตัวติดตั้ง .exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.2-demo.exe)
 - [ตัวติดตั้งแบบ .zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.2-demo.zip) (แตกไฟล์แล้วดับเบิลคลิกตัวติดตั้งข้างใน)
+- [คู่มือใช้งาน .pdf](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Manual-1.2.2-TH.pdf) 30 หน้า พร้อมภาพประกอบ
 
 ใช้ได้กับ Windows 11 และ Windows 10 รุ่น 1809 ขึ้นไป แบบ 64 บิต ตัวติดตั้งยังไม่มีลายเซ็นดิจิทัล Windows อาจเตือนว่าไม่รู้จักผู้พัฒนา
 
