@@ -111,7 +111,7 @@ class FormatBar(QToolBar):
         pix.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QColor("#c3c8da"))
+        painter.setPen(QColor("#b5c0bc"))
         painter.setBrush(QColor.fromRgbF(*rgb))
         painter.drawEllipse(3, 3, 26, 26)
         painter.end()

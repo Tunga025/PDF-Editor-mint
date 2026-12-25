@@ -212,7 +212,10 @@ class MainWindow(QMainWindow):
         self.page_menu.addActions([self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop])
         self.tools_button, self.tools_menu = self._menu_button("เครื่องมือ", "tools")
         self.tools_menu.setToolTipsVisible(True)
-        self.tools_menu.addActions(list(self.tool_actions.values()))
+        for number, tool in enumerate(TOOLS):
+            if number and tool.kind != TOOLS[number - 1].kind:
+                self.tools_menu.addSeparator()
+            self.tools_menu.addAction(self.tool_actions[type(tool)])
         bar.addWidget(self.page_button)
         bar.addWidget(self.tools_button)
         self.tool_bar = bar

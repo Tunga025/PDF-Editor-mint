@@ -4,9 +4,9 @@ from .files import Compress, ExtractPages, Merge, NewDocument, SetPassword, Spli
 from .pages import AddWatermark, DeletePages, Edit, RemoveWatermark, Rotate, Sign
 
 TOOLS: tuple[Tool, ...] = (
-    Merge(), Split(), Compress(), Edit(),
-    Sign(), SetPassword(), Rotate(), ExtractPages(),
-    AddWatermark(), RemoveWatermark(), DeletePages(), NewDocument(),
+    Edit(), Sign(), AddWatermark(), RemoveWatermark(),
+    Rotate(), ExtractPages(), DeletePages(), NewDocument(),
+    Merge(), Split(), Compress(), SetPassword(),
 )
 
 __all__ = ["TOOLS", "Tool", "AddWatermark", "Compress", "DeletePages", "Edit", "ExtractPages", "Merge", "NewDocument",

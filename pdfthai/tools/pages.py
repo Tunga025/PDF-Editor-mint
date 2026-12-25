@@ -9,11 +9,12 @@ from ..signature import SignatureDialog
 from ..stampdialog import StampDialog
 from ..tooldialog import ToolDialog
 from ..watermarkdialog import WatermarkDialog
-from .base import Tool, confirmed
+from .base import PAGES, WORDS, Tool, confirmed
 
 
 class Edit(Tool):
     title, icon = "แก้ไขข้อความ", "select"
+    kind = WORDS
     description = "แก้คำผิด ลบข้อความ\nหรือพิมพ์ข้อความเพิ่ม"
 
     def run(self, window):
@@ -22,6 +23,7 @@ class Edit(Tool):
 
 class Sign(Tool):
     title, icon = "ใส่ลายเซ็น", "sign"
+    kind = WORDS
     description = "เซ็นชื่อลงในเอกสาร\nวาด พิมพ์ หรือใช้รูปลายเซ็น"
 
     def run(self, window):
@@ -49,6 +51,7 @@ class RotateDialog(ToolDialog):
 
 class Rotate(Tool):
     title, icon = "หมุนหน้า", "rotate"
+    kind = PAGES
     description = "หมุนหน้าที่ตะแคงหรือกลับหัว\nให้อ่านได้ตรง"
 
     def run(self, window):
@@ -62,7 +65,7 @@ class Rotate(Tool):
 class DeleteDialog(ToolDialog):
     def __init__(self, parent, page_count, current, marked):
         super().__init__(parent, "ลบหน้า", "ลบหน้า",
-                         f"บอกหน้าที่ไม่ต้องการ แล้วกด ลบหน้า ถ้าลบผิด กด {SYSTEM.undo_key} เพื่อเอาคืน")
+                         f"บอกหน้าที่ไม่ต้องการ แล้วกด ลบหน้า\nถ้าลบผิด กด {SYSTEM.undo_key} เพื่อเอาคืน")
         self.scope = PageScope(page_count, current, marked, every_page=False)
         self.form.addRow("หน้าที่จะลบ", self.scope)
 
@@ -76,6 +79,7 @@ class DeleteDialog(ToolDialog):
 
 class DeletePages(Tool):
     title, icon = "ลบหน้า", "delete"
+    kind = PAGES
     description = "เลือกหน้าที่ไม่ต้องการ\nแล้วลบออกจากเอกสาร"
 
     def run(self, window):
@@ -88,6 +92,7 @@ class DeletePages(Tool):
 
 class AddWatermark(Tool):
     title, icon = "ใส่ลายน้ำ", "stamp"
+    kind = WORDS
     description = "พิมพ์คำหรือใส่โลโก้จาง ๆ\nลงบนหน้าเอกสาร"
 
     def run(self, window):
@@ -101,6 +106,7 @@ class AddWatermark(Tool):
 
 class RemoveWatermark(Tool):
     title, icon = "ลบลายน้ำ", "watermark"
+    kind = WORDS
     description = "ค้นหาลายน้ำแล้วลบออก\nดูตัวอย่างก่อนลบได้"
 
     def run(self, window):

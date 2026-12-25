@@ -3,7 +3,7 @@ from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-INK, ACCENT = "#39415f", "#2b3fae"
+INK, ACCENT = "#3a474f", "#2b3fae"
 
 _PATHS = {
     "open": '<path d="M3 19V5h6l2 3h9v3"/><path d="M3 19l3-8h16l-3 8z"/>',
@@ -44,7 +44,7 @@ _PATHS = {
 
 def icon(name: str) -> QIcon:
     result = QIcon()
-    looks = [(QIcon.Mode.Normal, QIcon.State.Off, INK, ACCENT), (QIcon.Mode.Disabled, QIcon.State.Off, "#b5bacb", "#b5bacb")]
+    looks = [(QIcon.Mode.Normal, QIcon.State.Off, INK, ACCENT), (QIcon.Mode.Disabled, QIcon.State.Off, "#b3bcb9", "#b3bcb9")]
     if name in ("read", "select", "text", "erase"):  # white on the filled button of the tool in use
         looks += [(mode, QIcon.State.On, "#ffffff", "#ffffff") for mode in (QIcon.Mode.Normal, QIcon.Mode.Active)]
     for mode, state, ink, accent in looks:

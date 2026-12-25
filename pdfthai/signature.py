@@ -120,13 +120,13 @@ class DrawnSignature(SignatureSource):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#c3c8da"), 1))
+        painter.setPen(QPen(QColor("#b5c0bc"), 1))
         painter.setBrush(QColor("white"))
         painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
         line = round(self.height() * 0.72)
         painter.drawLine(24, line, self.width() - 24, line)
         if not self._strokes:
-            painter.setPen(QColor("#5d6583"))
+            painter.setPen(QColor("#55636b"))
             painter.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignCenter, "เซ็นชื่อที่นี่ด้วยเมาส์ ปากกา หรือนิ้ว")
         self._draw_strokes(painter)
 

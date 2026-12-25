@@ -11,11 +11,12 @@ from ..pagescope import PageScope
 from ..protection import LONGEST_PASSWORD, Protection, save_protected
 from ..settings import last_folder, remember_folder
 from ..tooldialog import ToolDialog
-from .base import Tool, ask_new_file, confirmed
+from .base import FILES, PAGES, Tool, ask_new_file, confirmed
 
 
 class NewDocument(Tool):
     title, icon = "เริ่มจากหน้าเปล่า", "blank"
+    kind = PAGES
     description = "สร้างเอกสารใหม่ที่ว่างอยู่\nแล้วพิมพ์ข้อความเอง"
     needs_document = False
 
@@ -25,6 +26,7 @@ class NewDocument(Tool):
 
 class Merge(Tool):
     title, icon = "รวมไฟล์", "merge"
+    kind = FILES
     description = "นำ PDF หรือรูปหลายไฟล์\nมาต่อเป็นไฟล์เดียว"
     needs_document = False
 
@@ -35,7 +37,7 @@ class Merge(Tool):
 class SplitDialog(ToolDialog):
     def __init__(self, parent, page_count):
         super().__init__(parent, "แยกไฟล์", "เลือกโฟลเดอร์…",
-                         "แบ่งเอกสารนี้เป็นหลายไฟล์ เลือกวิธีแบ่ง แล้วเลือกโฟลเดอร์ที่จะเก็บ")
+                         "แบ่งเอกสารนี้เป็นหลายไฟล์\nเลือกวิธีแบ่ง แล้วเลือกโฟลเดอร์ที่จะเก็บ")
         self._page_count = page_count
         self.every_few = QRadioButton("แยกทุก")
         self.by_ranges = QRadioButton("แยกตามช่วงหน้า")
@@ -76,6 +78,7 @@ class SplitDialog(ToolDialog):
 
 class Split(Tool):
     title, icon = "แยกไฟล์", "split"
+    kind = FILES
     description = "แบ่งไฟล์เดียวเป็นหลายไฟล์\nเช่น ไฟล์ละ 1 หน้า"
 
     def run(self, window):
@@ -111,6 +114,7 @@ class ExtractDialog(ToolDialog):
 
 class ExtractPages(Tool):
     title, icon = "แยกหน้า", "extract"
+    kind = PAGES
     description = "เลือกเฉพาะหน้าที่ต้องการ\nเก็บเป็นไฟล์ใหม่ 1 ไฟล์"
 
     def run(self, window):
@@ -139,7 +143,7 @@ class CompressDialog(ToolDialog):
             pair.addWidget(hint)
             self.form.addRow(pair)
         self._choices.button(1).setChecked(True)
-        self.add_note(f"ขนาดตอนนี้ {compression.readable_size(size)} โปรแกรมจะบันทึกเป็นไฟล์ใหม่ ไฟล์เดิมไม่เปลี่ยน")
+        self.add_note(f"ขนาดตอนนี้ {compression.readable_size(size)}\nโปรแกรมจะบันทึกเป็นไฟล์ใหม่ ไฟล์เดิมไม่เปลี่ยน")
 
     def choose(self, number):
         self._choices.button(number).setChecked(True)
@@ -153,6 +157,7 @@ class CompressDialog(ToolDialog):
 
 class Compress(Tool):
     title, icon = "บีบอัดไฟล์", "compress"
+    kind = FILES
     description = "ทำให้ขนาดไฟล์เล็กลง\nส่งต่อได้ง่ายขึ้น"
 
     def run(self, window):
@@ -198,7 +203,7 @@ class PasswordDialog(ToolDialog):
             self.form.addRow("", box)
         for box in (self.may_print, self.may_copy, self.may_edit):
             box.setChecked(True)
-        self.add_note("จดรหัสผ่านไว้ ถ้าลืม จะเปิดไฟล์ใหม่นี้ไม่ได้อีก ไฟล์เดิมยังเปิดได้ตามปกติ")
+        self.add_note("จดรหัสผ่านไว้ ถ้าลืม จะเปิดไฟล์ใหม่นี้ไม่ได้อีก\nไฟล์เดิมยังเปิดได้ตามปกติ")
 
     @staticmethod
     def _secret_box():
@@ -224,6 +229,7 @@ class PasswordDialog(ToolDialog):
 
 class SetPassword(Tool):
     title, icon = "ใส่รหัสผ่าน", "lock"
+    kind = FILES
     description = "ล็อกไฟล์ไว้ คนที่จะเปิด\nต้องพิมพ์รหัสผ่านก่อน"
 
     def run(self, window):

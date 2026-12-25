@@ -7,6 +7,8 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 from ..messages import NAME, PDF_FILTER, show_error
 from ..settings import last_folder, remember_folder
 
+WORDS, PAGES, FILES = "แก้ไขเอกสาร", "จัดการหน้า", "จัดการไฟล์"  # the kinds of work
+
 
 class Tool(ABC):
     """One thing the program can do with a PDF.
@@ -19,6 +21,7 @@ class Tool(ABC):
     title: str
     description: str  # what it does for the person, in two short lines
     icon: str
+    kind: str         # the group it is shown in
     needs_document = True
 
     def start(self, window):

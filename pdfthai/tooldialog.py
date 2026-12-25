@@ -51,5 +51,6 @@ class ToolDialog(QDialog):
         note = QLabel(text)
         note.setObjectName("quiet")
         note.setWordWrap(True)
+        note.setMinimumHeight(note.sizeHint().height())
         self.form.addRow(note)
         return note
