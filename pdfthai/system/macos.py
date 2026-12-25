@@ -3,7 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .base import NAME, System
+from .. import NAME
+from .base import System
 
 _ALERT = ('on run argv', 'display alert "เปิดโปรแกรมไม่สำเร็จ" message (item 1 of argv)', 'end run')
 
@@ -50,4 +51,4 @@ class MacOS(System):
         """macOS lets only the person choose, in Finder."""
         from PySide6.QtWidgets import QMessageBox
         QMessageBox.information(window, NAME, "ใน Finder คลิกขวาที่ไฟล์ PDF แล้วเลือก รับข้อมูล (Get Info)\n"
-                                "ที่หัวข้อ เปิดด้วย (Open with) เลือก PDF ไทย แล้วกด เปลี่ยนทั้งหมด (Change All)")
+                                f"ที่หัวข้อ เปิดด้วย (Open with) เลือก {NAME} แล้วกด เปลี่ยนทั้งหมด (Change All)")

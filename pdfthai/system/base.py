@@ -4,8 +4,6 @@ These defaults also serve Linux, where the program is developed and tested.
 """
 from pathlib import Path
 
-NAME = "PDF ไทย"
-
 
 class System:
     name = "Windows"

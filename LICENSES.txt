@@ -1,4 +1,4 @@
-PDF ไทย ใช้ส่วนประกอบโอเพนซอร์สต่อไปนี้
+PDF Editor Mint ใช้ส่วนประกอบโอเพนซอร์สต่อไปนี้
 
 PyMuPDF / MuPDF      GNU AGPL 3.0 (หรือสัญญาอนุญาตเชิงพาณิชย์จาก Artifex)
 Qt / PySide6         GNU LGPL 3.0

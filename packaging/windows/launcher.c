@@ -16,7 +16,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR line, int show) {
     HMODULE dll = LoadLibraryExW(file, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     py_main run = dll ? (py_main)(void *)GetProcAddress(dll, "Py_Main") : NULL;
     if (!run) {
-        MessageBoxW(NULL, L"ไฟล์ของโปรแกรมไม่ครบ กรุณาติดตั้งใหม่", L"PDF ไทย", MB_ICONERROR);
+        MessageBoxW(NULL, L"ไฟล์ของโปรแกรมไม่ครบ กรุณาติดตั้งใหม่", L"@NAME@", MB_ICONERROR);
         return 1;
     }
     int argc = 0;

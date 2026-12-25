@@ -110,7 +110,7 @@ QMenu::separator { height: 1px; background: LINE; margin: 5px 6px; }
 
 QWidget#cover { background: BLUE; }
 QWidget#cover QLabel { color: #ffffff; }
-QWidget#cover QLabel#title { font-size: 31pt; font-weight: 600; }
+QWidget#cover QLabel#title { font-size: 26pt; font-weight: 600; }
 QWidget#cover QLabel#lead { font-size: 13pt; color: #dfe4ff; }
 QWidget#cover QLabel#small { font-size: 9pt; color: #c3ccfa; }
 QWidget#cover QLabel#signature { font-family: 'Allura'; font-size: 21pt; }

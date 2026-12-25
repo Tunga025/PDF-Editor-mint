@@ -4,7 +4,7 @@ Unicode true
 !include WinVer.nsh
 !include FileFunc.nsh
 
-!define APP "PDF ไทย"
+!define OLD_APP "PDF ไทย"  ; the name up to version 1.2.1
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PDFThai"
 Name "${APP} ${LABEL}"
 OutFile "${OUT}"
@@ -77,6 +77,8 @@ Section
   SetOutPath "$INSTDIR"
   File /r "${STAGE}/*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  Delete "$SMPROGRAMS\${OLD_APP}.lnk"
+  Delete "$DESKTOP\${OLD_APP}.lnk"
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\PDFThai.exe"
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\PDFThai.exe"
 

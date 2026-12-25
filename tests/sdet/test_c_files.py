@@ -8,6 +8,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog, QToolButton, QWidget
 
 from kit import *
+from pdfthai import NAME
 from pdfthai import app as ui
 from pdfthai import printing
 from pdfthai.document import Document, merge
@@ -311,7 +312,7 @@ def test_093(five):
                     except TypeError:
                         pass
     recent = {str(b.toolTip()) for b in five.findChildren(QWidget, "row")} | {b.text() for b in five.findChildren(QWidget, "row")}
-    seen = [t for t in seen if t not in recent]  # file names are the person's own
+    seen = [t.replace(NAME, "") for t in seen if t not in recent]  # file names are the person's own
     ok = r"PDF|Ctrl|Shift|Esc|Enter|F\d+|Windows|macOS|Nuttachat|Kumnerdpetch|Demo|Sarabun|Del|\bB\b|\bI\b|five\.pdf|chrome\.pdf"
     words = {m for t in seen if t and "/" not in t.replace("/ 5", "") for m in re.findall(r"[A-Za-z]{2,}", re.sub(ok, "", t))}
     fonts = {x for f in five.cat.families() for x in re.findall(r"[A-Za-z]{2,}", f)}
