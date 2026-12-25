@@ -4,7 +4,7 @@
 
 | ระบบ | เวอร์ชัน | ดาวน์โหลด |
 |---|---|---|
-| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.2.8 Demo | [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.8-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.8-demo.zip) |
+| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.2.9 Demo | [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.9-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.9-demo.zip) |
 | **สำหรับ macOS** 12 ขึ้นไป ทั้งชิป Intel และชิป M | [ดูที่ repo ของ macOS](https://github.com/Tunga025/PDF-Editor-mint-macOS-) | [หน้าดาวน์โหลดสำหรับ macOS](https://github.com/Tunga025/PDF-Editor-mint-macOS-) |
 
 **คู่มือใช้งานสำหรับ Windows** (1.2.7 Demo): [เปิดไฟล์ PDF](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Manual-1.2.7-TH.pdf)

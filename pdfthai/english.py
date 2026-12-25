@@ -346,6 +346,14 @@ _SIGNATURE = {
         "Draw it, type your name, or use a picture.\nThen press Choose the place to put it on the page",
     "วาด": "Draw",
     "ใช้รูปลายเซ็นของฉัน": "Use my picture",
+    "ลายเซ็นที่จำไว้": "Remembered",
+    "ลายเซ็นที่ {}": "Signature {}",
+    "ลบลายเซ็นนี้": "Delete this signature",
+    "ลบลายเซ็นนี้ออกจากที่จำไว้ไหม\nลายเซ็นที่วางในเอกสารแล้วยังอยู่เหมือนเดิม":
+        "Delete this signature from the remembered ones?\nSignatures already placed in documents stay as they are",
+    "ลบลายเซ็นที่จำไว้ไม่ได้": "The remembered signature couldn't be deleted",
+    "จำลายเซ็นนี้ไว้ใช้ครั้งต่อไป (เก็บในเครื่องนี้เท่านั้น)": "Remember this signature for next time (kept only on this computer)",
+    "จำลายเซ็นไว้ไม่ได้ แต่ยังวางในเอกสารได้": "The signature couldn't be remembered, but you can still place it",
     "สีหมึก": "Ink",
     "เป็นรูปลายเซ็นบนหน้าเอกสาร ไม่ใช่ลายเซ็นดิจิทัลแบบมีใบรับรอง":
         "This is a picture of a signature, not a digital signature with a certificate",
