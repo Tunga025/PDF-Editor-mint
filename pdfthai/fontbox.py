@@ -2,6 +2,8 @@
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtWidgets import QComboBox, QCompleter, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
+from .language import tr
+
 ROW_HEIGHT = 34
 LIST_WIDTH = 460
 SAMPLE_PIXELS = 20
@@ -42,8 +44,8 @@ class FontBox(QComboBox):
         self.setEditable(True)
         self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.setMaxVisibleItems(14)
-        self.setAccessibleName("แบบอักษร")
-        self.setToolTip("พิมพ์ชื่อฟอนต์เพื่อค้นหา หรือกดลูกศรเพื่อดูทั้งหมด")
+        self.setAccessibleName(tr("แบบอักษร"))
+        self.setToolTip(tr("พิมพ์ชื่อฟอนต์เพื่อค้นหา หรือกดลูกศรเพื่อดูทั้งหมด"))
         self._family = ""
         self._rows = _SampleRows(sample, self)
         self.setItemDelegate(self._rows)

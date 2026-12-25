@@ -4,7 +4,7 @@ import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QDropEvent, QImage, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton, QToolButton
 
 from pdfthai import tools
 from pdfthai.crashguard import CrashGuard
@@ -67,21 +67,24 @@ def page_texts(document):
 def test_every_tool_describes_itself_and_has_a_tile(qt):  # noqa: F811
     window = ui.MainWindow(Catalogue(), load_fonts=False)
     tiles = [b for b in window.stack.widget(0).findChildren(QPushButton) if b.objectName() == "tile"]
-    assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 12
+    assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 10
     assert all(len(t.description.split("\n")) == 2 and not t.icon.isspace() for t in tools.TOOLS)
-    assert [a.text() for a in window.tools_menu.actions() if not a.isSeparator()] == [t.title for t in tools.TOOLS]
+    beside_page = [b.text() for b in window.tool_panel.buttons]
+    over_page = [b.text() for b in window.tool_bar.findChildren(QToolButton)]
+    assert beside_page == [t.title for t in tools.TOOLS if not t.on_tool_bar]
+    assert [over_page.count(t.title) for t in tools.TOOLS if t.on_tool_bar] == [1, 1]
 
 
 def test_tile_asks_for_a_file_first(qt, tmp_path, monkeypatch, told):  # noqa: F811
     window = ui.MainWindow(Catalogue(), load_fonts=False)
     window.show()
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: ("", ""))
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *_: ([], ""))
     tools.Rotate().start(window)
     assert window.document is None and not told
     pymupdf_file = pymupdf.open()
     pymupdf_file.new_page()
     pymupdf_file.save(tmp_path / "a.pdf")
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(tmp_path / "a.pdf"), ""))
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *_: ([str(tmp_path / "a.pdf")], ""))
     answer(monkeypatch, pages.RotateDialog)
     tools.Rotate().start(window)
     assert window.document.doc[0].rotation == 90
@@ -118,22 +121,6 @@ def test_a_copy_never_replaces_the_opened_file(five, monkeypatch, told):
     answer(monkeypatch, files.ExtractDialog)
     start(five, tools.ExtractPages)
     assert five.document.path.read_bytes() == before and "เปิดอยู่" in told[0]
-
-
-def test_compress_says_when_nothing_is_gained(five, monkeypatch, told, tmp_path):
-    save_as(monkeypatch, tmp_path / "c.pdf")
-    monkeypatch.setattr(files.compression, "compressed", lambda *_: b"x" * 10_000_000)
-    answer(monkeypatch, files.CompressDialog)
-    start(five, tools.Compress)
-    assert "เล็กอยู่แล้ว" in told[0] and not (tmp_path / "c.pdf").exists()
-
-
-def test_compress(five, tmp_path, monkeypatch, told):
-    save_as(monkeypatch, tmp_path / "c.pdf")
-    answer(monkeypatch, files.CompressDialog, lambda d: d.choose(0))
-    start(five, tools.Compress)
-    assert (tmp_path / "c.pdf").stat().st_size < five.document.path.stat().st_size
-    assert page_texts(Document(five.cat, tmp_path / "c.pdf")) == page_texts(five.document)
 
 
 @pytest.mark.parametrize("again, fine", [("ลับ123", True), ("ลับ124", False)])
@@ -211,10 +198,10 @@ def test_sign_move_resize_and_put_down(five, monkeypatch, qt):  # noqa: F811
     grown = view.placement.page_rect()
     assert grown[2] - grown[0] > moved[2] - moved[0] + 20 / step and grown[:2] == pytest.approx(moved[:2])
     QTest.keyClick(view.viewport(), Qt.Key.Key_Return)
-    [info] = five.document.doc[0].get_image_info()
-    assert info["bbox"] == pytest.approx(grown, abs=1) and not view.placement and not five.placement_bar.isVisible()
+    [signature] = five.document.signatures(0)
+    assert signature.box == pytest.approx(grown, abs=1) and not view.placement and not five.placement_bar.isVisible()
     five.undo()
-    assert not five.document.doc[0].get_image_info()
+    assert not five.document.signatures(0)
 
 
 def test_escape_and_undo_drop_the_signature(five, monkeypatch):
@@ -242,8 +229,8 @@ def test_signature_stands_upright_on_rotated_pages(five, monkeypatch, rotation):
     image = five.view.placement.image
     five.view.commit()
     page = five.document.doc[0]
-    [info] = page.get_image_info()
-    seen = pymupdf.Rect(info["bbox"]) * page.rotation_matrix
+    [signature] = five.document.signatures(0)
+    seen = pymupdf.Rect(signature.box) * page.rotation_matrix
     assert seen.width / seen.height == pytest.approx(image.width() / image.height(), rel=0.02)
 
 
@@ -351,7 +338,7 @@ def test_photo_of_a_signature_loses_its_paper(qt, tmp_path, paper):  # noqa: F81
 
 
 def test_enter_goes_on_and_the_choices_come_before_the_buttons(five):
-    for dialog in (files.SplitDialog(five, 5), files.CompressDialog(five, 1000), files.PasswordDialog(five),
+    for dialog in (files.SplitDialog(five, 5), files.PasswordDialog(five),
                    pages.RotateDialog(five, 5, 0, []), pages.DeleteDialog(five, 5, 0, []), SignatureDialog(five),
                    StampDialog(five, five.document, 0, [])):
         dialog.show()
@@ -359,3 +346,11 @@ def test_enter_goes_on_and_the_choices_come_before_the_buttons(five):
         assert dialog.focusWidget() not in (dialog.go, dialog.stop), type(dialog).__name__
         assert dialog.go.isDefault() and not dialog.stop.autoDefault()
         dialog.hide()
+
+
+def test_removing_watermarks_has_a_key(win, monkeypatch):  # noqa: F811
+    started = []
+    monkeypatch.setattr(tools.RemoveWatermark, "start", lambda tool, window: started.append(window))
+    win.activateWindow()
+    QTest.keySequence(win, win.a_mark.shortcut())
+    assert started == [win]

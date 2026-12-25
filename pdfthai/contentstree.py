@@ -2,6 +2,8 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
 
+from .language import tr
+
 
 class ContentsTree(QTreeWidget):
     pageWanted = Signal(int)
@@ -24,7 +26,7 @@ class ContentsTree(QTreeWidget):
             above = next((parents[n] for n in range(level - 1, 0, -1) if n in parents), None)
             item = QTreeWidgetItem(above or self, [title.strip() or "-"])
             item.setData(0, Qt.ItemDataRole.UserRole, page)
-            item.setToolTip(0, f"{title} (หน้า {page + 1})")
+            item.setToolTip(0, tr("{} (หน้า {})", title, page + 1))
             parents = {n: i for n, i in parents.items() if n < level}
             parents[level] = item
         self.expandToDepth(0)

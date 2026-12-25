@@ -3,6 +3,9 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths
+from PySide6.QtGui import QColor
+
+from .language import THAI
 
 
 def last_folder():
@@ -14,6 +17,23 @@ def last_folder():
 
 def remember_folder(path):
     QSettings().setValue("folder", str(Path(path).parent))
+
+
+def saved_language():
+    return str(QSettings().value("language", THAI))
+
+
+def remember_language(code):
+    QSettings().setValue("language", code)
+
+
+def saved_highlight(usual) -> QColor:
+    color = QColor(str(QSettings().value("highlight", usual)))
+    return color if color.isValid() else QColor(usual)
+
+
+def remember_highlight(color):
+    QSettings().setValue("highlight", color.name())
 
 
 def recent_files():

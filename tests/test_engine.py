@@ -177,13 +177,6 @@ def test_failed_change_rolls_back(tmp_path):
     assert d.page_count == 1 and texts(d) == ["เดิม"] and not d.dirty
 
 
-def test_erase_area(tmp_path):
-    d = Document(CAT, make(tmp_path, ["ลับ", "เปิดเผย"], step=60))
-    d.erase_area(0, (40, 80, 300, 110))
-    assert texts(d) == ["เปิดเผย"]
-    assert "ลับ" not in d.doc[0].get_text()
-
-
 def test_link_survives_edit(tmp_path):
     d = Document(CAT, make(tmp_path, ["คลิกที่นี่"]))
     d.doc[0].insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(55, 85, 200, 105), "uri": "https://example.com/"})

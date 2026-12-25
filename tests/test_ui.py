@@ -41,8 +41,13 @@ def win(qt, tmp_path):
     qt.processEvents()
     yield w
     w.view.cancel()
-    if w.document:
-        w.document._saved = w.document._stamp
+    close_unasked(w)
+
+
+def close_unasked(w):
+    """Close a window without saving what a test has changed."""
+    for file in w.files:
+        file.document._saved = file.document._stamp
     w.close()
 
 
@@ -116,15 +121,6 @@ def test_drag_moves_text(win):
     QTest.mouseRelease(port, Qt.MouseButton.LeftButton, pos=b)
     [moved] = [i for i in win.document.text_items(0) if i.text == "ที่นี่มีน้ำ"]
     assert moved.origin == pytest.approx((160, 300), abs=2)
-
-
-def test_erase_drag(win):
-    win.a_erase.trigger()
-    port = win.view.viewport()
-    QTest.mousePress(port, Qt.MouseButton.LeftButton, pos=spot(win, 40, 80))
-    QTest.mouseMove(port, spot(win, 300, 112))
-    QTest.mouseRelease(port, Qt.MouseButton.LeftButton, pos=spot(win, 300, 112))
-    assert texts(win) == ["บรรทัดสอง"]
 
 
 def test_restyle_selection(win):
@@ -290,6 +286,7 @@ def test_full_screen(win):
 
 
 def test_print(win, tmp_path):
+    from test_printing import lying, print_job
     from PySide6.QtPrintSupport import QPrinter
     import pymupdf
     win.a_blank.trigger()
@@ -298,10 +295,10 @@ def test_print(win, tmp_path):
     printer = QPrinter(QPrinter.PrinterMode.HighResolution)
     printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
     printer.setOutputFileName(str(tmp_path / "out.pdf"))
-    win._print_to(printer, [0, 1])
-    assert win.statusBar().currentMessage() == "ส่งพิมพ์แล้ว 2 หน้า"
+    win.run_print_job(print_job(printer, win.document, [0, 1]))
+    assert win.statusBar().currentMessage() == "ส่งไปพิมพ์แล้ว 2 หน้า"
     out = pymupdf.open(tmp_path / "out.pdf")
-    assert [p.rect.width > p.rect.height for p in out] == [False, True]
+    assert [p.rect.width > p.rect.height for p in out] == lying(False, True)
     for p in out:  # something is printed, and upright content fills the printable width
         assert min(p.get_pixmap(dpi=40).samples) < 100
 
@@ -336,28 +333,6 @@ def test_built_in_buttons_are_thai(qt):
 def test_no_thai_digits_on_screen():
     source = "".join(p.read_text("utf-8") for p in Path(ui.__file__).parent.glob("*.py"))
     assert not set(source) & set("๐๑๒๓๔๕๖๗๘๙")
-
-
-def test_print_dialog_pages(win, monkeypatch):
-    from pdfthai import printing
-    warned = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warned.append(a[2]))
-
-    def pages(setup, chosen=()):
-        d = printing.PrintDialog(win, 6, 2, list(chosen))
-        setup(d)
-        d._go()
-        return d.pages
-    assert pages(lambda d: None) == [0, 1, 2, 3, 4, 5]
-    assert pages(lambda d: d.scope.this.setChecked(True)) == [2]
-    assert pages(lambda d: None, [1, 4]) == [1, 4]
-
-    def some(text):
-        return lambda d: (d.some.setChecked(True), d.ranges.setText(text))
-    assert pages(some("2-3, 6")) == [1, 2, 5]
-    assert not warned
-    assert pages(some("9")) == [] == pages(some(""))
-    assert len(warned) == 2
 
 
 def test_print_without_a_printer_says_so(win, monkeypatch):

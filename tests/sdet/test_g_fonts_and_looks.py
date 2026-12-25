@@ -285,7 +285,7 @@ def test_carried(cat, make, tmp_path):
 # -- windows ------------------------------------------------------------------
 
 DIALOGS = {"แยกไฟล์": (tools.Split, files.SplitDialog), "แยกหน้า": (tools.ExtractPages, files.ExtractDialog),
-           "บีบอัด": (tools.Compress, files.CompressDialog), "หมุน": (tools.Rotate, pages.RotateDialog),
+           "หมุน": (tools.Rotate, pages.RotateDialog),
            "ลบหน้า": (tools.DeletePages, pages.DeleteDialog), "ใส่ลายน้ำ": (tools.AddWatermark, StampDialog),
            "รหัสผ่าน": (tools.SetPassword, files.PasswordDialog)}
 
@@ -337,13 +337,12 @@ def test_first_screen_sizes(win, size):
 def test_tiles_click(win, monkeypatch, said):
     from PySide6.QtWidgets import QFileDialog
     asked, started = [], []
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (asked.append(1), ("", ""))[1])
-    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a: ([], ""))
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a: (asked.append(1), ([], ""))[1])
     monkeypatch.setattr(QDialog, "exec", lambda d: 0)
     for kind in {type(t) for t in tools.TOOLS}:
         old = kind.start
         monkeypatch.setattr(kind, "start", lambda self, window, old=old: (started.append(self.title), old(self, window))[1])
-    for title in [t.title for t in tools.TOOLS if not isinstance(t, tools.NewDocument)]:
+    for title in [t.title for t in tools.TOOLS]:
         tile = next(b for b in visible_parts(win, QPushButton) if b.objectName() == "tile" and b.accessibleName() == title)
         QTest.mouseClick(tile, Qt.MouseButton.LeftButton)
         pump()

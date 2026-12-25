@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 
 from .document import parse_ranges
+from .language import tr
 
 
 class SplitPlan(ABC):
@@ -41,7 +42,7 @@ def _file_name(stem, pages, page_count):
     digits = len(str(page_count))
     first, last = pages[0] + 1, pages[-1] + 1
     numbers = f"{first:0{digits}}" if first == last else f"{first:0{digits}}-{last:0{digits}}"
-    return f"{stem} หน้า {numbers}"
+    return tr("{} หน้า {}", stem, numbers)
 
 
 def _free_path(folder, name):

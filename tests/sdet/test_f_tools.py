@@ -12,7 +12,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QFileDialog
 
 from kit import case, click, drag, edit, pump
-from pdfthai import compression, splitting, stamps, tools, watermark
+from pdfthai import splitting, stamps, tools, watermark
 from pdfthai.document import Document
 from pdfthai.protection import Protection, save_protected
 from pdfthai.signature import SignatureDialog
@@ -20,7 +20,7 @@ from pdfthai.stampdialog import StampDialog
 from pdfthai.tools import files, pages
 from pdfthai.writer import Run
 
-SPLIT, SMALL, LOCK, SIGN = "แยกไฟล์และแยกหน้า", "บีบอัดไฟล์", "ใส่รหัสผ่าน", "ใส่ลายเซ็น"
+SPLIT, LOCK, SIGN = "แยกไฟล์และแยกหน้า", "ใส่รหัสผ่าน", "ใส่ลายเซ็น"
 STAMP, TURN, ALL = "ใส่ลายน้ำ", "หมุนและลบหน้า", "เครื่องมือทุกตัว"
 THAI = "ผู้ใหญ่น้ำใจดี ก้ำกึ่ง"
 
@@ -166,70 +166,6 @@ def test_extract_links(cat, raw, tmp_path):
     assert any(ln.get("page") == 1 for ln in links), "ลิงก์ไปหน้าที่อยู่ในไฟล์ใหม่ด้วยหายไป"
 
 
-# -- compress ----------------------------------------------------------------
-
-def scan(kind):
-    sheet = Image.new("RGB", (1654, 2339), "white")
-    pen = ImageDraw.Draw(sheet)
-    for y in range(150, 2200, 60):
-        pen.text((150, y), "Scanned line 0123456789 " * 3, fill="black", font_size=30)
-    if kind == "bw":
-        return sheet.convert("1"), "PNG"
-    if kind == "cmyk":
-        return sheet.convert("CMYK"), "JPEG"
-    if kind == "clear":
-        clear = sheet.convert("RGBA")
-        clear.putalpha(Image.linear_gradient("L").resize(clear.size))
-        return clear, "PNG"
-    return sheet, "PNG"
-
-
-@case(135, SMALL, "บีบอัดไฟล์สแกนสี ขาวดำ CMYK และรูปโปร่งใส ทั้ง 3 ระดับ", "เปิดได้ ภาพยังดูเหมือนเดิม ไม่ใหญ่ขึ้น")
-def test_compress_pictures(cat, tmp_path):
-    for kind in ("color", "bw", "cmyk", "clear"):
-        picture, form = scan(kind)
-        data = io.BytesIO()
-        picture.save(data, form)
-        with pymupdf.open() as doc:
-            doc.new_page(width=595, height=842).insert_image((0, 0, 595, 842), stream=data.getvalue())
-            doc.save(tmp_path / "in.pdf")
-        d = Document(cat, tmp_path / "in.pdf")
-        before = seen(tmp_path / "in.pdf")
-        for level in compression.LEVELS:
-            compression.write(compression.compressed(d, level), tmp_path / "out.pdf")
-            sound(tmp_path / "out.pdf")
-            changed = differing(before, seen(tmp_path / "out.pdf"), 110)
-            assert changed < 0.002 * before.width * before.height, f"{kind} ระดับ {level.title} ภาพเพี้ยน {changed} จุด"
-            assert (tmp_path / "out.pdf").stat().st_size <= (tmp_path / "in.pdf").stat().st_size + 500
-
-
-@case(136, SMALL, "บีบอัดเอกสารที่มีข้อความไทย ลิงก์ สารบัญ และฟอร์ม", "ทุกอย่างอยู่ครบ คัดลอกข้อความได้เหมือนเดิม")
-def test_compress_keeps(cat, make, tmp_path):
-    path = make("a.pdf", [THAI], ["หน้าสอง"])
-    with pymupdf.open(path) as doc:
-        doc.set_toc([[1, "บทแรก", 1], [1, "บทสอง", 2]])
-        doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "page": 1, "to": pymupdf.Point(0, 0), "from": pymupdf.Rect(60, 90, 200, 110)})
-        w = pymupdf.Widget()
-        w.field_name, w.field_type, w.rect, w.field_value = "n", 7, pymupdf.Rect(60, 200, 300, 220), "Filled"
-        doc[0].add_widget(w)
-        doc.save(tmp_path / "b.pdf")
-    text = words(tmp_path / "b.pdf")
-    for level in compression.LEVELS:
-        compression.write(compression.compressed(Document(cat, tmp_path / "b.pdf"), level), tmp_path / "c.pdf")
-        assert words(tmp_path / "c.pdf") == text
-        with pymupdf.open(tmp_path / "c.pdf") as doc:
-            assert len(doc.get_toc()) == 2 and doc[0].get_links() and next(doc[0].widgets()).field_value == "Filled"
-
-
-@case(137, SMALL, "กดยกเลิกตอนเลือกที่บันทึกไฟล์บีบอัด", "ไม่สร้างไฟล์ เอกสารที่เปิดอยู่ไม่เปลี่ยน")
-def test_compress_cancel(ten, monkeypatch, tmp_path):
-    before = {p: p.read_bytes() for p in tmp_path.rglob("*.pdf")}
-    fill(monkeypatch, files.CompressDialog, lambda d: d.choose(0))
-    save_to(monkeypatch, None)
-    tools.Compress().start(ten)
-    assert {p: p.read_bytes() for p in tmp_path.rglob("*.pdf")} == before and not ten.document.dirty
-
-
 # -- password ----------------------------------------------------------------
 
 @case(138, LOCK, "ตั้งรหัสผ่านอังกฤษ ไทย มีเว้นวรรค และยาว 40 ตัว", "Chrome และ qpdf เปิดได้ด้วยรหัสนั้น รหัสผิดหรือไม่ใส่เปิดไม่ได้")
@@ -315,7 +251,7 @@ def test_sign_other_page(ten, monkeypatch):
     click(ten, 200, 300, page=1)
     pump()
     ten.placement_bar.place.click()
-    pictures = [len(ten.document.doc[n].get_image_info()) for n in range(3)]
+    pictures = [len(ten.document.signatures(n)) for n in range(3)]
     assert pictures == [0, 1, 0], pictures
 
 
@@ -324,7 +260,7 @@ def test_sign_then_save(ten, monkeypatch):
     sign(ten, monkeypatch)
     ten.save()
     with pymupdf.open(ten.document.path) as doc:
-        assert doc[0].get_image_info()
+        assert [note.type[1] for note in doc[0].annots()] == ["Stamp"]
 
 
 @case(145, SIGN, "พิมพ์ชื่อไทยที่มีสระและวรรณยุกต์ทั้ง 4 แบบ รวมแบบลายมือ", "เห็นตัวอักษรครบ ไม่เป็นกล่องสี่เหลี่ยม ไม่ถูกตัดขอบ")
@@ -460,7 +396,7 @@ def test_delete_all(ten, monkeypatch, said):
 
 @case(153, ALL, "กดเครื่องมือทุกตัวจากหน้าแรกแล้วยกเลิกตอนเลือกไฟล์", "กลับมาหน้าแรก ไม่มีข้อผิดพลาด")
 def test_first_screen(win, monkeypatch, said):
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: ("", ""))
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a: ([], ""))
     for tool in tools.TOOLS:
         if tool.needs_document:
             tool.start(win)
@@ -470,10 +406,10 @@ def test_first_screen(win, monkeypatch, said):
 @case(154, ALL, "เปิดหน้าต่างเครื่องมือทุกตัวแล้วกดยกเลิก", "เอกสารไม่เปลี่ยน ไม่มีไฟล์ใหม่")
 def test_cancel_all(ten, monkeypatch, tmp_path):
     before = set(tmp_path.rglob("*"))
-    for kind in (files.SplitDialog, files.ExtractDialog, files.CompressDialog, files.PasswordDialog, SignatureDialog,
+    for kind in (files.SplitDialog, files.ExtractDialog, files.PasswordDialog, SignatureDialog,
                  pages.RotateDialog, pages.DeleteDialog, StampDialog):
         fill(monkeypatch, kind, press=False)
-    for tool in (tools.Split, tools.ExtractPages, tools.Compress, tools.SetPassword, tools.Sign, tools.Rotate,
+    for tool in (tools.Split, tools.ExtractPages, tools.SetPassword, tools.Sign, tools.Rotate,
                  tools.DeletePages, tools.AddWatermark, tools.RemoveWatermark):
         tool().start(ten)
     assert not ten.document.dirty and set(tmp_path.rglob("*")) == before and not ten.view.placement

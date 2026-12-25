@@ -128,3 +128,15 @@ def test_vowels_and_tones_stand_on_their_letter(family):
     cat = Catalogue()
     plain, topped = ink(cat, family, "ปป"), ink(cat, family, "ปู่ปี้")
     assert abs(plain[0] - topped[0]) < 5 and abs(plain[1] - topped[1]) < 12, (plain, topped)  # script letters have long tails
+
+
+@pytest.mark.parametrize("family", Catalogue().families())
+def test_words_are_copied_as_they_were_typed(tmp_path, family):
+    words = "น้ำ ป้ำ ฝำ คำ ปู่ ผู้ ญู่"
+    document = Document(Catalogue())
+    document.set_text(0, None, [[Run(words, family, 24)]], (50, 100))
+    document.save(tmp_path / "w.pdf")
+    with pymupdf.open(tmp_path / "w.pdf") as pdf:
+        assert pdf[0].get_text().strip() == words
+    [item] = Document(Catalogue(), tmp_path / "w.pdf").text_items(0)
+    assert item.text == words

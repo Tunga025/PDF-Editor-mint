@@ -7,6 +7,7 @@ with a ToUnicode table that keeps the text searchable and editable.
 import io
 import re
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import pymupdf
 import uharfbuzz as hb
@@ -27,6 +28,13 @@ class Run:
     italic: bool = False
 
 
+class Place(NamedTuple):
+    """How a glyph differs from the one in the font file, in font units."""
+    x: int = 0              # how far the font moves it from the pen
+    y: int = 0
+    circle: tuple = ()      # for SARA AM made here: the glyph of its circle, and where that stands
+
+
 @dataclass
 class Glyph:
     gid: int
@@ -34,7 +42,11 @@ class Glyph:
     y: float       # upwards
     text: str      # characters this glyph stands for
     advance: float
-    shift: tuple = (0, 0)  # how far the font moves it from the pen, in font units; part of x and y
+    place: Place = Place()  # the move is part of x and y
+
+    @property
+    def key(self):
+        return self.gid, self.text, self.place
 
 
 @dataclass
@@ -86,7 +98,7 @@ def shape(cat: fonts.Catalogue, runs: list[Run]) -> tuple[list[Shaped], float]:
             glyphs, x = [], pen
             for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
                 glyphs.append([info.codepoint, x + pos.x_offset * k, pos.y_offset * k,
-                               info.cluster, pos.x_advance * k, (pos.x_offset, pos.y_offset)])
+                               info.cluster, pos.x_advance * k, Place(pos.x_offset, pos.y_offset)])
                 x += pos.x_advance * k
             result.append(Shaped(face, run.size, run.color,
                                  _attach_text(text, glyphs, font, cmap, k),
@@ -103,15 +115,22 @@ def _attach_text(text, glyphs, font, cmap, k) -> list[Glyph]:
         group = [g for g in glyphs if g[3] == a]
         chars = list(text[a:b])
         if len(group) == len(chars) + 1 and "\u0e33" in chars:
-            # HarfBuzz splits SARA AM into NIKHAHIT + SARA AA. Draw the font's own
-            # SARA AM glyph instead so that the text still reads as one character.
+            # HarfBuzz splits SARA AM into NIKHAHIT + SARA AA. Draw one glyph instead, so that
+            # the text still reads as one character: the font's own SARA AM where its circle
+            # stands right, or else a copy of SARA AA that has the circle with it.
             nik = font.get_nominal_glyph(0x0E4D)
             i = next((i for i, g in enumerate(group) if g[0] == nik), None)
+            if i is None and len(group) > 2:
+                i = 1  # a form of the circle for tall letters, which stands next to the letter
             am = font.get_nominal_glyph(0x0E33)
-            if i is not None and am and chars[0] not in _TALL and cmap.get(0x0E33):
+            if i is not None and am and chars[0] not in _TALL and _reaches_back(font, am, group[i], group[-1], k):
                 aa = group[-1]
                 aa[0] = am
                 group.pop(i)
+            elif i is not None and "glyf" in font.face.table_tags:
+                circle, aa = group.pop(i), group[-1]
+                pen_x, pen_y = aa[1] - aa[5].x * k, aa[2] - aa[5].y * k
+                aa[5] = aa[5]._replace(circle=(circle[0], round((circle[1] - pen_x) / k), round((circle[2] - pen_y) / k)))
             else:
                 at = chars.index("\u0e33")
                 chars[at:at + 1] = ["\u0e4d", "\u0e32"]
@@ -120,10 +139,26 @@ def _attach_text(text, glyphs, font, cmap, k) -> list[Glyph]:
                     chars[1:at + 1] = ["\u0e4d"] + chars[1:at]
         if len(group) == len(chars):
             texts = _pair(group, chars, font)
+            if "\u0e4d" not in chars:  # some fonts put the tone before a vowel that is below
+                group, texts = zip(*_in_reading_order(group, texts, chars))
         else:  # ligature: the first glyph carries all the characters
             texts = ["".join(chars)] + [""] * (len(group) - 1)
         out += [Glyph(g[0], g[1], g[2], t, g[4], g[5]) for g, t in zip(group, texts)]
     return out
+
+
+def _reaches_back(font, am, circle, aa, k) -> bool:
+    """Whether the circle of the font's own SARA AM stands where the separate circle would."""
+    whole, single = font.get_glyph_extents(am), font.get_glyph_extents(circle[0])
+    if not whole or not single:
+        return False
+    return abs(aa[1] + whole.x_bearing * k - (circle[1] + single.x_bearing * k)) < 0.02 * font.scale[0] * k
+
+
+def _in_reading_order(group, texts, chars):
+    """The glyphs in the order of the characters. Each has its own place, so the drawing stays the same."""
+    places = {char: i for i, char in reversed(list(enumerate(chars)))}
+    return sorted(zip(group, texts), key=lambda pair: places[pair[1]])
 
 
 def _pair(group, chars, font):
@@ -190,8 +225,8 @@ def _joins(ch):
     return ch in "\u0e30\u0e45" or 0x0E30 < ord(ch) < 0x0E3B or 0x0E46 < ord(ch) < 0x0E4F
 
 
-def _assign_codes(face: fonts.Face, pairs: list[tuple[int, str, tuple]]) -> dict:
-    """Choose a character code for each (glyph, text, shift) triple.
+def _assign_codes(face: fonts.Face, pairs: list[tuple[int, str, Place]]) -> dict:
+    """Choose a character code for each (glyph, text, place) triple.
 
     One glyph can stand for different characters (the tail of SARA AM looks exactly
     like SARA AA). TrueType fonts get a second code for it; CFF fonts cannot, so the
@@ -205,10 +240,10 @@ def _assign_codes(face: fonts.Face, pairs: list[tuple[int, str, tuple]]) -> dict
     cff, spare = "glyf" not in font, font["maxp"].numGlyphs
     codes, taken = {}, set()
     for key in pairs:
-        gid, _, shift = key
+        gid, _, place = key
         if key in codes:
             continue
-        if shift == (0, 0) and gid not in taken:
+        if place == Place() and gid not in taken:
             codes[key] = gid
             taken.add(gid)
         elif cff:
@@ -221,29 +256,35 @@ def _assign_codes(face: fonts.Face, pairs: list[tuple[int, str, tuple]]) -> dict
     return codes
 
 
+def _component(name, x, y) -> GlyphComponent:
+    part = GlyphComponent()
+    part.glyphName, part.flags, part.x, part.y = name, ROUND_XY_TO_GRID, x, y
+    return part
+
+
 def _add_shifted(font, codes) -> dict:
     """Add the shifted copies of glyphs to a font; returns {code: glyph number}."""
     order, places, made = list(font.getGlyphOrder()), {}, {}
     glyf, metrics = font["glyf"], font["hmtx"].metrics
-    for (gid, _, shift), code in codes.items():
-        if shift == (0, 0):
+    for (gid, _, place), code in codes.items():
+        if place == Place():
             places[code] = gid
             continue
-        if (gid, shift) not in made:
-            part = GlyphComponent()
-            part.glyphName, part.flags = order[gid], ROUND_XY_TO_GRID
-            part.x, part.y = shift
+        if (gid, place) not in made:
+            parts = [(gid, place.x, place.y)] + ([place.circle] if place.circle else [])
             copy = GlyfGlyph()
-            copy.numberOfContours, copy.components = -1, [part]
+            copy.numberOfContours, copy.components = -1, [_component(order[part], x, y) for part, x, y in parts]
             name = f"shifted{len(order)}"
-            made[gid, shift] = len(order)
+            made[gid, place] = len(order)
+            start = min(getattr(glyf[order[part]], "xMin", 0) + x for part, x, _ in parts)
+            width, left = metrics[order[gid]]
+            left += start - getattr(glyf[order[gid]], "xMin", 0)  # some readers place the outline by its left edge
             order.append(name)
             font.setGlyphOrder(order)
             glyf.glyphOrder = order
             glyf.glyphs[name] = copy
-            width, left = metrics[order[gid]]
-            metrics[name] = width, left + shift[0]  # some readers place the outline by its left edge
-        places[code] = made[gid, shift]
+            metrics[name] = width, left
+        places[code] = made[gid, place]
     return places
 
 
@@ -258,7 +299,7 @@ def _style_name(ps, bold, italic):
 
 def _embed(doc, face: fonts.Face, codes: dict, fake_bold=False, fake_italic=False) -> int:
     """Embed the glyphs in use and return the xref of a Type0 font."""
-    used = {gid for gid, _, _ in codes}
+    used = {gid for gid, _, _ in codes} | {place.circle[0] for _, _, place in codes if place.circle}
     options = subset.Options(retain_gids=True, notdef_outline=True, layout_features=[], hinting=False,
                              name_IDs=[1, 2, 3, 4, 5, 6], drop_tables=["GSUB", "GPOS", "GDEF", "DSIG", "kern", "BASE", "JSTF", "MATH",
                                                                       "hdmx", "VDMX", "LTSH", "vmtx", "vhea", "fvar", "gvar",
@@ -380,8 +421,8 @@ def _show(part, codes, p, dx, dy, slant):
     k = part.size / upem
     out, row, pen = [], [], None
     for gl in part.glyphs:
-        code = codes[gl.gid, gl.text, gl.shift]
-        x = gl.x if code is None else gl.x - gl.shift[0] * k
+        code = codes[gl.key]
+        x = gl.x if code is None else gl.x - gl.place.x * k
         if pen is None or code is None:
             if row:
                 out.append(f"[{''.join(row)}] TJ")
@@ -426,7 +467,7 @@ def write_lines(cat, page, lines, direction=(1.0, 0.0)):
     used: dict[tuple, list] = {}
     for _, parts in shaped:
         for part in parts:
-            used.setdefault(_font_key(part), []).extend((g.gid, g.text, g.shift) for g in part.glyphs)
+            used.setdefault(_font_key(part), []).extend(g.key for g in part.glyphs)
     if not used:
         return
     codes = {key: _assign_codes(key[0], pairs) for key, pairs in used.items()}

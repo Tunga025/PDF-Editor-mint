@@ -1,11 +1,10 @@
-"""The work behind the tools: splitting, compressing, passwords, watermarks and signatures."""
+"""The work behind the tools: splitting, passwords, watermarks and signatures."""
 import pymupdf
 import pytest
 
-from pdfthai import compression, protection, splitting, stamps, watermark
+from pdfthai import protection, splitting, stamps, watermark
 from pdfthai.document import Document, NotAllowed, PasswordNeeded
 from pdfthai.fonts import Catalogue
-from pdfthai.writer import Run
 
 CAT = Catalogue()
 
@@ -43,24 +42,6 @@ def test_split_plans(tmp_path, plan, expected):
 def test_split_refuses_nonsense(text):
     with pytest.raises(ValueError):
         splitting.ChosenRanges(text).groups(5)
-
-
-def test_compression_makes_pictures_smaller_and_keeps_text(tmp_path):
-    import random
-    random.seed(1)
-    width, height = 1600, 1200
-    noise = bytes(min(255, max(0, (x * 255 // width) + random.randint(-12, 12))) for _ in range(height) for x in range(width) for _ in range(3))
-    pdf = pymupdf.open()
-    page = pdf.new_page()
-    page.insert_image((50, 200, 450, 500), pixmap=pymupdf.Pixmap(pymupdf.csRGB, width, height, noise, False))
-    pdf.save(tmp_path / "big.pdf")
-    document = Document(CAT, tmp_path / "big.pdf")
-    document.set_text(0, None, [[Run("ข้อความน้ำใจ")]], (60, 100))
-    sizes = [len(compression.compressed(document, level)) for level in compression.LEVELS]
-    assert sizes[0] > sizes[1] * 2 > sizes[2] * 2
-    compression.write(compression.compressed(document, compression.LEVELS[2]), tmp_path / "small.pdf")
-    assert [i.text for i in Document(CAT, tmp_path / "small.pdf").text_items(0)] == ["ข้อความน้ำใจ"]
-    assert document.dirty  # the open document itself is untouched
 
 
 @pytest.mark.parametrize("password", ["abc123", "รหัสลับ ๑๒๓"])
@@ -134,7 +115,7 @@ def test_watermark_is_stored_once(tmp_path):
 def test_picture_is_placed_the_right_way_up(tmp_path, rotation):
     document = pages(tmp_path, 1, rotation)
     rect = (100, 300, 220, 360) if rotation in (0, 180) else (100, 300, 160, 420)
-    document.place_picture(0, rect, picture(), rotation)
+    document.add_signature(0, rect, picture(), rotation)
     page = document.doc[0]
     seen = pymupdf.Rect(rect) * page.rotation_matrix
     pix = page.get_pixmap()
@@ -197,3 +178,21 @@ def test_repeated_watermark_covers_the_page_and_comes_off(tmp_path, kind, rotati
     assert len(marks) == 1 and marks[0].sure
     document.remove_watermarks(marks, [0])
     assert document.render(0, 0.5) == before
+
+
+@pytest.mark.parametrize("dark", (0.3, 0.5, 0.65))
+def test_a_sharp_shadow_is_taken_away_with_the_paper(dark):
+    from PySide6.QtGui import QColor, QImage, QPainter, QPen
+    from pdfthai.signature import without_paper
+    photo = QImage(900, 500, QImage.Format.Format_RGB32)
+    photo.fill(QColor(240, 236, 225))
+    shade = QColor.fromRgbF((1 - dark) * 0.94, (1 - dark) * 0.92, (1 - dark) * 0.88)
+    painter = QPainter(photo)
+    painter.fillRect(450, 0, 450, 500, shade)
+    for left, ink in ((0, QColor("#1f3a93")), (450, QColor(12, 18, 50))):
+        painter.setPen(QPen(ink, 8))
+        painter.drawLine(left + 60, 250, left + 390, 260)
+    painter.end()
+    clean = without_paper(photo)
+    assert all(clean.pixelColor(x, y).alpha() == 0 for x in range(0, 900, 7) for y in (*range(0, 235, 9), *range(275, 500, 9)))
+    assert clean.pixelColor(200, 254).alpha() > 240 and clean.pixelColor(650, 254).alpha() > 240

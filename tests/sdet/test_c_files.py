@@ -241,6 +241,15 @@ def test_088(cat, make, tmp_path):
 G = "พิมพ์"
 
 
+def print_job(printer, document, pages):
+    from pdfthai.printing.device import Device
+    from pdfthai.printing.layout import OnePage
+    from pdfthai.printing.pictures import PagePictures
+    from pdfthai.printing.plan import Plan
+    pictures = PagePictures(document)
+    return printing.PrintJob(printer, pictures, Plan(OnePage(Device.paper_in(printer)), pages, pictures.sizes))
+
+
 def paper(tmp_path):
     from PySide6.QtPrintSupport import QPrinter
     pr = QPrinter(QPrinter.PrinterMode.HighResolution)
@@ -251,7 +260,7 @@ def paper(tmp_path):
 
 @case(89, G, "พิมพ์หน้า 2-3 และ 5 ของเอกสาร", "ออก 3 หน้า เนื้อหาตรงกับหน้าจอ")
 def test_089(five, tmp_path):
-    five._print_to(paper(tmp_path), [1, 2, 4])
+    five.run_print_job(print_job(paper(tmp_path), five.document, [1, 2, 4]))
     out = pymupdf.open(tmp_path / "out.pdf")
     assert out.page_count == 3 and "3 หน้า" in five.statusBar().currentMessage()
     for n, pno in enumerate((1, 2, 4)):
@@ -263,23 +272,19 @@ def test_089(five, tmp_path):
 @case(90, G, "พิมพ์เอกสารที่มีทั้งหน้าตั้ง หน้านอน และหน้าหมุน", "กระดาษหันตามแต่ละหน้า")
 def test_090(five, tmp_path):
     five.document.rotate_pages([1, 3], 90)
-    five._print_to(paper(tmp_path), [0, 1, 2, 3])
-    assert [p.rect.width > p.rect.height for p in pymupdf.open(tmp_path / "out.pdf")] == [False, True, False, True]
+    five.run_print_job(print_job(paper(tmp_path), five.document, [0, 1, 2, 3]))
+    turns = printing.job.SYSTEM.turns_paper_while_printing      # on macOS the page turns on the paper instead
+    assert [p.rect.width > p.rect.height for p in pymupdf.open(tmp_path / "out.pdf")] == [False, turns, False, turns]
 
 
 @case(91, G, "ในหน้าต่างพิมพ์ เลือกระบุหน้า แล้วพิมพ์แค่ ,", "แจ้งว่าเลขหน้าไม่ถูกต้อง")
-def test_091(five, said):
-    dlg = printing.PrintDialog(five, 5, 0, [])
-    dlg.some.setChecked(True)
-    for bad in ("", "9", "x"):
-        said.clear()
-        dlg.ranges.setText(bad)
-        dlg._go()
-        assert said, bad
-    said.clear()
-    dlg.ranges.setText(",")
-    dlg._go()
-    assert said, "หน้าต่างปิดไปเฉย ๆ ไม่พิมพ์และไม่แจ้งอะไร"
+def test_091(five):
+    dlg = printing.PrintDialog(five, five.document, 0, [])
+    dlg.pages.scope.some.setChecked(True)
+    for bad in ("", "9", "x", ","):
+        dlg.pages.scope.ranges.setText(bad)
+        dlg.pages.scope.changed.emit()
+        assert "เลขหน้าไม่ถูกต้อง" in dlg.summary.text() and not dlg.go.isEnabled(), bad
 
 
 @case(92, G, "กดพิมพ์เมื่อเครื่องไม่มีเครื่องพิมพ์ หรือไฟล์ห้ามพิมพ์", "แจ้งเตือน / ปุ่มพิมพ์กดไม่ได้")
@@ -300,7 +305,7 @@ G = "หน้าตาโปรแกรม"
 @case(93, G, "เมนู ปุ่ม และคำอธิบายเป็นภาษาไทย ตัวเลขเป็นอารบิก", "ไม่มีคำอังกฤษหลุด (ยกเว้น PDF ชื่อปุ่มลัด) ไม่มีเลขไทย")
 def test_093(five):
     import re
-    dlg, pr = ui.MergeDialog(five, []), printing.PrintDialog(five, 5, 0, [])
+    dlg, pr = ui.MergeDialog(five, []), printing.PrintDialog(five, five.document, 0, [])
     seen = [a.text() for a in five.actions()] + [a.toolTip() for a in five.actions()]
     for w in [five, dlg, pr]:
         for c in w.findChildren(QWidget):
@@ -313,7 +318,8 @@ def test_093(five):
                         pass
     recent = {str(b.toolTip()) for b in five.findChildren(QWidget, "row")} | {b.text() for b in five.findChildren(QWidget, "row")}
     seen = [t.replace(NAME, "") for t in seen if t not in recent]  # file names are the person's own
-    ok = r"PDF|Ctrl|Shift|Esc|Enter|F\d+|Windows|macOS|Nuttachat|Kumnerdpetch|Demo|Sarabun|Del|\bB\b|\bI\b|five\.pdf|chrome\.pdf"
+    ok = r"PDF|Ctrl|Shift|Tab|Esc|Enter|F\d+|Windows|macOS|Nuttachat|Kumnerdpetch|Demo|Sarabun|Del|\bB\b|\bI\b|five\.pdf|chrome\.pdf"
+    seen = [t for t in seen if t != "English"]  # a language goes by its own name on the switch
     words = {m for t in seen if t and "/" not in t.replace("/ 5", "") for m in re.findall(r"[A-Za-z]{2,}", re.sub(ok, "", t))}
     fonts = {x for f in five.cat.families() for x in re.findall(r"[A-Za-z]{2,}", f)}
     assert not words - fonts, f"คำอังกฤษ: {sorted(words - fonts)}"

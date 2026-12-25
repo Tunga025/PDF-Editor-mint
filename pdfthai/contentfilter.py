@@ -53,7 +53,7 @@ def filter_page(doc, page, sanitizer):
 
 def prepare(doc, page):
     """Make the page safe for MuPDF's filter, which redaction uses too."""
-    resources = _own_resources(doc, page)
+    resources = own_resources(doc, page)
     if resources is None:
         return
     _lend_resources(doc, resources, set())
@@ -62,7 +62,7 @@ def prepare(doc, page):
     _name_form_palettes(doc, resources, set())
 
 
-def _own_resources(doc, page):
+def own_resources(doc, page):
     """The xref of the page's resources, as an object of their own. None when there are none."""
     owner, seen = page.xref, set()
     while owner not in seen:

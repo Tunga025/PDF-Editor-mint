@@ -8,6 +8,7 @@ from datetime import datetime
 from PySide6.QtCore import QObject, Signal
 
 from . import LABEL
+from .language import tr
 from .messages import show_error
 from .system import SYSTEM
 
@@ -60,6 +61,6 @@ class CrashGuard(QObject):
             return
         self._telling = True
         try:
-            show_error(self._window, "เกิดข้อผิดพลาดที่ไม่คาดคิด งานที่เปิดอยู่ยังอยู่ ลองบันทึกเป็นไฟล์ใหม่ไว้ก่อน", reason)
+            show_error(self._window, tr("เกิดข้อผิดพลาดที่ไม่คาดคิด งานที่เปิดอยู่ยังอยู่ ลองบันทึกเป็นไฟล์ใหม่ไว้ก่อน"), reason)
         finally:
             self._telling = False

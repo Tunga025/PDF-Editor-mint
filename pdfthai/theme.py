@@ -25,7 +25,7 @@ QToolTip { background: INK; color: #ffffff; border: 0; padding: 5px 8px; }
 
 QToolBar { background: #ffffff; border: 0; border-bottom: 1px solid LINE; padding: 6px 10px; spacing: 2px; }
 QToolBar#format { background: PANEL; padding: 6px 12px; spacing: 6px; }
-QToolBar::separator { background: LINE; width: 1px; margin: 8px 7px; }
+QToolBar::separator { background: LINE; width: 1px; margin: 8px 4px; }
 QToolButton { border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; background: transparent; }
 QToolButton:hover { background: #ebf1ee; }
 QToolButton:pressed { background: WASH; }
@@ -78,6 +78,22 @@ QTreeWidget#contents::item { padding: 5px 3px; }
 QTreeWidget#contents::item:hover { background: #e5ebe8; }
 QTreeWidget#contents::item:selected { background: WASH; color: BLUE; }
 
+QTabBar#files { background: #e8edeb; border: 0; border-bottom: 1px solid LINE; }
+QTabBar#files::tab { background: #e8edeb; color: SOFT; border: 0; border-right: 1px solid #cbd4d0; border-top: 2px solid #e8edeb;
+  padding: 7px 6px 7px 14px; min-width: 70px; max-width: 176px; }
+QTabBar#files::tab:hover { background: #f3f6f5; border-top-color: #f3f6f5; color: INK; }
+QTabBar#files::tab:selected { background: #ffffff; color: BLUE; border-top-color: BLUE; font-weight: 500; }
+QTabBar#files::scroller { width: 48px; }
+QTabBar#files > QToolButton { padding: 2px; margin: 0 2px; }
+QTabBar#files > QToolButton:hover { background: #d3ddd9; }
+
+QScrollArea#toolPanel { background: PANEL; border: 0; border-left: 1px solid LINE; }
+QWidget#toolPanelBody { background: PANEL; }
+QWidget#toolPanelBody QToolButton { padding: 1px 8px; text-align: left; }
+QFrame#panelLine { background: LINE; border: 0; }
+QWidget#toolPanelBody QToolButton:hover { background: #dfe8e4; }
+QLabel#panelHeading { font-size: 9pt; font-weight: 600; color: SOFT; padding: 6px 8px 2px 8px; }
+
 QWidget#findbar { background: #ffffff; border-bottom: 1px solid LINE; }
 QTableWidget { background: #ffffff; border: 1px solid LINE; border-radius: 4px; gridline-color: #e9edeb;
   selection-background-color: WASH; selection-color: INK; }
@@ -115,8 +131,26 @@ QLabel#signature { font-family: 'Allura'; font-size: 12pt; color: BLUE; }
 QLabel#signedName { font-size: 7pt; color: SOFT; }
 QFrame#dots { border: 0; border-bottom: 1px dotted #8b9994; }
 QFrame#rule { background: #55636b; border: 0; }
+QPushButton#language { background: transparent; border: 1px solid transparent; padding: 3px 8px; color: SOFT; font-size: 9.5pt; }
+QPushButton#language:hover { background: #e5ebe8; }
+QPushButton#language:checked { background: WASH; color: BLUE; font-weight: 500; }
+QPushButton#quiet { background: transparent; border: 1px solid transparent; padding: 2px 0; color: BLUE; font-size: 9.5pt; text-align: left; }
+QPushButton#quiet:hover { text-decoration: underline; }
+QPushButton#quiet:focus { border-bottom-color: BLUE; }
+QPushButton#language:focus { border-color: BLUE; }
+QScrollArea#fitting, QWidget#fittingBody { background: transparent; }
 QWidget#start { background: #ffffff; }
 QLabel#heading { font-size: 13pt; font-weight: 600; }
+QCheckBox:disabled, QRadioButton:disabled { color: FAINT; }
+QLabel#section { font-size: 11pt; font-weight: 600; }
+QLabel#summary { font-size: 11pt; font-weight: 500; }
+QLabel#summary[wrong="true"] { color: #a3261c; }
+QWidget#printPreview { background: DESK; }
+QPushButton#arrow { padding: 0; }
+QToolButton#way { border: 1px solid #b5c0bc; background: #ffffff; padding: 8px 1px; font-weight: 500; }
+QToolButton#way:hover { background: #ebf1ee; }
+QToolButton#way:checked { background: WASH; border-color: BLUE; color: BLUE; }
+QToolButton#way:focus { border-color: BLUE; }
 QLabel#sheet { background: DESK; border-radius: 4px; }
 QFrame#drop { background: PANEL; border: 2px dashed #a5b1ac; border-radius: 6px; }
 QScrollArea#startarea { background: #ffffff; border: 0; }

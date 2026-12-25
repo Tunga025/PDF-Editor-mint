@@ -13,6 +13,7 @@ import pymupdf
 from . import thai
 from .contentfilter import filter_page, prepare, tokens
 from .document import _boxes, _drop_glyphs, whole
+from .language import tr
 
 NAMED, NOTE, TEXT, PICTURE, SHAPE = "named", "note", "text", "picture", "shape"
 _WORD = re.compile(rb"watermark", re.I)
@@ -116,9 +117,9 @@ def find(document, progress=lambda done: True) -> list[Mark]:
         page = doc[pno]
         notes = [a.xref for a in page.annots(types=[pymupdf.PDF_ANNOT_WATERMARK])]
         if notes:
-            _add(marks, (NOTE,), "ลายน้ำที่แปะไว้บนหน้า", pno, notes)
+            _add(marks, (NOTE,), tr("ลายน้ำที่แปะไว้บนหน้า"), pno, notes)
         if _named_sections(doc, page)[1]:
-            _add(marks, (NAMED,), "ลายน้ำที่ระบุไว้ในไฟล์", pno, True)
+            _add(marks, (NAMED,), tr("ลายน้ำที่ระบุไว้ในไฟล์"), pno, True)
     if (NAMED,) in marks:  # look for the other kinds in what is left
         clean = pymupdf.open("pdf", whole(doc))
         for pno in marks[(NAMED,)].places:
@@ -179,14 +180,14 @@ def _look_at_page(page, pno, loose):
             key = TEXT, row["text"], round(row["size"])
             traits = {"slanted": row["slanted"], "pale": row["pale"], "over": _over(row["box"], boxes),
                       "central": _central(row["box"], sheet)}
-            _collect(loose, key, f"ข้อความ “{row['text'][:40]}”", pno, _boxes(row)[1], traits)
+            _collect(loose, key, tr("ข้อความ “{}”", row['text'][:40]), pno, _boxes(row)[1], traits)
         for info in page.get_image_info(hashes=True):
             box = pymupdf.Rect(info["bbox"])
             seen = box & sheet
             if seen.is_empty or abs(seen) < 0.05 * abs(sheet) or not _central(seen, sheet):
                 continue
             traits = {"whole": abs(seen) > 0.85 * abs(sheet), "clear": bool(info.get("has-mask")), "over": _over(seen, boxes)}
-            _collect(loose, (PICTURE, info["digest"], round(box.width), round(box.height)), "รูปภาพ", pno, [box], traits)
+            _collect(loose, (PICTURE, info["digest"], round(box.width), round(box.height)), tr("รูปภาพ"), pno, [box], traits)
         _look_at_shapes(page, pno, sheet, boxes, loose)
     finally:
         if rotation:
@@ -255,7 +256,7 @@ def _look_at_shapes(page, pno, sheet, boxes, loose):
         key = SHAPE, fill, clear, *(round(v / 4) for v in box)
         pieces = [r for d in drawings for r in _pieces(d["items"])]
         traits = {"over": _over(box, boxes), "slanted": _on_a_slant(pieces)}
-        _collect(loose, key, "ตัวอักษรหรือลวดลายสีจาง", pno, pieces, traits)
+        _collect(loose, key, tr("ตัวอักษรหรือลวดลายสีจาง"), pno, pieces, traits)
 
 
 def _on_a_slant(pieces) -> bool:

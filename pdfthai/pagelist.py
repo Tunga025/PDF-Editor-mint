@@ -3,6 +3,8 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap, QTransform
 from PySide6.QtWidgets import QAbstractItemView, QListView, QListWidget, QListWidgetItem
 
+from .language import tr
+
 DRAWN = Qt.ItemDataRole.UserRole
 
 
@@ -22,7 +24,7 @@ class PageList(QListWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.setAccessibleName("รายการหน้า")
+        self.setAccessibleName(tr("รายการหน้า"))
         self._document = None
         self.verticalScrollBar().valueChanged.connect(self._draw_visible)
 
@@ -39,6 +41,10 @@ class PageList(QListWidget):
         self.setCurrentRow(min(current, document.page_count - 1))
         self.blockSignals(False)
         self._draw_visible()
+
+    def show_nothing(self):
+        self._document = None
+        self.clear()
 
     def refresh(self):
         """Draw the pictures again, because the pages have changed."""
@@ -77,6 +83,7 @@ class PageList(QListWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.setViewportMargins(max(0, (self.width() - 172) // 2), 0, 0, 0)
+        self._draw_visible()
 
     def dropEvent(self, event):
         # Work out the new order here; the list is rebuilt from the document afterwards.

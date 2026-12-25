@@ -7,14 +7,18 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySeq
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
                                QGraphicsTextItem, QGraphicsView)
 
-from .messages import UNDO_HINT
+from .language import tr
+from .messages import undo_hint
 from .placement import Placement
 from .signature import png_bytes
 from .system import SYSTEM
+from .watermark import is_scan
 from .writer import Run, measure, missing_glyphs
 
+NEAR = 4   # how far beside a text a click still means it, in points
+READING_ZOOM = 1.25  # a good size for reading
 GAP = 18
-READ, SELECT, TEXT, ERASE = "read", "select", "text", "erase"
+READ, SELECT, TEXT, MARK = "read", "select", "text", "highlight"
 COPY_BLUE, FOUND, FOUND_NOW = QColor("#b5d3f2"), QColor("#ffe69a"), QColor("#ffb45c")
 ACCENT = QColor("#2b3fae")
 FINE = 20       # text is laid out this much larger and scaled down, for exact sizes
@@ -250,7 +254,7 @@ class PageItem(QGraphicsObject):
                 marks.append((a, b, FOUND_NOW if n == view.hit else FOUND))
         chosen = view.chosen_on(self.number)
         if chosen:
-            marks.append((*chosen, COPY_BLUE))
+            marks.append((*chosen, view.mark_color if view.mode == MARK and view.mark_color else COPY_BLUE))
         if not marks:
             return
         text = view.document.page_text(self.number)
@@ -265,20 +269,35 @@ class PageItem(QGraphicsObject):
         return next((ln for ln in self.view.document.links(self.number)
                      if QRectF(*_xywh(ln[0])).contains(pos)), None)
 
+    def highlight_at(self, pos):
+        return next((h for h in reversed(self.view.document.highlights(self.number)) if h.holds(pos.x(), pos.y())), None)
+
+    def signature_at(self, pos):
+        return next((s for s in reversed(self.view.document.signatures(self.number))
+                     if QRectF(*_xywh(s.box)).contains(pos)), None)
+
     def text_at(self, pos):
         if self.items is None:
             self.items = self.view.document.text_items(self.number, self.view.paragraphs)
         hits = [i for i in self.items if QRectF(*_xywh(i.bbox)).adjusted(-1, 0, 1, 0).contains(pos)]
+        # A long text in a narrow table cell runs on unseen below the next cell.
+        hits = [i for i in hits if i.seen and QRectF(*_xywh(i.seen)).adjusted(-1, 0, 1, 0).contains(pos)] or hits
+        if not hits:  # some files give their letters less room than these are drawn in
+            hits = [i for i in self.items if QRectF(*_xywh(i.bbox)).adjusted(-NEAR, -NEAR, NEAR, NEAR).contains(pos)]
         # Tight Thai lines overlap: take the one whose middle is nearest.
         return min(hits, key=lambda i: _distance(i, pos), default=None)
 
     def hoverMoveEvent(self, event):
+        if self.view.can_lift() and self.signature_at(event.pos()):
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
+            self.setToolTip(tr("คลิกลายเซ็นเพื่อย้าย ปรับขนาด หรือลบ"))
+            return
         if self.view.mode == READ:
             p, link = event.pos(), self.link_at(event.pos())
             on_text = not link and self.view.document.page_text(self.number).on_text(p.x(), p.y())
             self.setCursor(Qt.CursorShape.PointingHandCursor if link else
                            Qt.CursorShape.IBeamCursor if on_text else Qt.CursorShape.ArrowCursor)
-            self.setToolTip((link[2] or f"ไปหน้า {link[1] + 1}") if link else "")
+            self.setToolTip((link[2] or tr("ไปหน้า {}", link[1] + 1)) if link else "")
             return
         self.setToolTip("")
         if self.view.mode == SELECT and not self.view.editor:
@@ -288,8 +307,9 @@ class PageItem(QGraphicsObject):
                 self.update()
             self.setCursor(Qt.CursorShape.PointingHandCursor if found else Qt.CursorShape.ArrowCursor)
         else:
-            self.setCursor(Qt.CursorShape.IBeamCursor if self.view.mode == TEXT else
-                           Qt.CursorShape.CrossCursor if self.view.mode == ERASE else Qt.CursorShape.ArrowCursor)
+            on_highlight = self.view.mode == MARK and self.highlight_at(event.pos())
+            self.setCursor(Qt.CursorShape.PointingHandCursor if on_highlight else
+                           Qt.CursorShape.IBeamCursor if self.view.mode in (TEXT, MARK) else Qt.CursorShape.ArrowCursor)
 
     def hoverLeaveEvent(self, event):
         self.hover = None
@@ -328,9 +348,13 @@ class PdfView(QGraphicsView):
         self.hits, self.hit = [], -1    # search results: (page, from, to)
         self._query, self._todo, self._reading = "", [], None
         self.new_style = Run("")
+        self.mark_color = None          # the colour to highlight with, or None to take highlights off
         self.placement = None           # a picture that is waiting to be put on a page
+        self.lifted = None              # (page number, signature) while a signature is moved; the page is drawn without it
         self.zoom, self._current = 1.0, 0
+        self.fit, self._fitted_size = None, None  # the name of the method that chose the zoom, if one did
         self._queue, self._drag = [], None
+        self._again = False  # the text just clicked was chosen before
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._render_next)
         self._search_timer = QTimer(self, singleShot=True, interval=0)
@@ -372,12 +396,20 @@ class PdfView(QGraphicsView):
         for p in self.pages:
             self.scene().addItem(p)
         self.setSceneRect(-widest / 2 - GAP, 0, widest + 2 * GAP, y)
-        self.set_zoom(self.zoom)
+        self._scale(self.zoom)
         self.verticalScrollBar().setValue(place if keep_place else 0)
         self.selectionChanged.emit()
         self._find_current()
         if self._query:  # the text may have changed
             self.search(self._query, move=False)
+
+    def show_nothing(self):
+        """Let go of the document, when its file is closed."""
+        self.editor = self.selection = self._drag = self.chosen = self._reading = None
+        self._end_placing()
+        self._queue.clear()
+        self.document, self.pages, self._current = None, [], 0
+        self.scene().clear()
 
     def pixel_scale(self):
         return self.transform().m11() * self.devicePixelRatioF()
@@ -393,7 +425,7 @@ class PdfView(QGraphicsView):
             return
         page = self._queue.pop(0)
         if page in self.pages:
-            w, h, stride, data = self.document.render(page.number, page.wanted)
+            w, h, stride, data = self.document.render(page.number, page.wanted, without=self._lifted_from(page))
             page.pix = QPixmap.fromImage(QImage(data, w, h, stride, QImage.Format.Format_RGB888))
             page.pix_scale = page.wanted
             page.update()
@@ -405,6 +437,11 @@ class PdfView(QGraphicsView):
             self._timer.start()
 
     def set_zoom(self, zoom):
+        """Zoom to a size of the person's choice, which stays when the window changes."""
+        self.fit = None
+        self._scale(zoom)
+
+    def _scale(self, zoom):
         self.zoom = min(6.0, max(0.1, zoom))
         s = self.zoom * 96 / 72
         self.setTransform(QTransform.fromScale(s, s))
@@ -412,15 +449,52 @@ class PdfView(QGraphicsView):
         self._find_current()
 
     def fit_width(self):
+        self.fit = self.fit_width.__name__
         if self.pages:
-            self.set_zoom((self.viewport().width() - 4) / self.sceneRect().width() * 72 / 96)
+            self._scale(self._whole_width())
+
+    def fit_readable(self):
+        """A good size for reading, or smaller where the window is narrow."""
+        self.fit = self.fit_readable.__name__
+        if self.pages:
+            self._scale(min(READING_ZOOM, self._whole_width()))
+
+    def _whole_width(self):
+        return (self.viewport().width() - 4) / self.sceneRect().width() * 72 / 96
 
     def fit_page(self):
+        self.fit = self.fit_page.__name__
         if self.pages:
             w, h = self.pages[self._current].shown_size()
             page = self._current
-            self.set_zoom(min((self.viewport().width() - 24) / w, (self.viewport().height() - 24) / h) * 72 / 96)
+            self._scale(min((self.viewport().width() - 24) / w, (self.viewport().height() - 24) / h) * 72 / 96)
             self.go_to(page)
+
+    def resizeEvent(self, event):
+        """Keep the pages fitted, with the same lines in view."""
+        super().resizeEvent(event)
+        if not self.fit or not self.pages or self.size() == self._fitted_size:
+            return  # the same size means that only a scroll bar came or went
+        self._fitted_size = self.size()
+        self.fit_again()
+
+    def fit_again(self):
+        """Fit the pages to the view as it is now, if they were fitted before."""
+        if not self.fit or not self.pages:
+            return
+        top = self.top()
+        getattr(self, self.fit)()
+        if self.fit != self.fit_page.__name__:
+            self.scroll_to(top)
+
+    def top(self):
+        """How far down the document the upper edge of the view is."""
+        return self.mapToScene(0, 0).y()
+
+    def scroll_to(self, top):
+        """Show the place that top() told."""
+        bar = self.verticalScrollBar()
+        bar.setValue(bar.value() + self.mapFromScene(QPointF(0, top)).y())
 
     def go_to(self, number):
         if 0 <= number < len(self.pages):
@@ -495,11 +569,20 @@ class PdfView(QGraphicsView):
             if page and page is not self.placement.page:
                 self.placement.move_to_page(page, page.mapFromScene(pos))
                 return
+            if self.lifted and not self.placement.contains(self.placement.mapFromScene(pos)):
+                self.commit()
+                return
             return super().mousePressEvent(event)
         if event.button() != Qt.MouseButton.LeftButton or not page:
             self.select(None)
             return super().mousePressEvent(event)
         here = page.mapFromScene(pos)
+        signature = self.can_lift() and page.signature_at(here)
+        if signature:
+            self._float(page.number, signature)
+            self.placement.take(pos)
+            self.placement.grabMouse()  # so that it can be dragged at once
+            return
         if self.mode == READ:
             link = page.link_at(here)
             spot = (page.number, self.document.page_text(page.number).position(here.x(), here.y()))
@@ -509,18 +592,25 @@ class PdfView(QGraphicsView):
             else:
                 self.choose(None)
                 self._reading = (spot, link, event.position())
+        elif self.mode == MARK and self._can_choose(page, here):
+            self.choose(None)
+            spot = (page.number, self.document.page_text(page.number).position(here.x(), here.y()))
+            self._reading = (spot, None, event.position())
         elif self.mode == TEXT:
             self.start_new(page, here)
-        elif self.mode == ERASE:
+        elif self.mode == MARK:
             band = QGraphicsRectItem(page)
             band.setPen(QPen(ACCENT, 0, Qt.PenStyle.DashLine))
-            band.setBrush(QColor(255, 255, 255, 190))
+            band.setBrush(QColor(255, 255, 255, 90))
             self._drag = (page, here, band)
         else:
             found = page.text_at(here)
+            self._again = bool(found and self.selection and self.selection[1] is found)
             self.select((page.number, found) if found else None)
             if found:
                 self._drag = (page, here, None)
+            elif reason := self.document.why_not_text(page.number, (here.x(), here.y())):
+                self.edited.emit(reason)
 
     def mouseMoveEvent(self, event):
         if self.placement:
@@ -542,7 +632,7 @@ class PdfView(QGraphicsView):
             return super().mouseMoveEvent(event)
         page, start, ghost = self._drag
         here = page.mapFromScene(self.mapToScene(event.position().toPoint()))
-        if self.mode == ERASE:
+        if self.mode == MARK:
             ghost.setRect(QRectF(start, here).normalized().intersected(QRectF(0, 0, page.w, page.h)))
             return
         step = here - start
@@ -565,10 +655,14 @@ class PdfView(QGraphicsView):
 
     def mouseReleaseEvent(self, event):
         if self.placement:
-            return super().mouseReleaseEvent(event)
+            super().mouseReleaseEvent(event)
+            self.placingChanged.emit(True)  # only now: the bar moves the page, which would disturb a drag
+            return
         if self._reading:
             link, self._reading = self._reading[1], None
-            if link and link[2]:
+            if self.mode == MARK:
+                self._mark_chosen() if self.chosen else self._mark_at(self.mapToScene(event.position().toPoint()))
+            elif link and link[2]:
                 self.linkClicked.emit(link[2])
             elif link:
                 self.go_to(link[1])
@@ -578,30 +672,31 @@ class PdfView(QGraphicsView):
         page, _, ghost = self._drag
         self._drag = None
         if ghost is None:
+            if self.mode == SELECT and self._again:  # a click on text that is chosen already
+                self.edit_selection()
             return
         rect, step = ghost.rect(), ghost.pos()
         self.scene().removeItem(ghost)
-        if self.mode == ERASE:
+        if self.mode == MARK:
             if rect.width() > 2 and rect.height() > 2:
-                color = self._background(page, (rect.left(), rect.top(), rect.right(), rect.bottom()))
-                self._run(lambda: self.document.erase_area(
-                    page.number, (rect.left(), rect.top(), rect.right(), rect.bottom()),
-                    (color.redF(), color.greenF(), color.blueF())), "ลบพื้นที่แล้ว")
+                self._mark({page.number: [rect.getCoords()]}, self.mark_color)
+            else:
+                self._mark_at(self.mapToScene(event.position().toPoint()))
         else:
             item = self.selection[1]
             page.setZValue(0)
             onto = self._page_at(self.mapToScene(event.position().toPoint()))
             if onto is None:
-                self.edited.emit("ย้ายออกนอกหน้ากระดาษไม่ได้ ข้อความอยู่ที่เดิม")
+                self.edited.emit(tr("ย้ายออกนอกหน้ากระดาษไม่ได้ ข้อความอยู่ที่เดิม"))
                 return
             o = (item.origin[0] + step.x(), item.origin[1] + step.y())
             if onto is not page:
                 p = onto.mapFromItem(page, QPointF(*o))
                 d = onto.mapFromItem(page, QPointF(o[0] + item.direction[0], o[1] + item.direction[1])) - p
                 self._run(lambda: self.document.move_text(page.number, item, onto.number, (p.x(), p.y()), (d.x(), d.y())),
-                          f"ย้ายข้อความไปหน้า {onto.number + 1} แล้ว")
+                          tr("ย้ายข้อความไปหน้า {} แล้ว", onto.number + 1))
                 return
-            self._run(lambda: self._rewrite(page.number, item, item.paragraphs, o), "ย้ายข้อความแล้ว")
+            self._run(lambda: self._rewrite(page.number, item, item.paragraphs, o), tr("ย้ายข้อความแล้ว"))
 
     def mouseDoubleClickEvent(self, event):
         if self.editor or self.placement:
@@ -617,12 +712,16 @@ class PdfView(QGraphicsView):
         if self.mode == SELECT and self.selection:
             self._drag = None
             self.edit_selection()
+        if self.mode == MARK:
+            self._mark_word(self.mapToScene(event.position().toPoint()))
 
     def keyPressEvent(self, event):
         if self.editor:
             return super().keyPressEvent(event)
         if self.placement and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.commit()
+        elif self.lifted and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.remove_lifted()
         elif self.placement and event.key() == Qt.Key.Key_Escape:
             self.cancel()
         elif self.mode == READ and event.matches(QKeySequence.StandardKey.Copy):
@@ -697,6 +796,74 @@ class PdfView(QGraphicsView):
         page = self._page_at(pos)
         return bool(page and page.text_at(page.mapFromScene(pos)))
 
+    # -- highlighting ----------------------------------------------------
+
+    def _can_choose(self, page, here):
+        """Whether dragging from here chooses text. On a picture of a page it draws a box instead."""
+        text = self.document.page_text(page.number)
+        return text.on_text(here.x(), here.y()) or len(text) > 0 and not is_scan(self.document, page.number)
+
+    def highlight_under(self, point):
+        """(page number, highlight) under a point of the window, or None."""
+        pos = self.mapToScene(point)
+        page = self._page_at(pos)
+        found = page and page.highlight_at(page.mapFromScene(pos))
+        return (page.number, found) if found else None
+
+    def remove_highlight(self, number, highlight):
+        self._run(lambda: self.document.remove_highlight(number, highlight), tr("ยกเลิกไฮไลต์แล้ว"))
+
+    def highlight_chosen(self, color):
+        """Highlight the selected text."""
+        self._mark(self._chosen_places(), color)
+
+    def _chosen_places(self):
+        first, last = sorted(self.chosen)
+        places = {n: self.document.page_text(n).rects(*self.chosen_on(n)) for n in range(first[0], last[0] + 1)}
+        return {n: boxes for n, boxes in places.items() if boxes}
+
+    def _mark_chosen(self):
+        places = self._chosen_places()
+        self.choose(None)
+        if places:
+            self._mark(places, self.mark_color)
+
+    def _mark_word(self, pos):
+        page = self._page_at(pos)
+        here = page and page.mapFromScene(pos)
+        word = page and self.document.page_text(page.number).word_at(here.x(), here.y())
+        if word:
+            self._mark({page.number: self.document.page_text(page.number).rects(*word)}, self.mark_color)
+
+    def _mark(self, places, color):
+        """Highlight places, {page number: boxes}, or take their highlight off when there is no color."""
+        if color:
+            rgb = color.redF(), color.greenF(), color.blueF()
+            self._run(lambda: self.document.add_highlight(places, rgb), tr("ไฮไลต์แล้ว"))
+        elif any(self._touches(number, boxes) for number, boxes in places.items()):
+            self._run(lambda: self.document.clear_highlight(places), tr("ยกเลิกไฮไลต์แล้ว"))
+        else:
+            self.edited.emit(tr("ไม่มีไฮไลต์ตรงนี้"))
+
+    def _touches(self, number, boxes):
+        return any(QRectF(*_xywh(a)).intersects(QRectF(*_xywh(b)))
+                   for h in self.document.highlights(number) for a in h.boxes for b in boxes)
+
+    def _mark_at(self, pos):
+        """A click: give the highlight there the chosen colour, or take it off."""
+        page = self._page_at(pos)
+        found = page and page.highlight_at(page.mapFromScene(pos))
+        if not found:
+            if not self.mark_color:
+                self.edited.emit(tr("ไม่มีไฮไลต์ตรงนี้"))
+            return
+        if not self.mark_color:
+            self.remove_highlight(page.number, found)
+            return
+        rgb = self.mark_color.redF(), self.mark_color.greenF(), self.mark_color.blueF()
+        if max(abs(a - b) for a, b in zip(rgb, found.color)) > 0.01:
+            self._run(lambda: self.document.recolor_highlight(page.number, found, rgb), tr("เปลี่ยนสีไฮไลต์แล้ว"))
+
     # -- searching -------------------------------------------------------
 
     def search(self, query, move=True):
@@ -756,7 +923,7 @@ class PdfView(QGraphicsView):
             return False
         self.show_document(self.document, True)
         warning = self.document.take_warning()
-        self.edited.emit(f"{warning} {UNDO_HINT}" if warning else message)
+        self.edited.emit(f"{warning} {undo_hint()}" if warning else message)
         return True
 
     def _rewrite(self, number, item, paragraphs, origin):
@@ -765,13 +932,13 @@ class PdfView(QGraphicsView):
     def delete_selection(self):
         if self.selection and not self.editor:
             number, item = self.selection
-            self._run(lambda: self.document.delete_text(number, item), "ลบข้อความแล้ว")
+            self._run(lambda: self.document.delete_text(number, item), tr("ลบข้อความแล้ว"))
 
     def restyle_selection(self, **change):
         from dataclasses import replace
         number, item = self.selection
         paras = [[replace(r, **change) for r in p] for p in item.paragraphs]
-        if self._run(lambda: self._rewrite(number, item, paras, item.origin), "เปลี่ยนรูปแบบแล้ว"):
+        if self._run(lambda: self._rewrite(number, item, paras, item.origin), tr("เปลี่ยนรูปแบบแล้ว")):
             page = self.pages[number]
             items = self.document.text_items(number, self.paragraphs)
             page.items = items
@@ -836,12 +1003,69 @@ class PdfView(QGraphicsView):
         if self.placement:
             placement, self.placement = self.placement, None
             self.scene().removeItem(placement)
+            lifted, self.lifted = self.lifted, None
+            if lifted:
+                self._draw_again(lifted[0])
             self.placingChanged.emit(False)
 
     def _drop_picture(self):
-        page, rect, image = self.placement.page, self.placement.page_rect(), self.placement.image
+        page, box, image = self.placement.page, self.placement.page_rect(), self.placement.image
+        untouched, lifted = not self.placement.changed, self.lifted
         self._end_placing()
-        self._run(lambda: self.document.place_picture(page.number, rect, png_bytes(image), page.rotation_), self._placed_message)
+        if not lifted:
+            self._run(lambda: self.document.add_signature(page.number, box, png_bytes(image), page.rotation_), self._placed_message)
+        elif page.number != lifted[0]:
+            self._run(lambda: self.document.move_signature_to_page(*lifted, page.number, box, png_bytes(image), page.rotation_),
+                      tr("ย้ายลายเซ็นแล้ว"))
+        elif not untouched:
+            self._run(lambda: self.document.move_signature(*lifted, box), tr("ย้ายลายเซ็นแล้ว"))
+
+    # -- moving a signature that is on a page --------------------------------
+
+    def can_lift(self):
+        return self.mode in (READ, SELECT) and self.document.can_edit and not self.editor and not self.placement
+
+    def lift(self, number, signature):
+        """Take a signature off the page, so that it floats and can be moved, resized or removed."""
+        self._float(number, signature)
+        self.placingChanged.emit(True)
+
+    def _float(self, number, signature):
+        self.commit()
+        self.choose(None)
+        self.select(None)
+        page = self.pages[number]
+        picture, turned = self.document.signature_picture(signature)
+        image = QImage.fromData(picture).transformed(QTransform().rotate(page.rotation_ - turned))
+        x, y, w, h = _xywh(signature.box)
+        self.placement = Placement(page, image, h if page.rotation_ in (90, 270) else w)
+        self.placement.center_on(QPointF(x + w / 2, y + h / 2))
+        self.lifted = number, signature
+        self._draw_again(number)
+        self.setFocus()
+
+    def remove_lifted(self):
+        lifted = self.lifted
+        if lifted:
+            self._end_placing()
+            self.remove_signature(*lifted)
+
+    def remove_signature(self, number, signature):
+        self._run(lambda: self.document.remove_signature(number, signature), tr("ลบลายเซ็นแล้ว"))
+
+    def signature_under(self, point):
+        """(page number, signature) under a point of the window, or None."""
+        pos = self.mapToScene(point)
+        page = self._page_at(pos)
+        found = page and page.signature_at(page.mapFromScene(pos))
+        return (page.number, found) if found else None
+
+    def _lifted_from(self, page):
+        return self.lifted[1] if self.lifted and self.lifted[0] == page.number else None
+
+    def _draw_again(self, number):
+        if number < len(self.pages) and self.pages[number].pix is not None:
+            self.request_render(self.pages[number], self.pages[number].pix_scale)
 
     def _editor_done(self, keep):
         ed, self.editor = self.editor, None
@@ -853,18 +1077,18 @@ class PdfView(QGraphicsView):
         if not keep or (blank and item is None) or (item is not None and content == ed.initial):
             self.select(self.selection if keep else None)
         elif blank:
-            self._run(lambda: self.document.delete_text(page.number, item), "ลบข้อความแล้ว")
+            self._run(lambda: self.document.delete_text(page.number, item), tr("ลบข้อความแล้ว"))
         else:
-            width, message = ed.wrap, "แก้ไขข้อความแล้ว" if item else "เพิ่มข้อความแล้ว"
+            width, message = ed.wrap, tr("แก้ไขข้อความแล้ว") if item else tr("เพิ่มข้อความแล้ว")
             room = self._room(page, ed.origin, ed.direction)
             if not width and max(measure(self.cat, p) for p in content) > room:
                 if item is None and room > 60:
                     width = room - 20
                 else:
-                    message = "ข้อความยาวเกินขอบหน้า ลองเลือกแบบทั้งย่อหน้า หรือกด Enter เพื่อขึ้นบรรทัดใหม่"
+                    message = tr("ข้อความยาวเกินขอบหน้า ลองเลือกแบบทั้งย่อหน้า หรือกด Enter เพื่อขึ้นบรรทัดใหม่")
             lacking = missing_glyphs(self.cat, [r for p in content for r in p])
             if lacking:
-                message = f"ไม่มีฟอนต์ในเครื่องที่แสดง {' '.join(lacking[:8])} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด {SYSTEM.undo_key} เพื่อเอาคืน"
+                message = tr("ไม่มีฟอนต์ในเครื่องที่แสดง {} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด {} เพื่อเอาคืน", ' '.join(lacking[:8]), SYSTEM.undo_key)
             self._run(lambda: self.document.set_text(page.number, item, content, ed.origin, ed.direction,
                                                      width, ed.leading or None, ed.indent), message)
 

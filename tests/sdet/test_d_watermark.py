@@ -257,22 +257,6 @@ def test_113(cat, raw):
     assert "SAMPLE" in texts(d) and "changed" in texts(d) and not any("Line 11 " in t for t in texts(d))
 
 
-@case(114, G, "ลบพื้นที่ทับช่องฟอร์ม แล้วค้นค่าเดิมในไฟล์ที่บันทึก", "ไม่เหลือค่าเดิมในไฟล์ และช่องอื่นยังอยู่")
-def test_114(cat, raw, tmp_path):
-    def draw(p):
-        for i, v in enumerate(("SECRET-7788", "keep-me")):
-            w = pymupdf.Widget()
-            w.field_name, w.field_type, w.rect, w.field_value = f"f{i}", pymupdf.PDF_WIDGET_TYPE_TEXT, pymupdf.Rect(100, 100 + 100 * i, 250, 120 + 100 * i), v
-            p.add_widget(w)
-    d = Document(cat, raw("f.pdf", draw))
-    d.erase_area(0, (80, 90, 300, 130))
-    d = reopen(d, tmp_path)
-    assert [w.field_value for w in d.doc[0].widgets()] == ["keep-me"]
-    doc = d.doc
-    blob = b"".join(doc.xref_object(x).encode() + (doc.xref_stream(x) or b"" if doc.xref_is_stream(x) else b"") for x in range(1, doc.xref_length()))
-    assert b"SECRET-7788" not in blob and b"SECRET-7788".hex().encode() not in blob.lower()
-
-
 SAY = ["ที่นี่มีน้ำ", "เก๊าะ เปี๊ยะ เยื่อ แม้ โต๊ะ", "ปี่ ฝี้ ฟื้น ป้า ฝั่ง", "น้ำ ค่ำ ก๊ำ จ๋ำ", "ฝุ่น ผู้ใหญ่ ปั้น", "AVATAR office ปี 2569 ราคา ฿1,500"]
 
 

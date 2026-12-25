@@ -3,6 +3,7 @@ from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
 
 from .icons import icon
+from .language import tr
 
 
 class FindBar(QWidget):
@@ -14,8 +15,8 @@ class FindBar(QWidget):
         self.setObjectName("findbar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.box = QLineEdit()
-        self.box.setPlaceholderText("ค้นหาในเอกสาร")
-        self.box.setAccessibleName("คำที่ค้นหา")
+        self.box.setPlaceholderText(tr("ค้นหาในเอกสาร"))
+        self.box.setAccessibleName(tr("คำที่ค้นหา"))
         self.box.setClearButtonEnabled(True)
         self.box.setMinimumHeight(30)
         self.box.setMaximumWidth(340)
@@ -23,7 +24,7 @@ class FindBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 6, 10, 6)
         row.addWidget(self.box, 1)
-        for name, tip, step in (("up", "ก่อนหน้า (Shift+F3)", -1), ("down", "ถัดไป (F3)", 1)):
+        for name, tip, step in (("up", tr("ก่อนหน้า (Shift+F3)"), -1), ("down", tr("ถัดไป (F3)"), 1)):
             b = QToolButton()
             b.setIcon(icon(name))
             b.setToolTip(tip)
@@ -34,8 +35,8 @@ class FindBar(QWidget):
         row.addStretch(1)
         close = QToolButton()
         close.setIcon(icon("close"))
-        close.setToolTip("ปิดการค้นหา (Esc)")
-        close.setAccessibleName("ปิดการค้นหา")
+        close.setToolTip(tr("ปิดการค้นหา (Esc)"))
+        close.setAccessibleName(tr("ปิดการค้นหา"))
         close.clicked.connect(self.leave)
         row.addWidget(close)
         self._wait = QTimer(self, singleShot=True, interval=250)
@@ -69,9 +70,9 @@ class FindBar(QWidget):
         v = self.view
         if v.hits:
             place = f"{v.hit + 1} / " if v.hit >= 0 else ""
-            self.count.setText(f"{place}{len(v.hits)}{' กำลังค้นหา…' if busy else ''}")
+            self.count.setText(f"{place}{len(v.hits)}{tr(" กำลังค้นหา…") if busy else ''}")
         else:
-            self.count.setText("กำลังค้นหา…" if busy else "ไม่พบ" if self.box.text().strip() else "")
+            self.count.setText(tr("กำลังค้นหา…") if busy else tr("ไม่พบ") if self.box.text().strip() else "")
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Type.KeyPress:

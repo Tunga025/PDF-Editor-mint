@@ -3,6 +3,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QRadioButton, QVBoxLayout, QWidget
 
 from .document import parse_ranges
+from .language import tr
 
 
 class PageScope(QWidget):
@@ -12,12 +13,12 @@ class PageScope(QWidget):
     def __init__(self, page_count, current, marked=(), every_page=True):
         super().__init__()
         self.page_count, self.current_page, self.marked_pages = page_count, current, list(marked)
-        self.every = QRadioButton(f"ทุกหน้า ({page_count} หน้า)")
-        self.this = QRadioButton(f"หน้าที่กำลังดู (หน้า {current + 1})")
-        self.marked = QRadioButton(f"หน้าที่เลือกไว้ ({len(self.marked_pages)} หน้า)")
-        self.some = QRadioButton("ระบุหน้า")
+        self.every = QRadioButton(tr("ทุกหน้า ({} หน้า)", page_count))
+        self.this = QRadioButton(tr("หน้าที่กำลังดู (หน้า {})", current + 1))
+        self.marked = QRadioButton(tr("หน้าที่เลือกไว้ ({} หน้า)", len(self.marked_pages)))
+        self.some = QRadioButton(tr("ระบุหน้า"))
         self.ranges = QLineEdit()
-        self.ranges.setPlaceholderText("เช่น 1-3, 5")
+        self.ranges.setPlaceholderText(tr("เช่น 1-3, 5"))
         self.ranges.setMinimumHeight(30)
         self.every.setVisible(every_page)
         self.marked.setVisible(len(self.marked_pages) > 1)
@@ -57,5 +58,5 @@ class PageScope(QWidget):
         try:
             self.pages()
         except ValueError:
-            return f"เลขหน้าไม่ถูกต้อง เอกสารนี้มี {self.page_count} หน้า พิมพ์ได้ เช่น 1-3, 5"
+            return tr("เลขหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า ให้พิมพ์แบบนี้ 1-3, 5", self.page_count)
         return None
