@@ -1,0 +1,142 @@
+"""The work behind the tools: splitting, compressing, passwords, watermarks and signatures."""
+import pymupdf
+import pytest
+
+from pdfthai import compression, protection, splitting, stamps, watermark
+from pdfthai.document import Document, NotAllowed, PasswordNeeded
+from pdfthai.fonts import Catalogue
+from pdfthai.writer import Run
+
+CAT = Catalogue()
+
+
+def pages(tmp_path, count=5, rotation=0, name="เอกสาร.pdf"):
+    pdf = pymupdf.open()
+    for n in range(count):
+        page = pdf.new_page(width=595, height=842)
+        page.insert_text((60, 100), f"Page {n + 1} of the file", fontsize=16)
+        page.set_rotation(rotation)
+    pdf.save(tmp_path / name)
+    return Document(CAT, tmp_path / name)
+
+
+def picture(width=60, height=30, alpha=True):
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, width, height), alpha)
+    pix.set_rect(pix.irect, (0, 0, 200, 255) if alpha else (0, 0, 200))
+    pix.set_rect(pymupdf.IRect(0, 0, width // 2, height // 2), (220, 0, 0, 255) if alpha else (220, 0, 0))
+    return pix.tobytes("png")
+
+
+@pytest.mark.parametrize("plan, expected", [
+    (splitting.EveryFewPages(1), [[0], [1], [2], [3], [4]]), (splitting.EveryFewPages(2), [[0, 1], [2, 3], [4]]),
+    (splitting.ChosenRanges("1-3, ๔ - ๕"), [[0, 1, 2], [3, 4]]), (splitting.ChosenRanges("5,1"), [[4], [0]])])
+def test_split_plans(tmp_path, plan, expected):
+    document = pages(tmp_path)
+    assert plan.groups(5) == expected
+    files = splitting.split(document, plan, tmp_path, "งาน")
+    assert [Document(CAT, f).page_count for f in files] == [len(g) for g in expected]
+    again = splitting.split(document, plan, tmp_path, "งาน")
+    assert not set(files) & set(again) and all(f.exists() for f in files + again)
+
+
+@pytest.mark.parametrize("text", ["", ",", "0", "6", "a"])
+def test_split_refuses_nonsense(text):
+    with pytest.raises(ValueError):
+        splitting.ChosenRanges(text).groups(5)
+
+
+def test_compression_makes_pictures_smaller_and_keeps_text(tmp_path):
+    import random
+    random.seed(1)
+    width, height = 1600, 1200
+    noise = bytes(min(255, max(0, (x * 255 // width) + random.randint(-12, 12))) for _ in range(height) for x in range(width) for _ in range(3))
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_image((50, 200, 450, 500), pixmap=pymupdf.Pixmap(pymupdf.csRGB, width, height, noise, False))
+    pdf.save(tmp_path / "big.pdf")
+    document = Document(CAT, tmp_path / "big.pdf")
+    document.set_text(0, None, [[Run("ข้อความน้ำใจ")]], (60, 100))
+    sizes = [len(compression.compressed(document, level)) for level in compression.LEVELS]
+    assert sizes[0] > sizes[1] * 2 > sizes[2] * 2
+    compression.write(compression.compressed(document, compression.LEVELS[2]), tmp_path / "small.pdf")
+    assert [i.text for i in Document(CAT, tmp_path / "small.pdf").text_items(0)] == ["ข้อความน้ำใจ"]
+    assert document.dirty  # the open document itself is untouched
+
+
+@pytest.mark.parametrize("password", ["abc123", "รหัสลับ ๑๒๓"])
+def test_password_is_needed_to_open(tmp_path, password):
+    document = pages(tmp_path)
+    protection.save_protected(document, protection.Protection(password), tmp_path / "ล็อก.pdf")
+    with pytest.raises(PasswordNeeded):
+        Document(CAT, tmp_path / "ล็อก.pdf")
+    with pytest.raises(PasswordNeeded):
+        Document(CAT, tmp_path / "ล็อก.pdf", "wrong")
+    opened = Document(CAT, tmp_path / "ล็อก.pdf", password)
+    assert opened.page_count == 5 and opened.can_edit
+    import pypdfium2
+    assert len(pypdfium2.PdfDocument(tmp_path / "ล็อก.pdf", password=password)) == 5
+    assert b"Page 1" not in (tmp_path / "ล็อก.pdf").read_bytes()
+
+
+def test_limits_hold_for_the_reader(tmp_path):
+    limits = protection.Protection("abc", may_print=False, may_copy=False, may_edit=False)
+    protection.save_protected(pages(tmp_path), limits, tmp_path / "l.pdf")
+    opened = Document(CAT, tmp_path / "l.pdf", "abc")
+    assert not (opened.can_edit or opened.can_copy or opened.can_print)
+    with pytest.raises(NotAllowed):
+        protection.save_protected(opened, limits, tmp_path / "m.pdf")
+
+
+@pytest.mark.parametrize("password", ["", "x" * 41])
+def test_unusable_passwords_are_refused(tmp_path, password):
+    with pytest.raises(ValueError):
+        protection.save_protected(pages(tmp_path), protection.Protection(password), tmp_path / "n.pdf")
+    assert not (tmp_path / "n.pdf").exists()
+
+
+def look(document, pno):
+    return document.doc[pno].get_pixmap(dpi=50).samples
+
+
+STAMPS = {"text": lambda: stamps.TextStamp(catalogue=CAT, text="ห้ามเผยแพร่ น้ำ"),
+          "flat": lambda: stamps.TextStamp(angle=0, catalogue=CAT, text="DRAFT", color=(1, 0, 0)),
+          "picture": lambda: stamps.PictureStamp(picture=picture()), "opaque": lambda: stamps.PictureStamp(picture=picture(alpha=False))}
+
+
+@pytest.mark.parametrize("rotation", (0, 90, 180, 270))
+@pytest.mark.parametrize("behind", (False, True))
+@pytest.mark.parametrize("kind", STAMPS)
+def test_watermark_goes_on_and_comes_off(tmp_path, kind, behind, rotation):
+    document = pages(tmp_path, 3, rotation)
+    clean = [look(document, n) for n in range(3)]
+    document.add_watermark(STAMPS[kind](), [0, 2], behind)
+    assert look(document, 0) != clean[0] and look(document, 1) == clean[1] and look(document, 2) != clean[2]
+    upright = pages(tmp_path, 1, name="u.pdf")
+    if rotation in (0, 180):  # the same drawing as a person sees it, whatever way the page is stored
+        upright.add_watermark(STAMPS[kind](), [0], behind)
+        middle = pymupdf.IRect(60, 150, 350, 450)
+        a, b = (d.doc[0].get_pixmap(dpi=50, clip=pymupdf.Rect(60, 200, 535, 640)).samples for d in (document, upright))
+        assert sum(abs(x - y) > 60 for x, y in zip(a, b)) < 0.01 * len(a), middle
+    marks = watermark.find(document)
+    assert [m.kind for m in marks] == ["named"] and list(marks[0].places) == [0, 2]
+    document.remove_watermarks(marks, range(3))
+    assert [look(document, n) for n in range(3)] == clean
+
+
+def test_watermark_is_stored_once(tmp_path):
+    document = pages(tmp_path, 60)
+    before = len(document.to_bytes())
+    document.add_watermark(STAMPS["text"](), range(60))
+    assert len(document.to_bytes()) - before < 60_000
+
+
+@pytest.mark.parametrize("rotation", (0, 90, 180, 270))
+def test_picture_is_placed_the_right_way_up(tmp_path, rotation):
+    document = pages(tmp_path, 1, rotation)
+    rect = (100, 300, 220, 360) if rotation in (0, 180) else (100, 300, 160, 420)
+    document.place_picture(0, rect, picture(), rotation)
+    page = document.doc[0]
+    seen = pymupdf.Rect(rect) * page.rotation_matrix
+    pix = page.get_pixmap()
+    assert pix.pixel(int(seen.x0 + 8), int(seen.y0 + 8)) == (220, 0, 0)
+    assert pix.pixel(int(seen.x1 - 8), int(seen.y1 - 8)) == (0, 0, 200)

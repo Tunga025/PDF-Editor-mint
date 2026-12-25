@@ -23,7 +23,7 @@ wine "$old" /S
 wine reg add 'HKCU\Software\PDFThai\PDFThai' /v folder /d keep /f >/dev/null 2>&1
 echo stale > "$dir/app/pdfthai/stale.py"
 wine "$new" /S
-check "TC-099 one entry with the new version" "$(version)" "1.1.0 Demo"
+check "TC-099 one entry with the new version" "$(version)" "$(sed -n "s/^LABEL = \"\(.*\)\".*/\1/p" "$root/pdfthai/__init__.py")"
 check "TC-099 old files gone" "$(ls "$dir/app/pdfthai" | grep -c stale)" 0
 check "TC-099 settings kept" "$(wine reg query 'HKCU\Software\PDFThai\PDFThai' /v folder | tr -d '\r' | sed -n 's/.*REG_SZ *//p')" keep
 wineserver -k; rm -rf "$WINEPREFIX"

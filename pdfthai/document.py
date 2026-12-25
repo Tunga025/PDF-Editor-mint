@@ -119,12 +119,15 @@ def merge(sources, target):
 
 
 def save_atomically(doc, target):
-    """Write beside the target first, so a failed save never damages the old file."""
+    """Write doc, a PDF or its bytes, beside the target first, so a failed save never damages the old file."""
     target = Path(target)
     fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=target.parent)
     os.close(fd)
     try:
-        doc.save(tmp, garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_NONE)
+        if isinstance(doc, bytes):
+            Path(tmp).write_bytes(doc)
+        else:
+            doc.save(tmp, garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_NONE)
         os.replace(tmp, target)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -200,6 +203,25 @@ class Document:
             self._undo.append(self._snapshot())
             self._restore(self._redo.pop())
 
+    def to_bytes(self, **options) -> bytes:
+        """The document as a file, with the changes that are not saved yet."""
+        return self.doc.tobytes(garbage=3, deflate=True, **{"encryption": pymupdf.PDF_ENCRYPT_NONE, **options})
+
+    def copy(self) -> pymupdf.Document:
+        """A separate PDF to work on; this document does not change."""
+        return pymupdf.open("pdf", self.doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE))
+
+    @contextmanager
+    def single_page(self, pno):
+        """A small separate Document with a copy of one page, to try things on."""
+        sheet = Document(self.cat)
+        sheet.doc.insert_pdf(self.doc, from_page=pno, to_page=pno)
+        sheet.doc.delete_page(0)
+        try:
+            yield sheet
+        finally:
+            sheet.doc.close()
+
     def save(self, path=None):
         if not self.can_edit:
             raise NotAllowed(str(self.path))
@@ -247,6 +269,10 @@ class Document:
             self._cache[pno, False] = [self._item([ln]) for ln in lines]
             self._cache[pno, True] = [self._item(g) for g in _group_paragraphs(lines)]
         return self._cache[key]
+
+    def forget_text(self):
+        """Read the text again next time, for instance because more fonts are known now."""
+        self._cache.clear()
 
     def has_text(self, pno):
         return bool(self.text_items(pno))
@@ -503,6 +529,21 @@ class Document:
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
                                   graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
                                   text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+
+    def add_watermark(self, stamp, pages, behind=False):
+        """Put a stamps.Stamp on the given pages, over or behind what is there."""
+        from .stamps import Stamper
+        with self.change(), Stamper(stamp, behind) as stamper:
+            for pno in pages:
+                rotation = self.doc[pno].rotation
+                with self._flat(pno) as page:
+                    stamper.apply(page, rotation)
+
+    def place_picture(self, pno, rect, picture, rotation=0):
+        """Draw picture (the bytes of a PNG or JPEG) into rect, turned counter-clockwise by rotation."""
+        with self.change(), self._flat(pno) as page:
+            page.wrap_contents()
+            page.insert_image(pymupdf.Rect(rect), stream=picture, rotate=rotation, keep_proportion=False)
 
     def remove_watermarks(self, marks, pages):
         """Remove watermarks found by watermark.find from the given pages."""

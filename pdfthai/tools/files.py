@@ -1,0 +1,229 @@
+"""Tools that make new files: merge, split, extract, compress, protect."""
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFileDialog, QLabel, QLineEdit, QMessageBox,
+                               QRadioButton, QSpinBox)
+
+from .. import compression, splitting
+from ..messages import NAME, ProgressWindow
+from ..pagescope import PageScope
+from ..protection import LONGEST_PASSWORD, Protection, save_protected
+from ..settings import last_folder, remember_folder
+from ..tooldialog import ToolDialog
+from .base import Tool, ask_new_file, confirmed
+
+
+class NewDocument(Tool):
+    title, icon = "เริ่มจากหน้าเปล่า", "blank"
+    description = "สร้างเอกสารใหม่แล้วพิมพ์ข้อความลงไป"
+    needs_document = False
+
+    def run(self, window):
+        window.new()
+
+
+class Merge(Tool):
+    title, icon = "รวมไฟล์", "merge"
+    description = "รวม PDF และรูปภาพหลายไฟล์เป็นไฟล์เดียว"
+    needs_document = False
+
+    def run(self, window):
+        window.merge()
+
+
+class SplitDialog(ToolDialog):
+    def __init__(self, parent, page_count):
+        super().__init__(parent, "แยกไฟล์", "เลือกโฟลเดอร์…")
+        self._page_count = page_count
+        self.every_few = QRadioButton("แยกทุก")
+        self.by_ranges = QRadioButton("แยกตามช่วงหน้า")
+        self.every_few.setChecked(True)
+        self.pages_per_file = QSpinBox()
+        self.pages_per_file.setRange(1, max(1, page_count - 1))
+        self.pages_per_file.setSuffix(" หน้า")
+        self.ranges = QLineEdit()
+        self.ranges.setPlaceholderText("เช่น 1-3, 4-6 ได้ 2 ไฟล์")
+        for box in (self.pages_per_file, self.ranges):
+            box.setMinimumHeight(30)
+        self.pages_per_file.valueChanged.connect(lambda: self.every_few.setChecked(True))
+        self.ranges.textEdited.connect(lambda: self.by_ranges.setChecked(True))
+        self.form.addRow(self.every_few, self.pages_per_file)
+        self.form.addRow(self.by_ranges, self.ranges)
+        self.outcome = self.add_note("")
+        for signal in (self.pages_per_file.valueChanged, self.ranges.textChanged, self.every_few.toggled):
+            signal.connect(self._show_outcome)
+        self._show_outcome()
+
+    def plan(self) -> splitting.SplitPlan:
+        if self.every_few.isChecked():
+            return splitting.EveryFewPages(self.pages_per_file.value())
+        return splitting.ChosenRanges(self.ranges.text())
+
+    def problem(self):
+        try:
+            self.plan().groups(self._page_count)
+        except ValueError:
+            return f"ช่วงหน้าไม่ถูกต้อง เอกสารนี้มี {self._page_count} หน้า พิมพ์ได้ เช่น 1-3, 4-6"
+        return None
+
+    def _show_outcome(self, *_):
+        trouble = self.problem()
+        self.outcome.setText(f"เอกสารนี้มี {self._page_count} หน้า" if trouble else
+                             f"จะได้ {len(self.plan().groups(self._page_count))} ไฟล์ ไฟล์เดิมไม่เปลี่ยน")
+
+
+class Split(Tool):
+    title, icon = "แยกไฟล์", "split"
+    description = "แบ่งเอกสารเป็นหลายไฟล์ ตามจำนวนหน้าหรือช่วงหน้า"
+
+    def run(self, window):
+        document = window.document
+        if document.page_count < 2:
+            QMessageBox.information(window, NAME, "เอกสารนี้มีหน้าเดียว จึงแยกเป็นหลายไฟล์ไม่ได้")
+            return
+        dialog = SplitDialog(window, document.page_count)
+        if not confirmed(dialog):
+            return
+        folder = QFileDialog.getExistingDirectory(window, "เลือกโฟลเดอร์ที่จะเก็บไฟล์", last_folder())
+        if not folder:
+            return
+        plan, stem = dialog.plan(), document.path.stem if document.path else "เอกสารใหม่"
+        with ProgressWindow(window, "กำลังแยกไฟล์…", len(plan.groups(document.page_count))) as progress:
+            files = splitting.split(document, plan, folder, stem, progress)
+        if files:
+            remember_folder(files[0])
+        window.tell_saved(f"แยกได้ {len(files)} ไฟล์{' แล้วหยุดตามที่กดยกเลิก' if progress.stopped else ''}", folder)
+
+
+class ExtractDialog(ToolDialog):
+    def __init__(self, parent, page_count, current, marked):
+        super().__init__(parent, "แยกหน้า", "บันทึกเป็นไฟล์ใหม่…")
+        self.scope = PageScope(page_count, current, marked, every_page=False)
+        self.form.addRow("หน้าที่ต้องการ", self.scope)
+        self.add_note("หน้าที่เลือกจะรวมอยู่ในไฟล์ใหม่ไฟล์เดียว ไฟล์เดิมไม่เปลี่ยน")
+
+    def problem(self):
+        return self.scope.problem()
+
+
+class ExtractPages(Tool):
+    title, icon = "แยกหน้า", "extract"
+    description = "เก็บเฉพาะหน้าที่ต้องการเป็นไฟล์ใหม่"
+
+    def run(self, window):
+        dialog = ExtractDialog(window, window.document.page_count, window.view.current(), window.pages.selected())
+        if not confirmed(dialog):
+            return
+        path = ask_new_file(window, "บันทึกหน้าที่แยก", "หน้าที่แยก")
+        if path:
+            window.document.extract_pages(dialog.scope.pages(), path)
+            window.tell_saved(f"แยก {len(dialog.scope.pages())} หน้าเป็น {Path(path).name} แล้ว", Path(path).parent)
+
+
+class CompressDialog(ToolDialog):
+    def __init__(self, parent, size):
+        super().__init__(parent, "บีบอัดไฟล์", "บีบอัด")
+        self._choices = QButtonGroup(self)
+        for number, level in enumerate(compression.LEVELS):
+            button, hint = QRadioButton(level.title), QLabel(level.hint)
+            hint.setObjectName("quiet")
+            hint.setContentsMargins(26, 0, 0, 0)
+            self._choices.addButton(button, number)
+            self.form.addRow(button)
+            self.form.addRow(hint)
+        self._choices.button(1).setChecked(True)
+        self.add_note(f"ขนาดตอนนี้ {compression.readable_size(size)} โปรแกรมจะบันทึกเป็นไฟล์ใหม่ ไฟล์เดิมไม่เปลี่ยน")
+
+    def choose(self, number):
+        self._choices.button(number).setChecked(True)
+
+    def level(self) -> compression.CompressionLevel:
+        return compression.LEVELS[self._choices.checkedId()]
+
+    def problem(self):
+        return None
+
+
+class Compress(Tool):
+    title, icon = "บีบอัดไฟล์", "compress"
+    description = "ลดขนาดไฟล์ให้ส่งและเก็บได้ง่ายขึ้น"
+
+    def run(self, window):
+        before = compression.current_size(window.document)
+        dialog = CompressDialog(window, before)
+        if not confirmed(dialog):
+            return
+        data = self._work(window, dialog.level())
+        if len(data) >= before:
+            QMessageBox.information(window, NAME, "ไฟล์นี้เล็กอยู่แล้ว บีบอัดแบบนี้ไม่ทำให้เล็กลง จึงไม่ได้สร้างไฟล์ใหม่")
+            return
+        path = ask_new_file(window, "บันทึกไฟล์ที่บีบอัด", "บีบอัด")
+        if path:
+            compression.write(data, path)
+            sizes = f"{compression.readable_size(before)} เหลือ {compression.readable_size(len(data))}"
+            window.tell_saved(f"บีบอัดแล้ว จาก {sizes} (ลดลง {round(100 - 100 * len(data) / before)}%)", Path(path).parent)
+
+    @staticmethod
+    def _work(window, level):
+        window.say("กำลังบีบอัด ไฟล์ใหญ่อาจใช้เวลาสักครู่…")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        QApplication.processEvents()
+        try:
+            return compression.compressed(window.document, level)
+        finally:
+            QApplication.restoreOverrideCursor()
+            window.say("")
+
+
+class PasswordDialog(ToolDialog):
+    def __init__(self, parent):
+        super().__init__(parent, "ใส่รหัสผ่าน", "บันทึกเป็นไฟล์ใหม่…")
+        self.password, self.again = self._secret_box(), self._secret_box()
+        self.show_typed = QCheckBox("แสดงรหัสผ่าน")
+        self.show_typed.toggled.connect(self._show_or_hide)
+        self.may_print, self.may_copy, self.may_edit = QCheckBox("พิมพ์"), QCheckBox("คัดลอกข้อความ"), QCheckBox("แก้ไข")
+        self.form.addRow("รหัสผ่าน", self.password)
+        self.form.addRow("พิมพ์อีกครั้ง", self.again)
+        self.form.addRow("", self.show_typed)
+        self.form.addRow("ผู้ที่เปิดไฟล์ทำได้", self.may_print)
+        for box in (self.may_copy, self.may_edit):
+            self.form.addRow("", box)
+        for box in (self.may_print, self.may_copy, self.may_edit):
+            box.setChecked(True)
+        self.add_note("จดรหัสผ่านไว้ ถ้าลืม จะเปิดไฟล์ใหม่นี้ไม่ได้อีก ไฟล์เดิมยังเปิดได้ตามปกติ")
+
+    @staticmethod
+    def _secret_box():
+        box = QLineEdit()
+        box.setEchoMode(QLineEdit.EchoMode.Password)
+        box.setMaxLength(LONGEST_PASSWORD)
+        box.setMinimumHeight(32)
+        return box
+
+    def _show_or_hide(self, shown):
+        for box in (self.password, self.again):
+            box.setEchoMode(QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password)
+
+    def protection(self) -> Protection:
+        return Protection(self.password.text(), self.may_print.isChecked(), self.may_copy.isChecked(),
+                          self.may_edit.isChecked())
+
+    def problem(self):
+        if self.password.text() != self.again.text():
+            return "รหัสผ่านสองช่องไม่ตรงกัน"
+        return self.protection().problem()
+
+
+class SetPassword(Tool):
+    title, icon = "ใส่รหัสผ่าน", "lock"
+    description = "ล็อกไฟล์ให้เปิดได้เฉพาะคนที่มีรหัสผ่าน"
+
+    def run(self, window):
+        dialog = PasswordDialog(window)
+        if not confirmed(dialog):
+            return
+        path = ask_new_file(window, "บันทึกไฟล์ที่มีรหัสผ่าน", "มีรหัสผ่าน")
+        if path:
+            save_protected(window.document, dialog.protection(), path)
+            window.tell_saved(f"บันทึก {Path(path).name} พร้อมรหัสผ่านแล้ว", Path(path).parent)

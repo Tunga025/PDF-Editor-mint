@@ -4,6 +4,7 @@ Four kinds are recognised: parts that the file itself names as a watermark, larg
 slanted or pale text, see-through or repeated pictures, and pale letters drawn as shapes.
 A watermark that is part of a scanned picture cannot be told apart from the page.
 """
+import math
 import re
 from dataclasses import dataclass, field
 
@@ -178,10 +179,10 @@ def _judge(kind, often, traits):
     if kind == PICTURE:
         if traits["whole"] and not traits["clear"]:
             return None  # a scan or a page background
-        if often and traits["over"]:
-            return True
-        return False if traits["clear"] and traits["over"] else None
-    return True if often and traits["over"] else False if traits["over"] else None
+        if not traits["over"] or not (often or traits["clear"]):
+            return None
+        return often and traits["clear"]  # a solid picture on every page may well be decoration
+    return (often and traits["slanted"]) if traits["over"] else None
 
 
 def _add(marks, key, label, pno, what):
@@ -280,7 +281,23 @@ def _look_at_shapes(page, pno, sheet, boxes, loose):
         if letters < 12 or abs(box) < 0.05 * abs(sheet) or not _central(box, sheet):
             continue
         key = SHAPE, fill, clear, *(round(v / 4) for v in box)
-        _collect(loose, key, "ตัวอักษรหรือลวดลายสีจาง", pno, [r for d in drawings for r in _pieces(d["items"])], {"over": _over(box, boxes)})
+        pieces = [r for d in drawings for r in _pieces(d["items"])]
+        traits = {"over": _over(box, boxes), "slanted": _on_a_slant(pieces)}
+        _collect(loose, key, "ตัวอักษรหรือลวดลายสีจาง", pno, pieces, traits)
+
+
+def _on_a_slant(pieces) -> bool:
+    """Whether the outlines follow each other along a slanted line, as the letters of a watermark do."""
+    if len(pieces) < 4:
+        return False
+    xs, ys = [(r.x0 + r.x1) / 2 for r in pieces], [(r.y0 + r.y1) / 2 for r in pieces]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    xx, yy = sum((x - mx) ** 2 for x in xs), sum((y - my) ** 2 for y in ys)
+    xy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    angle = 0.5 * math.atan2(2 * xy, xx - yy)
+    spread = math.hypot(xx - yy, 2 * xy)
+    along, across = (xx + yy + spread) / 2, (xx + yy - spread) / 2
+    return min(abs(math.sin(angle)), abs(math.cos(angle))) > 0.15 and across < 0.1 * along
 
 
 def _pieces(items):
