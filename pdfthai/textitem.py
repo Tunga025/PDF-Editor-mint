@@ -3,6 +3,9 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 
 
+UNREADABLE = "\ufffd"   # stands for a letter that a file does not name
+
+
 class Unit(IntEnum):
     """How much text a click chooses."""
     LINE = 0
@@ -32,6 +35,15 @@ class TextItem:
     rest: object = None         # for a word: gives what follows it in its line, None at the end of the line
     places: list = field(default_factory=list)  # for letters read from a picture: the boxes around their ink
     read: object = None         # for such letters: gives the scans.ReadLine that they are after a move by (x, y)
+
+    @property
+    def is_unreadable(self) -> bool:
+        """Whether the file does not say which letters these are."""
+        return UNREADABLE in self.text
+
+    def is_same(self, other) -> bool:
+        """Whether other, perhaps from another reading of the page, is this very text."""
+        return other is not None and self.origin == other.origin and self.text == other.text
 
     @property
     def text(self) -> str:

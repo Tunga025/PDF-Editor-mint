@@ -24,7 +24,8 @@ class PageReader(QObject):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self._process, self._document, self._page, self._sheet = None, None, 0, None
+        self._process, self._document, self._page = None, None, 0
+        self._sheet = self._shades = None
         self._folder = None
 
     def is_reading(self, document, pno) -> bool:
@@ -34,7 +35,7 @@ class PageReader(QObject):
         """Start with the text nearest to a point of the page."""
         self.stop()
         self._document, self._page = document, document.doc.page_xref(pno)
-        self._sheet = document.picture_to_read(pno)
+        self._sheet, self._shades = document.picture_to_read(pno), document.shades(pno)
         self._folder = tempfile.TemporaryDirectory(prefix="PDFEditorMint-", ignore_cleanup_errors=True)
         picture = Path(self._folder.name) / "page"
         picture.write_bytes(self._sheet.as_file())
@@ -72,7 +73,7 @@ class PageReader(QObject):
         while self._process and self._process.canReadLine():
             told = bytes(self._process.readLine().data())
             if pno >= 0 and told.startswith(b"{"):
-                self._document.add_read(pno, self._sheet.line(json.loads(told)))
+                self._document.add_read(pno, self._sheet.line(json.loads(told)), self._shades)
                 more = True
         if more:
             self.found.emit(self._document, pno)
@@ -89,5 +90,5 @@ class PageReader(QObject):
         self._folder.cleanup()
         pno = self._page_number()
         if fine and pno >= 0:
-            self._document.note_read(pno)
+            self._document.note_read(pno, self._shades)
         self.finished.emit(self._document, pno, trouble)

@@ -9,7 +9,6 @@ import pymupdf
 from .textitem import TextItem, Unit, around
 from .writer import Run
 
-UNREADABLE = "\ufffd"   # stands for a letter that a file does not name
 DPI = 300               # what the reader of letters likes best
 MOST_DOTS = 30_000_000
 LEVEL = 0.003           # a slope that small is none

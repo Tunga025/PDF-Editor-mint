@@ -19,7 +19,7 @@ class LanguagesDialog(ToolDialog):
                          tr("เลือกภาษาที่มีในไฟล์สแกนหรือรูปภาพ เพื่อให้คลิกแก้ไขตัวอักษรในภาพได้\n"
                             "ภาษาไทยและอังกฤษมีในโปรแกรมแล้ว ภาษาอื่นจะดาวน์โหลดเมื่อเลือกใช้ครั้งแรก"))
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("ค้นหาภาษา เช่น Japanese"))
+        self.search.setPlaceholderText(tr("ค้นหาภาษา"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._show_matching)
         self.list = QListWidget()
@@ -53,7 +53,7 @@ class LanguagesDialog(ToolDialog):
 
     def _show_matching(self, text):
         for row in self._rows():
-            row.setHidden(text.strip().casefold() not in row.text().casefold())
+            row.setHidden(not languages.is_meant(row.data(Qt.ItemDataRole.UserRole), text.strip()))
 
     def _show_need(self, *_):
         missing = [code for code in self.codes() if not languages.file_of(code)]

@@ -8,13 +8,14 @@ from PySide6.QtWidgets import QSizePolicy, QTabBar, QToolButton
 from .document import Document
 from .icons import icon
 from .language import tr
+from .textitem import Unit
 
 
 @dataclass(frozen=True)
 class Look:
     """How a file was shown, so that it looks the same when the person comes back to it."""
     mode: str
-    paragraphs: bool
+    unit: Unit
     zoom: float
     fit: str | None
     top: float

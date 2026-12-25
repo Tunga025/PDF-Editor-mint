@@ -318,7 +318,7 @@ def test_093(five):
                         pass
     recent = {str(b.toolTip()) for b in five.findChildren(QWidget, "row")} | {b.text() for b in five.findChildren(QWidget, "row")}
     seen = [t.replace(NAME, "") for t in seen if t not in recent]  # file names are the person's own
-    ok = r"PDF|Ctrl|Shift|Tab|Esc|Enter|F\d+|Windows|macOS|Nuttachat|Kumnerdpetch|Demo|Sarabun|Del|\bB\b|\bI\b|five\.pdf|chrome\.pdf"
+    ok = r"PDF|Ctrl|Shift|Tab|Esc|Enter|F\d+|Windows|macOS|Nuttachat|Kumnerdpetch|Demo|Sarabun|Delete|Del|\bB\b|\bI\b|five\.pdf|chrome\.pdf"
     seen = [t for t in seen if t != "English"]  # a language goes by its own name on the switch
     words = {m for t in seen if t and "/" not in t.replace("/ 5", "") for m in re.findall(r"[A-Za-z]{2,}", re.sub(ok, "", t))}
     fonts = {x for f in five.cat.families() for x in re.findall(r"[A-Za-z]{2,}", f)}

@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pdfthai import thai
 from pdfthai.document import Document, NotAllowed, PasswordNeeded, merge, parse_ranges
+from pdfthai.textitem import Unit
 from pdfthai.fonts import Catalogue
 from pdfthai.writer import Run, measure, wrap
 

@@ -151,6 +151,7 @@ class Document:
         self._cache = {}
         self._warning = None
         self._read = {}  # {xref of a page: lines read from its pictures}
+        self._read_whole = {}   # {page xref: how the page looked when all of it was read}
 
     # -- change tracking -------------------------------------------------
 
@@ -573,11 +574,13 @@ class Document:
                 first = 0.0
         with self.change() as before:
             stays = item is not None and target is None and tuple(origin) == tuple(item.origin) and len(lines) == 1
-            after = self._following(pno, item, lines[0][2]) if stays else None
+            after, fits = self._following(pno, item, lines[0][2]) if stays and item.unit == Unit.WORD else (None, True)
             if item:
                 self._remove(pno, item, before)
             if after and not self._warning:
                 self._move_along(pno, *after)
+            if not fits and not self._warning:
+                self._warning = tr("ข้อความใหม่ยาวกว่าที่ว่างในบรรทัด ลองลดขนาดตัวอักษรหรือใช้คำที่สั้นลง")
             down, placed = 0.0, []
             for i, (size, shift, runs, fill) in enumerate(lines):
                 if i:
@@ -589,15 +592,18 @@ class Document:
                 with self.flat(pno if target is None else target) as page:
                     write_lines(self.cat, page, placed, direction)
 
-    def _following(self, pno, item, runs) -> tuple | None:
-        """(what stands behind a word in its line, how far that has to move for the new runs), None when it can stay."""
+    def _following(self, pno, item, runs) -> tuple:
+        """What has to give way when a word gets new runs, and whether there is room for them.
+
+        The first is (what stands behind the word in its line, how far that has to move), None when it can stay.
+        """
         rest = item.rest() if item.rest else None
-        if rest is None:
-            return None
         size = max((run.size for run in item.lines[0]), default=1)
-        room = _length(item) if item.strips else measure(self.cat, item.lines[0])
-        step = measure(self.cat, runs) - room
-        return (rest, step) if abs(step) > 0.12 * size else None
+        step = measure(self.cat, runs) - (_length(item) if item.strips else measure(self.cat, item.lines[0]))
+        if abs(step) <= 0.12 * size:
+            return None, True
+        room = erasing.free_room(self, pno, rest or item, step) if step > 0 else step
+        return (rest, room) if rest else None, room > step - 0.12 * size
 
     def _move_along(self, pno, rest, step):
         """Move the rest of a line along the line."""
@@ -625,7 +631,8 @@ class Document:
         undamaged is what the document can be put back to when the text can't be removed.
         """
         if item.places:
-            erasing.clear(self, pno, item.places, item.places)
+            covers_text = any(other.is_unreadable and _overlap(other.bbox, item.bbox) for other in self.text_items(pno))
+            erasing.clear(self, pno, item.places, item.places, covers_text)
             return
         before = self.render(pno, 1.0)
         try:
@@ -659,7 +666,8 @@ class Document:
     def _joined(self, pno, item):
         """Make the note that holds item part of the page. Answers the item as it is there."""
         with self.flat(pno) as page:
-            pagenotes.join_to_page(page, item.note)
+            for note in pagenotes.with_what_lies_below(page, item.note):
+                pagenotes.join_to_page(page, note)
         self._cache.clear()
         same = [other for other in self.text_items(pno, item.unit) if not other.note and other.text == item.text]
         near = min(same, key=lambda other: math.dist(other.origin, item.origin), default=item)
@@ -683,17 +691,47 @@ class Document:
     # -- letters in pictures ---------------------------------------------
 
     def picture_to_read(self, pno) -> scans.Sheet:
-        """A picture of a page as it is shown, without the texts that can be edited already."""
-        known = [item.bbox for item in self.text_items(pno) if item.strips and scans.UNREADABLE not in item.text]
+        """A picture of a page as it is shown, without the texts that can be edited already.
+
+        What was read before is forgotten, since the picture has it too.
+        """
+        self._read.pop(self.doc.page_xref(pno), None)
+        self._forget_items(pno)
+        known = [item.bbox for item in self.text_items(pno) if item.strips and not item.is_unreadable]
         return scans.take_picture(self.doc[pno], known)
 
-    def add_read(self, pno, line):
-        """Remember a line, a scans.ReadLine, that was read from a picture. The file does not change."""
-        self._read.setdefault(self.doc.page_xref(pno), []).append(line.noted(self._shades(pno)))
+    def add_read(self, pno, line, shades=None):
+        """Remember a line, a scans.ReadLine, that was read from a picture. The file does not change.
+
+        shades is how the page looked when the picture was taken, if that was not just now.
+        """
+        self._read.setdefault(self.doc.page_xref(pno), []).append(line.noted(shades or self.shades(pno)))
+        self._forget_items(pno)
+
+    def note_read(self, pno, shades):
+        """The whole page has been read, as it was in shades."""
+        self._read_whole[self.doc.page_xref(pno)] = shades.dots
+
+    def is_read(self, pno) -> bool:
+        """Whether the page has been read as it is now."""
+        return self._read_whole.get(self.doc.page_xref(pno)) == self.shades(pno).dots
+
+    def forget_read(self):
+        """Read pictures again when they are needed, for instance in another language."""
+        self._read.clear()
+        self._read_whole.clear()
+        self._cache.clear()
+
+    def is_blank(self, pno) -> bool:
+        dots = self.shades(pno).dots
+        return max(dots) - min(dots) < 60
+
+    def _forget_items(self, pno):
         for unit in Unit:
             self._cache.pop((pno, unit), None)
 
-    def _shades(self, pno) -> scans.Shades:
+    def shades(self, pno) -> scans.Shades:
+        """How the page looks now."""
         key = (pno, "shades")
         if key not in self._cache:
             self._cache[key] = scans.Shades(self, pno)
@@ -701,7 +739,7 @@ class Document:
 
     def _read_in_pictures(self, pno) -> list:
         """The lines read from the pictures of a page, without the words that are not there any more."""
-        lines = [line.still_seen(self._shades(pno)) for line in self._read.get(self.doc.page_xref(pno), ())]
+        lines = [line.still_seen(self.shades(pno)) for line in self._read.get(self.doc.page_xref(pno), ())]
         return [line for line in lines if line]
 
     def _slide_picture(self, pno, rest, shift):
@@ -735,14 +773,9 @@ class Document:
             count[c] = count.get(c, 0) + 1
         return tuple(max(count, key=count.get))
 
-    def why_not_text(self, pno, point) -> str:
-        """Why nothing can be edited at a point where something is seen. Empty when nothing is seen."""
+    def is_digital_signature(self, pno, point) -> bool:
         with self.flat(pno) as page:
-            if any(pymupdf.Point(point) in pymupdf.Rect(box) for box in pagenotes.digital_signatures(page)):
-                return tr("ตรงนี้เป็นลายเซ็นดิจิทัล จึงแก้ไขข้อความไม่ได้")
-        if self.has_ink(pno, point):
-            return tr("ตรงนี้เป็นรูปภาพหรือลายเส้น ไม่ใช่ตัวอักษร จึงแก้ไขไม่ได้ แต่ เพิ่มข้อความ ได้")
-        return ""
+            return any(pymupdf.Point(point) in pymupdf.Rect(box) for box in pagenotes.digital_signatures(page))
 
     def has_ink(self, pno, point) -> bool:
         """Whether something is drawn close around a point."""
@@ -1031,6 +1064,10 @@ def _note_what_is_seen(rows, unclipped):
         for span in row["spans"]:
             for c in span["chars"]:
                 c["seen"] = not c["bbox"] or _place(c) in seen
+
+
+def _overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
 def _length(item) -> float:

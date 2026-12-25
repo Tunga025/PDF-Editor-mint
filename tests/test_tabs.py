@@ -11,6 +11,7 @@ from PySide6.QtGui import QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QTabBar
 
+from pdfthai.textitem import Unit
 from pdfthai import app as ui
 from pdfthai import onewindow, tools
 from pdfthai.document import Document
@@ -40,6 +41,7 @@ def paths(qt, tmp_path):  # noqa: F811
 def win(qt):  # noqa: F811
     window = ui.MainWindow(Catalogue(), load_fonts=False)
     window.show()
+    window.format_bar.show_unit(Unit.LINE)
     yield window
     window.view.cancel()
     close_unasked(window)

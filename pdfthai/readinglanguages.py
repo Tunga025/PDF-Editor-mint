@@ -6,7 +6,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QLocale
 
-from .language import tr
+from .language import current_language, tr
+from .languagenames import THAI
 from .settings import reading_languages
 from .system import SYSTEM
 
@@ -18,8 +19,8 @@ _NAMES = {
     "chi_sim": ("简体中文", "Chinese, simplified"), "chi_tra": ("繁體中文", "Chinese, traditional"),
     "ces": ("Čeština", "Czech"), "cym": ("Cymraeg", "Welsh"), "kmr": ("Kurmancî", "Kurdish, Kurmanji"),
     "srp_latn": ("Srpski", "Serbian, Latin"), "uzb_cyrl": ("Ўзбекча", "Uzbek, Cyrillic"),
-    "fil": ("Filipino", "Filipino"), "msa": ("Bahasa Melayu", "Malay"), "hat": ("Kreyòl ayisyen", "Haitian Creole"),
-    "que": ("Runa Simi", "Quechua"), "ton": ("Lea faka-Tonga", "Tongan"), "tir": ("ትግርኛ", "Tigrinya"),
+    "nor": ("Norsk", "Norwegian"), "fil": ("Filipino", "Filipino"), "msa": ("Bahasa Melayu", "Malay"), "hat": ("Kreyòl ayisyen", "Haitian Creole"),
+    "que": ("Runa Simi", "Quechua"), "ton": ("Lea faka-Tonga", "Tongan"), "eng": ("English", "English"), "spa": ("Español", "Spanish"), "tir": ("ትግርኛ", "Tigrinya"),
 }
 
 
@@ -40,8 +41,16 @@ def every_code() -> list[str]:
 
 
 def name(code) -> str:
+    """The name in the language of the program, and in the language itself."""
     own, english = _NAMES.get(code) or _names_of_qt(code)
-    return own if own.casefold() == english.casefold() else f"{english} ({own})"
+    here = THAI[code] if current_language() == "th" else english
+    return here if own.casefold() == here.casefold() else f"{here} ({own})"
+
+
+def is_meant(code, words) -> bool:
+    """Whether a search for words means this language."""
+    own, english = _NAMES.get(code) or _names_of_qt(code)
+    return any(words.casefold() in name.casefold() for name in (own, english, THAI[code]))
 
 
 def _names_of_qt(code) -> tuple[str, str]:

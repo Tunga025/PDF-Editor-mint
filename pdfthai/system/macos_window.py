@@ -44,6 +44,8 @@ def build_menu_bar(window):
         _fill(window.menuBar().addMenu(title), groups)
     languages = window.menuBar().addMenu(tr("ภาษา (Language)"))
     languages.addActions(w.language_actions)
+    languages.addSeparator()
+    languages.addAction(w.a_reading)
     for action in window.findChildren(QAction):  # keep Qt from moving items by guessing from their names
         action.setMenuRole(QAction.MenuRole.NoRole)
 

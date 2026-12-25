@@ -487,4 +487,34 @@ _MAC_UPDATE = {
     "ไฟล์ที่ดาวน์โหลดมาไม่ใช่เวอร์ชันใหม่ของโปรแกรมนี้": "The downloaded file is not a newer version of this program.",
 }
 
-ENGLISH = {**_WINDOW, **_BARS, **_MESSAGES, **_START, **_FILE_TOOLS, **_PAGE_TOOLS, **_SIGNATURE, **_WATERMARK, **_PRINTING, **_MAC_UPDATE}
+# Choosing words, and reading letters from pictures.
+_WORDS = {
+    "เลือกทีละคำ": "Choose words",
+    "คลิกที่คำแล้วพิมพ์แทนได้เลย กด Delete เพื่อลบ ลากเพื่อย้าย": "Click a word and type to replace it, press Delete to remove it, drag to move it",
+    "พิมพ์เพื่อแทนที่ กด Delete เพื่อลบ คลิกอีกครั้งเพื่อแก้บางส่วน": "Type to replace it, press Delete to remove it, click again to change a part of it",
+    "ลบข้อความเดิมออกจากไฟล์ไม่ได้ จึงปิดทับไว้ ข้อความเดิมอาจยังค้นหาหรือคัดลอกได้":
+        "The old text can't be removed from the file, so it is covered. It may still be found or copied",
+    "ข้อความใหม่ยาวกว่าที่ว่างในบรรทัด ลองลดขนาดตัวอักษรหรือใช้คำที่สั้นลง":
+        "The new text is longer than the room in this line. Try smaller letters or fewer words",
+    "กำลังอ่านตัวอักษรจากภาพ คลิกคำที่ต้องการแก้ได้เลย": "Reading the letters in the picture. Click the word you want to change",
+    "หน้านี้ไม่มีข้อความให้แก้ไข แต่ เพิ่มข้อความ ได้": "This page has no text to edit. You can still use Add text",
+    "อ่านตัวอักษรตรงนี้ไม่ออก เพิ่มข้อความ ได้ หรือเลือกภาษาอื่นที่เมนู ภาษา":
+        "The letters here can't be read. Use Add text, or choose another language in the Language menu",
+    "อ่านตัวอักษรจากภาพไม่สำเร็จ: {}": "Could not read the letters in the picture: {}",
+    "{} แก้ไขแล้ว": "{} edited",
+    "ภาษาที่อ่านจากภาพ…": "Languages to read in pictures…",
+    "ภาษาที่อ่านจากภาพ": "Languages to read in pictures",
+    "ใช้ภาษาที่เลือก": "Use these languages",
+    "เลือกภาษาที่มีในไฟล์สแกนหรือรูปภาพ เพื่อให้คลิกแก้ไขตัวอักษรในภาพได้\nภาษาไทยและอังกฤษมีในโปรแกรมแล้ว ภาษาอื่นจะดาวน์โหลดเมื่อเลือกใช้ครั้งแรก":
+        "Choose the languages in your scans and pictures, so that you can click their letters to edit them\nThai and English are built in. Others are downloaded the first time you choose them",
+    "ค้นหาภาษา": "Find a language",
+    "ดาวน์โหลด {} MB": "download {} MB",
+    "ต้องดาวน์โหลดเพิ่ม {} MB {}": "{} MB to download. {}",
+    "เลือกน้อยภาษาจะอ่านเร็วและแม่นกว่า": "Fewer languages are read faster and better",
+    "เลือกอย่างน้อย 1 ภาษา": "Choose at least 1 language",
+    "กำลังดาวน์โหลดภาษา {}": "Downloading {}",
+    "ดาวน์โหลดภาษาไม่สำเร็จ ตรวจดูว่าต่ออินเทอร์เน็ตอยู่ แล้วลองอีกครั้ง": "Could not download the language. See if you are online, then try again",
+    "ไฟล์ภาษาที่ได้มาไม่ครบ ลองอีกครั้ง": "The language file is not complete. Please try again",
+}
+
+ENGLISH = {**_WINDOW, **_BARS, **_MESSAGES, **_START, **_FILE_TOOLS, **_PAGE_TOOLS, **_SIGNATURE, **_WATERMARK, **_PRINTING, **_WORDS, **_MAC_UPDATE}

@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
+from pdfthai.textitem import Unit
 from pdfthai import app as ui
 from pdfthai.document import Document
 from pdfthai.fonts import Catalogue
@@ -89,6 +90,7 @@ def win(qt, cat, said, monkeypatch):
     monkeypatch.setattr(sys, "excepthook", lambda k, e, t: errors.append(repr(e)))
     w = ui.MainWindow(cat, load_fonts=False)
     w.resize(1240, 820)
+    w.format_bar.show_unit(Unit.LINE)
     w.show()
     qt.processEvents()
     yield w

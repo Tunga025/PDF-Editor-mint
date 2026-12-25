@@ -22,6 +22,7 @@ from .formatbar import FormatBar
 from .highlightbar import HighlightBar
 from .icons import icon
 from .language import LANGUAGES, current_language, tr, use_language
+from .languagesdialog import choose_languages
 from .mergedialog import MergeDialog
 from .messages import (MAKER, NAME, OPEN_FILTER, PDF_FILTER, undo_hint, ProgressWindow, ask_password,
                        show_error)
@@ -32,6 +33,7 @@ from .settings import last_folder, recent_files, remember_file, remember_folder,
 from .startpage import StartPage
 from .system import SYSTEM
 from .tools import TOOLS, Merge, RemoveWatermark
+from .textfinder import TextFinder
 from .toolpanel import ToolPanel
 from .updater import Updater
 from .view import MARK, READ, SELECT, TEXT, PdfView, font_sample
@@ -39,8 +41,6 @@ from .view import MARK, READ, SELECT, TEXT, PdfView, font_sample
 
 NARROW = 760  # a window below this width shows less around the page
 ROOMY = 1000  # from this width on, the tools beside the page have their names
-
-UNREADABLE = "\ufffd"  # stands for a letter that a file does not name
 
 
 class FontLoader(QObject):
@@ -95,6 +95,7 @@ class MainWindow(QMainWindow):
     def _build_again(self):
         old = self.view
         look, new_style = self._look(), old.new_style
+        self.finder.stop()
         self._take_down()
         self._build()
         self.view.new_style = new_style
@@ -105,10 +106,10 @@ class MainWindow(QMainWindow):
 
     def _look(self) -> Look:
         view = self.view
-        return Look(view.mode, view.paragraphs, view.zoom, view.fit, view.top())
+        return Look(view.mode, view.unit, view.zoom, view.fit, view.top())
 
     def _show_as(self, look):
-        self.format_bar.unit.setCurrentIndex(int(look.paragraphs))
+        self.format_bar.show_unit(look.unit)
         self.mode_actions[look.mode].trigger()
         self.view.set_zoom(look.zoom)
         self.view.fit = look.fit
@@ -205,6 +206,7 @@ class MainWindow(QMainWindow):
         view.edited.connect(self._edited)
         view.failed.connect(lambda e: show_error(self, tr("ทำรายการนี้ไม่สำเร็จ เอกสารกลับไปเป็นเหมือนเดิมแล้ว"), e))
         view.currentPage.connect(self._page_changed)
+        self.finder = TextFinder(view, lambda words: self.say(words, 12000), self._sync)
         view.zoomChanged.connect(lambda z: self.zoom_label.setText(f"{round(z * 100)}%"))
         view.filesDropped.connect(self._dropped)
         view.linkClicked.connect(lambda uri: QDesktopServices.openUrl(QUrl(uri)))
@@ -262,7 +264,7 @@ class MainWindow(QMainWindow):
         self.a_read = A("read", tr("อ่าน"), lambda: self._set_mode(READ), keys["read"],
                         tr("ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้ไข"), True)
         self.a_select = A("edit", tr("แก้ไขข้อความ"), lambda: self._set_mode(SELECT), keys["select"],
-                          tr("คลิกเพื่อเลือก คลิกอีกครั้งเพื่อแก้ไข ลากเพื่อย้าย"), True)
+                          tr("คลิกที่คำแล้วพิมพ์แทนได้เลย กด Delete เพื่อลบ ลากเพื่อย้าย"), True)
         self.a_text = A("text", tr("เพิ่มข้อความ"), lambda: self._set_mode(TEXT), keys["text"], tr("คลิกบนหน้าแล้วพิมพ์"), True)
         self.a_highlight = A("highlight", tr("ไฮไลต์"), lambda: self._set_mode(MARK), keys["highlight"],
                              tr("ลากทับข้อความเพื่อไฮไลต์ คลิกไฮไลต์เดิมเพื่อเปลี่ยนสี"), True)
@@ -273,6 +275,7 @@ class MainWindow(QMainWindow):
         self.a_read.setChecked(True)
         self.mode_actions = {READ: self.a_read, SELECT: self.a_select, TEXT: self.a_text, MARK: self.a_highlight}
         self.language_actions = [self._language_action(code, name) for code, name in LANGUAGES.items()]
+        self.a_reading = A(None, tr("ภาษาที่อ่านจากภาพ…"), self.choose_reading_languages)
         self.a_rotate = A("rotate", tr("หมุนหน้า"), lambda: self.apply_change(
             lambda: self.document.rotate_pages(self.chosen_pages(), 90), tr("หมุนหน้าแล้ว")), "Ctrl+R")
         self.a_blank = A("blank", tr("แทรกหน้าเปล่า"), lambda: self.apply_change(
@@ -318,6 +321,8 @@ class MainWindow(QMainWindow):
         self.language_button, language_menu = self._menu_button(tr("ภาษา"), "language")
         self.language_button.setToolTip(tr("ภาษาของโปรแกรม"))
         language_menu.addActions(self.language_actions)
+        language_menu.addSeparator()
+        language_menu.addAction(self.a_reading)
         bar.addWidget(self.page_button)
         bar.addWidget(self.language_button)
         self.tool_bar = bar
@@ -364,7 +369,7 @@ class MainWindow(QMainWindow):
         self.format_bar = FormatBar(self.cat.families(), partial(font_sample, self.cat), self.a_delete)
         self.unit, self.done = self.format_bar.unit, self.format_bar.done
         self.format_bar.styleWanted.connect(lambda change: self._style(**change))
-        self.format_bar.unitWanted.connect(self.view.set_paragraphs)
+        self.format_bar.unitWanted.connect(self.view.set_unit)
         self.format_bar.done.clicked.connect(self.view.commit)
         self.format_bar.drop.clicked.connect(self.view.cancel)
         self.addToolBar(self.format_bar)
@@ -501,16 +506,20 @@ class MainWindow(QMainWindow):
         view = self.view
         if view.selection and view.selection[1].hidden:
             return tr("ข้อความจากไฟล์สแกน เมื่อแก้ไข โปรแกรมจะลบภาพเดิมตรงนี้แล้วพิมพ์ใหม่")
-        if view.selection and UNREADABLE in view.selection[1].text:
+        if view.selection and view.selection[1].is_unreadable:
             return tr("ไฟล์นี้ไม่ได้บอกว่าตรงนี้เป็นตัวอักษรอะไร โปรแกรมจึงอ่านไม่ออก แต่พิมพ์ข้อความใหม่แทนได้")
         if view.selection and view.selection[1].note:
             return tr("ข้อความนี้อยู่ในช่องแบบฟอร์มหรือกล่องข้อความ เมื่อแก้ไขแล้วจะเป็นข้อความธรรมดาบนหน้า")
         if missing:
             names = ", ".join(n.split("+")[-1] for n in missing if not n.startswith("Type3"))
             return tr("ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน", names or tr("เดิม"), style.family)
-        idle = self.document and view.pages and view.mode == SELECT and not view.selection and not view.editor
+        if view.selection:
+            return tr("พิมพ์เพื่อแทนที่ กด Delete เพื่อลบ คลิกอีกครั้งเพื่อแก้บางส่วน")
+        idle = self.document and view.pages and view.mode == SELECT and not view.editor
+        if idle and self.finder.is_reading():
+            return tr("กำลังอ่านตัวอักษรจากภาพ คลิกคำที่ต้องการแก้ได้เลย")
         if idle and not self.document.has_text(view.current()):
-            return tr("หน้านี้ไม่มีข้อความให้แก้ไข ถ้าเป็นไฟล์สแกน แก้ตัวอักษรเดิมไม่ได้ แต่ เพิ่มข้อความ ได้")
+            return tr("หน้านี้ไม่มีข้อความให้แก้ไข แต่ เพิ่มข้อความ ได้")
         return ""
 
     def _show_title(self):
@@ -551,11 +560,24 @@ class MainWindow(QMainWindow):
             self.pages.blockSignals(True)
             self.pages.setCurrentRow(n)
             self.pages.blockSignals(False)
+        self.finder.page_shown()
         self._sync()
 
     def _set_mode(self, mode):
         self.view.set_mode(mode)
+        self.finder.page_shown()
         self._sync()
+
+    def choose_reading_languages(self):
+        """Ask in which languages letters are read from pictures, and read them again."""
+        self.view.commit()
+        if not choose_languages(self):
+            return
+        for file in self.files:
+            self.finder.forget(file.document)
+            file.document.forget_read()
+        self.view.forget_text()
+        self.finder.page_shown()
 
     def _edited(self, message):
         self.statusBar().showMessage(message, 4000 if len(message) < 40 else 12000)
@@ -674,6 +696,7 @@ class MainWindow(QMainWindow):
             return
         if file is self.files.front:
             self._put_away()
+        self.finder.forget(file.document)
         neighbour = self.files.remove(file)
         if neighbour:
             self.show_file(neighbour)
@@ -721,7 +744,8 @@ class MainWindow(QMainWindow):
 
     def save_as(self) -> bool:
         self.view.commit()
-        start = self.document.path or Path(last_folder()) / tr("เอกสารใหม่.pdf")
+        path = self.document.path
+        start = path.with_stem(tr("{} แก้ไขแล้ว", path.stem)) if path else Path(last_folder()) / tr("เอกสารใหม่.pdf")
         path, _ = QFileDialog.getSaveFileName(self, tr("บันทึกเป็นไฟล์ใหม่"), str(start), tr(PDF_FILTER))
         return bool(path) and self._save_to(path)
 
@@ -872,6 +896,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if self._updating or self._leave():
             self._keep_place()
+            self.finder.stop()
             event.accept()
         else:
             event.ignore()

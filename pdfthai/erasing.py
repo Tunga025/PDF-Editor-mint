@@ -8,13 +8,17 @@ from . import ruling
 AROUND = 32         # points looked at around the letters, enough to tell a ruled line from a letter
 LONGEST = 20        # points; no straight stroke of a letter is longer, except in headlines
 THICKEST = 3        # points
+CLEAR = 1.5         # points left free before something else on the page
 EDGE = 0.45         # points; letters in pictures have soft edges
 FINE = 4            # dots for each point
 MOST_DOTS = 6_000_000
 
 
-def clear(document, pno, boxes, read):
-    """Remove the letters in boxes from the pictures and shapes of a page. read are the boxes that lie close around their ink."""
+def clear(document, pno, boxes, read, text_too=False):
+    """Remove the letters in boxes from the pictures and shapes of a page, and with text_too also from its text.
+
+    read are the boxes that lie close around their ink.
+    """
     areas = [_wider(box, EDGE) if box in read else box for box in boxes]
     colored = {}
     for area, rules in _with_rules(document, pno, areas):
@@ -24,7 +28,7 @@ def clear(document, pno, boxes, read):
     for color, parts in colored.items():
         with document.flat(pno) as page:
             redact(page, parts, color, images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
-                   graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED, text=pymupdf.PDF_REDACT_TEXT_NONE)
+                   graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED, text=pymupdf.PDF_REDACT_TEXT_REMOVE if text_too else pymupdf.PDF_REDACT_TEXT_NONE)
 
 
 def cover(document, pno, boxes):
@@ -47,6 +51,34 @@ def slide(document, pno, boxes, shift):
     clear(document, pno, boxes, boxes)
     with document.flat(pno) as page:
         page.insert_image(place, pixmap=pymupdf.Pixmap(pymupdf.csRGB, width, height, dots, False), keep_proportion=False)
+
+
+def free_room(document, pno, item, wanted) -> float:
+    """How far item can grow along its line, up to wanted, before it meets the edge of the page or something drawn there."""
+    dx, dy = item.direction
+    if abs(dx) + abs(dy) > 1.01:
+        return wanted
+    wide, high, _ = document.geometry(pno)
+    x0, y0, x1, y1 = item.places and _union(item.places) or item.bbox
+    inset = 0.2 * (y1 - y0 if dx else x1 - x0)  # the marks of the lines above and below don't count
+    reach = wanted + CLEAR
+    strip = {(1, 0): (x1, y0 + inset, x1 + reach, y1 - inset), (-1, 0): (x0 - reach, y0 + inset, x0, y1 - inset),
+             (0, 1): (x0 + inset, y1, x1 - inset, y1 + reach), (0, -1): (x0 + inset, y0 - reach, x1 - inset, y0)}[round(dx), round(dy)]
+    seen = max(0, strip[0]), max(0, strip[1]), min(wide, strip[2]), min(high, strip[3])
+    if seen[2] - seen[0] < 1 or seen[3] - seen[1] < 1:
+        return 0.0
+    paper = document.background(pno, item.bbox)
+    scale = 2
+    width, height, stride, dots = document.render(pno, scale, seen)
+    slices = ([dots[y * stride + 3 * x:y * stride + 3 * x + 3] for y in range(height)] for x in range(width)) if dx else (
+        [dots[y * stride + 3 * x:y * stride + 3 * x + 3] for x in range(width)] for y in range(height))
+    slices = list(slices) if dx + dy > 0 else list(slices)[::-1]
+    first = next((n for n, line in enumerate(slices) if n >= scale and any(_far(dot, paper) for dot in line)), len(slices))
+    return max(0.0, min(wanted, first / scale - CLEAR))
+
+
+def _far(color, other) -> bool:
+    return sum(abs(a - b) for a, b in zip(color, other)) > 180
 
 
 def ink_color(document, pno, box) -> tuple:

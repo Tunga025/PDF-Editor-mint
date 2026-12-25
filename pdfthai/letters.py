@@ -337,11 +337,9 @@ def _recognise(picture, box, languages) -> list:
     colour = pymupdf.Pixmap(pymupdf.csRGB, grey)  # MuPDF reads no letters in grey pictures
     colour.set_dpi(72, 72)
     with pymupdf.open("pdf", colour.pdfocr_tobytes(language=languages, tessdata=".")) as doc:
-        data = doc[0].get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE)
-    pieces = [[c for span in line["spans"] for c in span["chars"] if c["c"].strip()]
-              for block in data["blocks"] for line in block.get("lines", ())]
-    pieces = sorted((p for p in pieces if p), key=lambda p: min(c["bbox"][0] for c in p))
-    return list(_MISREAD.sub("\u0e49\u0e33", "".join(c["c"] for piece in pieces for c in piece)))
+        # Not "rawdict", which leaves out marks that have no width.
+        text = "".join(doc[0].get_text(flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split())
+    return list(_MISREAD.sub("\u0e49\u0e33", text))
 
 
 def _words(picture, box, chars) -> list:
