@@ -14,6 +14,7 @@ import re
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import pymupdf
@@ -30,6 +31,8 @@ PAPER = 255
 THAI = "tha"
 ROOMS = 4, 2            # points of paper around a line, the best first
 LONGEST_MISTAKE = 12    # letters
+DOT = 2.6               # points; the highest dot of a row to write on
+SHORTEST_DOTS = 14      # points; shorter rows are part of the text
 _THAI_LETTER = re.compile("[\u0e01-\u0e4e]")
 _MISTAKEN = re.compile("[|\u0e50-\u0e59].*[\u0e01-\u0e4e]|[\u0e01-\u0e4e].*[|\u0e50-\u0e59]")
 _NUMBER = re.compile("[\u0e50-\u0e59]{2}")
@@ -105,7 +108,8 @@ def read(picture, languages, near):
     "family": …, "bold": …, "size": …} for each line. All lengths are in dots."""
     slope = crookedness(picture)
     straight, back = _turned(picture, slope) if slope else (picture, _Back())
-    lines = find_lines(straight)
+    lines = [(part, source, others) for box, source, others in find_lines(straight)
+             for part in _beside_dots(source.without(others), box)]
     looks = Lookalikes()
     lines.sort(key=lambda found: _distance(back.box(found[0]), near))
     for box, source, others in lines:
@@ -555,6 +559,50 @@ def _as_foreign(picture, part, others) -> list:
     if letters < 3 or letters < len(chars) or not 0.5 < len(chars) / len(text) < 2:
         return part
     return _words(picture, box, chars) or part
+
+
+def _beside_dots(picture, box) -> list[Box]:
+    """The parts of a line between rows of dots to write on. Dots would be read as letters and put the others out of place."""
+    pieces = [piece.box for piece in inkparts.parts(picture.dark, picture.width, box)]
+    letters = _merged((piece.x0, piece.x1) for piece in pieces if not _is_low(picture, piece))
+    low = sorted(piece for piece in pieces if _is_low(picture, piece))
+    ends = [box.x0, *(x for stretch in letters for x in stretch), box.x1]
+    rows = [[dot for dot in low if start <= dot.x0 and dot.x1 <= end] for start, end in zip(ends[::2], ends[1::2])]
+    dotted = [(row[0].x0, row[-1].x1) for row in map(partial(_on_one_level, picture), rows) if _is_dotted(picture, row)]
+    if not dotted:
+        return [box]
+    edges = [box.x0, *(x for stretch in dotted for x in stretch), box.x1]
+    parts = (_around_ink(picture, Box(start, box.y0, end, box.y1)) for start, end in zip(edges[::2], edges[1::2]))
+    return [part for part in parts if part]
+
+
+def _is_low(picture, piece) -> bool:
+    return piece.y1 - piece.y0 <= picture.points(DOT)
+
+
+def _on_one_level(picture, dots) -> list:
+    """Those that lie as low as most of them."""
+    level = sorted(dot.y1 for dot in dots)[len(dots) // 2] if dots else 0
+    return [dot for dot in dots if abs(dot.y1 - level) <= picture.points(DOT / 2)]
+
+
+def _is_dotted(picture, dots) -> bool:
+    """Whether they are many and close to each other, or so blurred that they hang together."""
+    if not dots or dots[-1].x1 - dots[0].x0 < picture.points(SHORTEST_DOTS):
+        return False
+    gaps = [b.x0 - a.x1 for a, b in zip(dots, dots[1:])]
+    return max(gaps, default=0) < picture.points(3 * DOT)
+
+
+def _merged(stretches) -> list:
+    """Stretches that overlap become one."""
+    out = []
+    for start, end in sorted(stretches):
+        if out and start <= out[-1][1]:
+            out[-1] = out[-1][0], max(end, out[-1][1])
+        else:
+            out.append((start, end))
+    return out
 
 
 def _words(picture, box, chars) -> list:

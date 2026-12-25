@@ -1,5 +1,6 @@
 """Clearing letters that belong to a picture, and covering text that can't be removed. Ruled lines beside them stay whole."""
 import math
+import re
 
 import pymupdf
 
@@ -10,19 +11,21 @@ LONGEST = 20        # points; no straight stroke of a letter is longer, except i
 THICKEST = 3        # points
 CLEAR = 1.5         # points left free before something else on the page
 EDGE = 0.45         # points; letters in pictures have soft edges
+SOFT = 0.75         # points kept around the marks of other lines; a coarse picture loses whole dots of its own
 ABOVE = 0.9         # points of soft edge above and below, if no letter of another line is that near
 PAPER_LIKE = 24     # differences from the colour of the paper up to this are none
 FULL_INK = 90       # from this difference on a dot is all ink
 LOW = 0.35          # how far below the letters an underline lies, as a part of their height
 FINE = 4            # dots for each point
 MOST_DOTS = 6_000_000
+_KEPT = re.compile(b"\1+")
 
 
 def clear(document, pno, boxes, read, text_too=False, lines=()):
     """Remove the letters in boxes from the pictures and shapes of a page, and with text_too also from its text.
 
     read are the boxes that lie close around their ink. lines are the lines of text there, the one with the boxes
-    first, each as (origin, direction, size): what belongs to the others stays.
+    first, each as scans.ReadLine.place tells it: what belongs to the others stays.
     """
     colored = {}
     for area, keep in _what_to_keep(document, pno, boxes, read, lines):
@@ -62,10 +65,12 @@ def _is_underline(rule, letters) -> bool:
 def _ink_of_others(document, pno, area, lines) -> list:
     """The places in an area that hold marks of the lines above and below."""
     cores = [_core(line, (area[0] + area[2]) / 2) for line in lines]
-    near = [core for core in cores[1:] if _is_other_row(core, cores[0])
+    near = [n for n, core in enumerate(cores) if n and _is_other_row(core, cores[0])
             and core[0] - inkparts.OVER * core[2] < area[3] and core[1] + inkparts.UNDER * core[2] > area[1]]
     if not near:
         return []
+    flat = [lines[n][3] for n in (0, *near)]
+    near = [cores[n] for n in near]
     wide, high, _ = document.geometry(pno)
     seen = (max(0, area[0] - cores[0][2]), max(0, min(area[1], *(core[0] for core in near))),
             min(wide, area[2] + cores[0][2]), min(high, max(area[3], *(core[1] for core in near))))
@@ -76,10 +81,30 @@ def _ink_of_others(document, pno, area, lines) -> list:
     left, top = math.floor(seen[0] * scale), math.floor(seen[1] * scale)
     pieces = inkparts.parts(dark, width, ruling.Box(0, 0, width, height))
     rows = [(first * scale - top, end * scale - top, size * scale) for first, end, size in (cores[0], *near)]
-    owners = inkparts.share(pieces, rows)
+
+    def reaches_below(n, box):
+        middle = (left + (box.x0 + box.x1) / 2) / scale
+        return not any(x0 < middle < x1 for x0, x1 in flat[n])
+
+    owners = inkparts.share(pieces, rows, reaches_below=reaches_below)
+    kept = [piece for piece, owner in zip(pieces, owners) if owner and _overlap(_in_points(piece.box, left, top, scale), area)]
+    own = [piece for piece, owner in zip(pieces, owners) if not owner]
     return [_in_points(ruling.Box(a, y, b, y + 1), left, top, scale)
-            for piece, owner in zip(pieces, owners) if owner and _overlap(_in_points(piece.box, left, top, scale), area)
-            for y, a, b in piece.runs]
+            for y, a, b in _with_soft_edges(kept, own, width, height, math.ceil(SOFT * scale))]
+
+
+def _with_soft_edges(kept, own, width, height, edge) -> list:
+    """The runs (row, first, end) of the kept pieces and of the dots around them that aren't ink of the own ones."""
+    rows = {}
+    for y, a, b in (run for piece in kept for run in piece.runs):
+        for row in range(max(0, y - edge), min(height, y + edge + 1)):
+            aside = edge - abs(row - y)
+            start, end = max(0, a - aside), min(width, b + aside)
+            rows.setdefault(row, bytearray(width))[start:end] = b"\1" * (end - start)
+    for y, a, b in (run for piece in own for run in piece.runs):
+        if y in rows:
+            rows[y][a:b] = bytes(b - a)
+    return [(y, *found.span()) for y, dots in rows.items() for found in _KEPT.finditer(dots)]
 
 
 def _overlap(a, b) -> bool:
@@ -93,7 +118,7 @@ def _is_other_row(core, own) -> bool:
 
 def _core(line, x) -> tuple:
     """(top, bottom, size) of the small letters of a line at a place along it."""
-    (x0, y0), (dx, dy), size = line
+    (x0, y0), (dx, dy), size, _ = line
     base = y0 + (x - x0) * dy / dx if abs(dx) > 0.9 else math.inf
     return base - 0.5 * size, base, size
 

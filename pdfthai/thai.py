@@ -170,3 +170,12 @@ def _without_punctuation(piece) -> list[str]:
     if not re.search(r"[^\W\d_]{2}", word) or "." in word:  # numbers and shortened words keep their points
         word = inner.rstrip(_CLOSING.replace(".", ""))
     return [part for part in (before, word, inner[len(word):]) if part]
+
+
+# Letters, digits and marks that end where the line ends. Any other sign may reach below it.
+_STANDING = re.compile("[\u0e01-\u0e0c\u0e11-\u0e23\u0e25\u0e27-\u0e37\u0e40-\u0e44\u0e47-\u0e59A-IK-PR-Za-fhik-or-xz0-9.%-]+")
+
+
+def ends_at_the_line(text) -> bool:
+    """Whether surely nothing of text reaches below the line it stands on."""
+    return bool(_STANDING.fullmatch(text))

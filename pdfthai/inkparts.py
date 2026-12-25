@@ -78,13 +78,23 @@ def _touching(runs, above, here):
             b += 1
 
 
-def share(pieces, lines, may_have=lambda n, box: True) -> list[int]:
+def _always(n, box) -> bool:
+    return True
+
+
+def share(pieces, lines, may_have=_always, reaches_below=_always) -> list[int]:
     """The number of the line that each piece belongs to.
 
     lines are (top, bottom of the small letters, size). What reaches into the small letters of a line is part of it. A mark
-    goes with the piece above or below it that is nearest, and so do marks on marks, but none lies far below its line. may_have(n, box) says whether line n
-    lies above, below or around a box at all.
+    goes with the piece above or below it that is nearest, and so do marks on marks, but none lies far below its line.
+    may_have(n, box) says whether line n lies above, below or around a box at all, and reaches_below(n, box) whether
+    there may be a mark of line n in a box below its letters.
     """
+    def may_own(n, box):
+        _, bottom, size = lines[n]
+        is_mark_below = (box.y0 + box.y1) / 2 > bottom and box.x1 - box.x0 < size
+        return may_have(n, box) and (not is_mark_below or reaches_below(n, box))
+
     owners = [_line_through(piece.box, lines, may_have) for piece in pieces]
     marks = sorted((piece.box.x0, n) for n, piece in enumerate(pieces) if owners[n] is None)
     widest = max((pieces[n].box.x1 - x for x, n in marks), default=0)
@@ -94,7 +104,7 @@ def share(pieces, lines, may_have=lambda n, box: True) -> list[int]:
         box, (_, bottom, size) = pieces[n].box, lines[owners[n]]
         for x, k in marks[bisect_left(marks, (box.x0 - widest, 0)):bisect_left(marks, (box.x1, 0))]:
             gap = _gap(box, pieces[k].box)
-            if owners[k] is None and pieces[k].box.x1 > box.x0 and gap < OVER * size and pieces[k].box.y1 < bottom + LOWEST * size:
+            if owners[k] is None and may_own(owners[n], pieces[k].box) and pieces[k].box.x1 > box.x0 and gap < OVER * size and pieces[k].box.y1 < bottom + LOWEST * size:
                 heappush(heap, (_may_lie_below(pieces[k].box, lines), gap, k, owners[n]))
 
     for n, owner in enumerate(owners):
@@ -105,7 +115,7 @@ def share(pieces, lines, may_have=lambda n, box: True) -> list[int]:
         if owners[n] is None:
             owners[n] = owner
             look_around(n)
-    return [_nearest_line(piece.box, lines, may_have) if owner is None else owner for piece, owner in zip(pieces, owners)]
+    return [_nearest_line(piece.box, lines, may_own) if owner is None else owner for piece, owner in zip(pieces, owners)]
 
 
 def _may_lie_below(box, lines) -> bool:

@@ -1,6 +1,7 @@
 """Finding the font that looks most like the letters in a picture."""
 from collections import Counter
 from functools import lru_cache
+from itertools import accumulate
 
 import pymupdf
 
@@ -17,6 +18,7 @@ JUDGED = 4         # letters; shorter lines are taken for regular
 USUAL_WEIGHT = 1.9
 BOLD_WEIGHT = 2.2
 HEAVIER = 0.5
+ALIKE = 1.25
 
 
 class Lookalikes:
@@ -36,9 +38,15 @@ class Lookalikes:
             self._vote(chosen, letters)
         family = self._usual()
         bold = self._is_bold(chosen, family, letters)
-        inked = sum(box.x1 - box.x0 for _, box in words)
-        return {"family": family, "bold": bold,
-                "size": inked / max(0.1, sum(_width(self._catalogue, text, family, bold) for text, _ in words))}
+        return {"family": family, "bold": bold, "size": self._size(words, family, bold)}
+
+    def _size(self, words, family, bold) -> float:
+        """The size of most letters, by the width and the height of their words. Where the two differ much, something else
+        was taken for letters, such as a row of dots."""
+        sizes = [((box.x1 - box.x0) / max(0.1, _width(self._catalogue, text, family, bold)),
+                  (box.y1 - box.y0) / _height(self._catalogue, text, family, bold), len(text)) for text, box in words]
+        sure = [(by_width, letters) for by_width, by_height, letters in sizes if 1 / ALIKE < by_width / by_height < ALIKE]
+        return _middle(sure or [(by_height, letters) for _, by_height, letters in sizes])
 
     def _vote(self, samples, letters):
         self._lines += 1
@@ -91,6 +99,25 @@ def _ink(dots) -> int:
 def _width(catalogue, text, family, bold) -> float:
     """The width of text at size 1."""
     return measure(catalogue, [Run(text, family, 100, bold=bold)]) / 100
+
+
+@lru_cache(maxsize=1024)
+def _height(catalogue, text, family, bold) -> float:
+    """The height of the ink of text at size 1."""
+    dots = 24
+    wide = max(1, round(dots * _width(catalogue, text, family, bold)))
+    glyphs, _ = shape(catalogue, [Run(text, family, dots, bold=bold)])
+    drawn = _drawn(glyphs, 2 * dots, wide, 3 * dots, wide, 3 * dots)
+    inked = [y for y in range(3 * dots) if min(drawn[y * wide:(y + 1) * wide]) < 128]
+    return (inked[-1] + 1 - inked[0]) / dots if inked else 1.0
+
+
+def _middle(weighted) -> float:
+    """The value with as much weight below as above it."""
+    weighted = sorted(weighted)
+    half = sum(weight for _, weight in weighted) / 2
+    sums = accumulate(weight for _, weight in weighted)
+    return next(value for (value, _), below in zip(weighted, sums) if below >= half)
 
 
 def _drawn(parts, base, width, height, wide, high) -> bytes:

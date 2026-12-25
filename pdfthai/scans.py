@@ -6,6 +6,7 @@ from functools import partial
 
 import pymupdf
 
+from . import thai
 from .textitem import TextItem, Unit, around
 from .writer import Run
 
@@ -94,8 +95,8 @@ class ReadLine:
         return any(word.box in item.places for word in self.words_read)
 
     def place(self) -> tuple:
-        """(origin, direction, size)"""
-        return self.words_read[0].origin, self.direction, self.style.size
+        """(origin, direction, size, where nothing reaches below the letters)"""
+        return self.words_read[0].origin, self.direction, self.style.size, flat_below((word.text, word.box) for word in self.words_read)
 
     def item(self) -> TextItem:
         return self._item(self.words_read, Unit.LINE)
@@ -132,6 +133,11 @@ class Shades:
         x0, x1 = max(0, x0), min(self.width, x1 + 1)
         return b"".join(self.dots[y * self.stride + 3 * x0:y * self.stride + 3 * x1]
                         for y in range(max(0, y0), min(self.height, y1 + 1)))
+
+
+def flat_below(words) -> list:
+    """The stretches (x0, x1) of the words, (text, box), in which no letter reaches below the line."""
+    return [(box[0], box[2]) for text, box in words if thai.ends_at_the_line(text)]
 
 
 def _is_alike(before, now) -> bool:

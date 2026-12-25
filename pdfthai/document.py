@@ -758,9 +758,10 @@ class Document:
         return [line for line in lines if line]
 
     def _lines_around(self, pno, item) -> list:
-        """(origin, direction, size) of the read line that item is part of and then of the other ones."""
-        others = [line for line in self._read_in_pictures(pno) if not line.has(item)]
-        return [(item.origin, item.direction, item.lines[0][0].size), *(line.place() for line in others)]
+        """What ReadLine.place tells, of the read line that item is part of and then of the other ones."""
+        lines = [(line.has(item), line.place()) for line in self._read_in_pictures(pno)]
+        flat = [stretch for own, (*_, stretches) in lines if own for stretch in stretches]
+        return [(item.origin, item.direction, item.lines[0][0].size, flat), *(place for own, place in lines if not own)]
 
     def _slide_picture(self, pno, rest, shift):
         """Move a part of a picture that has letters."""

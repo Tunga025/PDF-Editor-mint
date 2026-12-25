@@ -15,7 +15,7 @@ from PySide6.QtTest import QTest
 
 from pdfthai import mainwindow as ui
 from pdfthai import readinglanguages as languages
-from pdfthai import language, letters, thai
+from pdfthai import inkparts, language, letters, thai
 from pdfthai.document import Document
 from pdfthai.fonts import Catalogue
 from pdfthai.languagesdialog import LanguagesDialog
@@ -571,3 +571,28 @@ def test_an_address_close_to_a_logo_is_read(cat, tmp_path):
         out.save(tmp_path / "scan.pdf")
     read = "".join(i.text for i in with_letters_read(cat, tmp_path / "scan.pdf").text_items(0))
     assert "โรงเรียน" in read and "123" in read and "example" in read
+
+
+def test_dots_to_write_on_are_not_read_as_letters(cat, tmp_path):
+    d = Document(cat)
+    d.set_text(0, None, [[Run("นายสมชาย ใจดี " + "." * 60 + " (ลงชื่อ) อนุมัติ", "Sarabun", 12)]], (50, 100))
+    with pymupdf.open() as out:
+        page = out.new_page(width=d.doc[0].rect.width, height=d.doc[0].rect.height)
+        page.insert_image(page.rect, pixmap=d.doc[0].get_pixmap(dpi=150))
+        out.save(tmp_path / "scan.pdf")
+    left, right = sorted(with_letters_read(cat, tmp_path / "scan.pdf").text_items(0), key=lambda item: item.bbox[0])
+    assert left.text.replace(" ", "") == "นายสมชายใจดี" and "อนุมัติ" in right.text
+    assert all(11 < item.lines[0][0].size < 13 for item in (left, right))
+
+
+def test_a_mark_goes_to_the_next_line_when_the_word_above_has_none():
+    lines = [(0, 20, 40), (60, 80, 40)]     # top, bottom of the small letters, size
+    letter, mark, below = (inkparts.Part([(y, 0, 10) for y in range(*rows)]) for rows in ((0, 20), (25, 30), (60, 80)))
+    pieces = [letter, mark, below]
+    assert inkparts.share(pieces, lines) == [0, 0, 1]
+    assert inkparts.share(pieces, lines, reaches_below=lambda n, box: n != 0) == [0, 1, 1]
+
+
+def test_letters_with_a_tail_or_a_mark_below_are_known():
+    assert all(thai.ends_at_the_line(word) for word in ("กิจกรรม", "วันที่", "Total", "12.5"))
+    assert not any(thai.ends_at_the_line(word) for word in ("ชุม", "ผู้", "ญ", "ฎ", "ฏ", "ฐ", "ฤ", "ฦ", "page", "(ก)"))
