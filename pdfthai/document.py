@@ -235,7 +235,7 @@ class Document:
     def _read_lines(self, pno):
         with self._flat(pno) as page:
             flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_PRESERVE_LIGATURES
-            data = page.get_text("rawdict", flags=flags)
+            data = page.get_text("rawdict", flags=flags, clip=pymupdf.INFINITE_RECT())
         rows = []
         for bno, block in enumerate(data["blocks"]):
             for direction, spans in _split_cells(block.get("lines", ())):

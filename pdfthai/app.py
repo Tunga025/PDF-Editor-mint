@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QColorDialog, QC
                                QPushButton, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QToolBar,
                                QToolButton, QVBoxLayout, QWidget)
 
+from . import LABEL
 from . import document as pdf
 from .document import Document, NotAllowed, PasswordNeeded
 from .fonts import BUNDLED, Catalogue
@@ -20,7 +21,6 @@ from .icons import icon
 from .view import ERASE, SELECT, TEXT, PdfView
 
 NAME = "PDF ไทย"
-VERSION = "1.0.0"
 OPEN_FILTER = "ไฟล์ PDF และรูปภาพ (*.pdf *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;ไฟล์ PDF (*.pdf)"
 
 STYLE = """
@@ -47,6 +47,7 @@ QTableWidget { background: #ffffff; border: 1px solid #d5dbe2; gridline-color: #
 QHeaderView::section { background: #eef1f5; border: 0; padding: 6px; }
 QStatusBar { background: #ffffff; border-top: 1px solid #d5dbe2; }
 QLabel#title { font-size: 26pt; font-weight: bold; }
+QLabel#version { color: #66717e; }
 QMenu { background: #ffffff; border: 1px solid #b9c1cb; } QMenu::item { padding: 6px 26px; }
 QMenu::item:selected { background: #fbe9e5; } QMenu::item:disabled { color: #a3acb7; }
 """
@@ -330,6 +331,10 @@ class MainWindow(QMainWindow):
         box.addSpacing(18)
         box.addLayout(row)
         box.addStretch(3)
+        version = QLabel(f"เวอร์ชัน {LABEL}")
+        version.setObjectName("version")
+        box.addWidget(version, 0, Qt.AlignmentFlag.AlignCenter)
+        box.addSpacing(10)
         return w
 
     def _action(self, name, text, slot, keys=None, tip=None, check=False):
@@ -530,7 +535,7 @@ class MainWindow(QMainWindow):
         else:
             self.note.setText("")
         name = doc.path.name if doc and doc.path else "เอกสารใหม่" if doc else ""
-        self.setWindowTitle(f"{name}{' *' if doc and doc.dirty else ''} - {NAME}" if name else NAME)
+        self.setWindowTitle(f"{name}{' *' if doc and doc.dirty else ''} - {NAME} {LABEL}" if name else f"{NAME} {LABEL}")
         if doc:
             self.page_label.setText(f"หน้า {v.current() + 1} / {doc.page_count}")
 

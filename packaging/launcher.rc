@@ -11,8 +11,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", L"PDF ไทย"
       VALUE "ProductName", L"PDF ไทย"
-      VALUE "FileVersion", "1.0.0"
-      VALUE "ProductVersion", "1.0.0"
+      VALUE "FileVersion", "1.0.0 Demo"
+      VALUE "ProductVersion", "1.0.0 Demo"
       VALUE "OriginalFilename", "PDFThai.exe"
     END
   END

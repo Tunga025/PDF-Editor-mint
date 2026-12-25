@@ -11,6 +11,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+from pdfthai import LABEL, VERSION  # noqa: E402
+
 WORK = ROOT / "build"
 STAGE = WORK / "stage"
 PYTHON = "3.13.17"
@@ -109,7 +112,8 @@ def main(out):
     subprocess.run(["x86_64-w64-mingw32-windres", "launcher.rc", "-O", "coff", "-o", WORK / "rc.o"], cwd=HERE, check=True)
     subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-municode", "-mwindows", "-static", "launcher.c", WORK / "rc.o",
                     "-o", STAGE / "PDFThai.exe"], cwd=HERE, check=True)
-    subprocess.run(["makensis", "-V2", f"-DOUT={Path(out).resolve()}", f"-DSTAGE={STAGE}", "installer.nsi"],
+    subprocess.run(["makensis", "-V2", f"-DOUT={Path(out).resolve()}", f"-DSTAGE={STAGE}", f"-DVERSION={VERSION}",
+                    f"-DLABEL={LABEL}", "installer.nsi"],
                    cwd=HERE, check=True)
 
 

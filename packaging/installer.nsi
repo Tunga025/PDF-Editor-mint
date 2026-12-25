@@ -6,17 +6,17 @@ Unicode true
 
 !define APP "PDF ไทย"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PDFThai"
-Name "${APP}"
+Name "${APP} ${LABEL}"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\PDFThai"
 InstallDirRegKey HKCU "Software\PDFThai" "InstallDir"
 RequestExecutionLevel user   ; installs for the current user, no administrator needed
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
-VIProductVersion 1.0.0.0
+VIProductVersion ${VERSION}.0
 VIAddVersionKey /LANG=1054 "ProductName" "${APP}"
 VIAddVersionKey /LANG=1054 "FileDescription" "ตัวติดตั้ง ${APP}"
-VIAddVersionKey /LANG=1054 "FileVersion" "1.0.0"
+VIAddVersionKey /LANG=1054 "FileVersion" "${LABEL}"
 VIAddVersionKey /LANG=1054 "LegalCopyright" ""
 
 !define MUI_ICON "../data/icon.ico"
@@ -89,8 +89,8 @@ Section
   WriteRegStr HKCU "Software\Classes\Applications\PDFThai.exe\shell\open\command" "" '"$INSTDIR\PDFThai.exe" "%1"'
 
   WriteRegStr HKCU "Software\PDFThai" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "${APP} ${LABEL}"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${LABEL}"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\PDFThai.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
