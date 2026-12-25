@@ -23,6 +23,7 @@ _PATHS = {
     "print": '<path d="M7 9V3h10v6"/><path d="M7 17H4V9h16v8h-3"/><path class="a" d="M7 14h10v7H7z"/>',
     "find": '<circle cx="10.500" cy="10.500" r="6.500"/><path class="a" d="M15.500 15.500L21 21"/>',
     "full": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+    "watermark": '<path d="M5 3h9l5 5v13H5z"/><path class="a" d="M8.500 18l7-7M8.500 13l2.500-2.500M13 18l2.500-2.500"/>',
     "file": '<path d="M5 3h9l5 5v13H5z"/><path class="a" d="M14 3v5h5"/>',
     "pages": '<path d="M8 3h7l5 5v9H8z"/><path class="a" d="M4 7v14h11"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',

@@ -6,4 +6,4 @@ python -m pytest tests/sdet                 # TC-001 ถึง TC-097 (ต้อ
 xvfb-run -a bash tests/sdet/installer_wine.sh NEW.exe OLD.exe   # TC-098 ถึง TC-100
 ```
 
-เคสที่ไม่ผ่านกับ 1.1.0 Demo คือปัญหาที่ยังไม่ได้แก้ จึงคาดว่าจะแดง 13 เคสจนกว่าจะแก้โปรแกรม
+เวอร์ชัน 1.1.0 Demo ไม่ผ่าน 13 เคส แก้แล้วใน 1.2.0 Demo

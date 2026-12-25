@@ -158,7 +158,13 @@ class PageText:
 def search_pattern(query):
     """Match regardless of upper/lower case, Thai/Arabic digits and amount of space."""
     words = thai.normalize(query).translate(_DIGITS).lower().split()
-    return re.compile(r"\s*".join(map(re.escape, words))) if words else None
+    if not words:
+        return None
+    pattern = re.escape(words[0])
+    for a, b in zip(words, words[1:]):
+        # Spaces between Thai words are optional; without one, "in form" would find "inform".
+        pattern += (r"\s*" if _is_thai(a[-1]) or _is_thai(b[0]) else r"\s+") + re.escape(b)
+    return re.compile(pattern)
 
 
 def _next_line(a, b):

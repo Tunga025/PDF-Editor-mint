@@ -113,6 +113,7 @@ QWidget#cover QLabel#small { font-size: 9pt; color: #c3ccfa; }
 QWidget#cover QLabel#signature { font-family: 'Allura'; font-size: 21pt; }
 QWidget#start { background: #ffffff; }
 QLabel#heading { font-size: 13pt; font-weight: 600; }
+QLabel#sheet { background: DESK; border-radius: 6px; }
 QFrame#drop { background: PANEL; border: 2px dashed #b4bbd6; border-radius: 14px; }
 QPushButton#row { background: transparent; border: 1px solid transparent; text-align: left; padding: 7px 10px; }
 QPushButton#row:hover { background: #eff1f8; }

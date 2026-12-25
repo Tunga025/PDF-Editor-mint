@@ -17,11 +17,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QColorDialog, QC
 
 from . import LABEL
 from . import document as pdf
-from . import printing, theme
+from . import printing, theme, watermark
 from .document import Document, NotAllowed, PasswordNeeded
 from .fonts import BUNDLED, Catalogue
 from .icons import icon
 from .thaiqt import ThaiTranslator
+from .watermarkdialog import WatermarkDialog
 from .view import ERASE, READ, SELECT, TEXT, PdfView
 
 NAME = "PDF ไทย"
@@ -544,6 +545,7 @@ class MainWindow(QMainWindow):
             lambda: self.document.insert_blank(self._chosen()[-1] + 1), "แทรกหน้าเปล่าแล้ว"))
         self.a_insert = A("insert", "แทรกไฟล์ PDF…", self.insert_file)
         self.a_extract = A("extract", "แยกหน้าเป็นไฟล์ใหม่…", self.extract)
+        self.a_mark = A("watermark", "ลบลายน้ำ…", self.remove_watermarks)
         self.a_drop = A("delete", "ลบหน้า", self.delete_pages)
         self.a_in = A("plus", "ขยาย", lambda: self.view.set_zoom(self.view.zoom * 1.2), ["Ctrl++", "Ctrl+="])
         self.a_out = A("minus", "ย่อ", lambda: self.view.set_zoom(self.view.zoom / 1.2), "Ctrl+-")
@@ -593,12 +595,14 @@ class MainWindow(QMainWindow):
         page.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.page_menu = QMenu(page)
         self.page_menu.addActions([self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop])
+        self.page_menu.addSeparator()
+        self.page_menu.addAction(self.a_mark)
         page.setMenu(self.page_menu)
         bar.addWidget(page)
         self.page_button = page
         self.tool_bar = bar
         self.edit_actions = [self.a_save, self.a_save_as, self.a_select, self.a_text, self.a_erase, self.a_rotate,
-                             self.a_blank, self.a_insert, self.a_extract, self.a_drop]
+                             self.a_blank, self.a_insert, self.a_extract, self.a_drop, self.a_mark]
         self.doc_actions = [*self.edit_actions, self.a_read, self.a_print, self.a_find, self.a_next, self.a_prev,
                             self.a_full, self.a_in, self.a_out, self.a_fit, self.a_fit_page]
 
@@ -678,6 +682,7 @@ class MainWindow(QMainWindow):
         self.note.setContentsMargins(8, 0, 0, 0)
         bar.addWidget(self.credit)
         bar.addWidget(self.note)
+        bar.messageChanged.connect(self._show_left)
         for a in (self.a_out, self.a_in, self.a_fit, self.a_fit_page, self.a_full):
             b = QToolButton()
             b.setDefaultAction(a)
@@ -747,19 +752,26 @@ class MainWindow(QMainWindow):
             self.bold.setChecked(style.bold)
             self.italic.setChecked(style.italic)
             self._show_color(style.color)
-        if missing:
+        if v.selection and v.selection[1].hidden:
+            self.note.setText("ข้อความจากไฟล์สแกน เมื่อแก้ โปรแกรมจะลบภาพเดิมตรงนี้แล้วพิมพ์ใหม่")
+        elif missing:
             names = ", ".join(n.split("+")[-1] for n in missing if not n.startswith("Type3"))
             self.note.setText(f"ไม่มีฟอนต์ {names or 'เดิม'} ในเครื่อง จะใช้ {style.family} แทน")
         elif doc and v.mode == SELECT and not v.selection and not v.editor and v.pages and not doc.has_text(v.current()):
             self.note.setText("หน้านี้ไม่มีข้อความให้แก้ ถ้าเป็นไฟล์สแกน ให้ใช้ ลบพื้นที่ แล้ว เพิ่มข้อความ")
         else:
             self.note.setText("")
-        self.note.setVisible(bool(self.note.text()))
-        self.credit.setVisible(not self.note.text())
+        self._show_left()
         name = doc.path.name if doc and doc.path else "เอกสารใหม่" if doc else ""
         self.setWindowTitle(f"{name}{' *' if doc and doc.dirty else ''} - {NAME} {LABEL}" if name else f"{NAME} {LABEL}")
         if doc:
             self._show_page(v.current())
+
+    def _show_left(self, *_):
+        """A passing message, the note or the credit: one of them at a time."""
+        free = not self.statusBar().currentMessage()
+        self.note.setVisible(free and bool(self.note.text()))
+        self.credit.setVisible(free and not self.note.text())
 
     def _show_color(self, rgb):
         pix = QPixmap(32, 32)
@@ -810,7 +822,7 @@ class MainWindow(QMainWindow):
         self._sync()
 
     def _edited(self, message):
-        self.statusBar().showMessage(message, 4000)
+        self.statusBar().showMessage(message, 4000 if len(message) < 40 else 12000)
         self._refresh_thumbs()
         self._sync()
 
@@ -837,7 +849,7 @@ class MainWindow(QMainWindow):
             return
         top = self.pages.verticalScrollBar().value() // self.pages.gridSize().height()
         rows = self.pages.viewport().height() // self.pages.gridSize().height() + 2
-        for n in range(max(0, top), min(self.pages.count(), top + rows)):
+        for n in range(max(0, top), min(self.pages.count(), self.document.page_count, top + rows)):
             item = self.pages.item(n)
             if item.data(Qt.ItemDataRole.UserRole):
                 continue
@@ -911,6 +923,7 @@ class MainWindow(QMainWindow):
         self.find.leave()
         self.a_read.trigger()
         self.view.zoom = 1.0
+        self.pages.clear()  # the old file's pages, before the new file is shown
         self.view.show_document(document)
         self._fill_contents()
         self._rebuild_pages()
@@ -955,6 +968,9 @@ class MainWindow(QMainWindow):
 
     def _dropped(self, paths):
         good = [p for p in paths if p.lower().endswith((".pdf", *pdf.IMAGE_TYPES))]
+        other = [Path(p).name for p in paths if p not in good]
+        if other:
+            QMessageBox.information(self, NAME, "เปิดได้เฉพาะไฟล์ PDF และรูปภาพ ไฟล์เหล่านี้เปิดไม่ได้\n" + "\n".join(other[:8]))
         if len(good) == 1:
             self.open(good[0])
         elif good:
@@ -977,6 +993,7 @@ class MainWindow(QMainWindow):
         try:
             action()
         except Exception as error:
+            message = ""
             show_error(self, "ทำรายการนี้ไม่สำเร็จ", error)
         self.view.show_document(self.document, True)
         self._rebuild_pages(where)
@@ -993,6 +1010,45 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, NAME, "ลบทุกหน้าไม่ได้ เอกสารต้องเหลืออย่างน้อย 1 หน้า")
             return
         self._page_action(lambda: self.document.delete_pages(chosen), f"ลบ {len(chosen)} หน้าแล้ว กด Ctrl+Z เพื่อเอาคืน")
+
+    def remove_watermarks(self):
+        self.view.commit()
+        doc = self.document
+        box = QProgressDialog("กำลังหาลายน้ำ…", "ยกเลิก", 0, doc.page_count, self)
+        box.setWindowTitle(NAME)
+        box.setWindowModality(Qt.WindowModality.WindowModal)
+        box.setMinimumDuration(500)
+        box.setAutoReset(False)
+        box.setAutoClose(False)
+        stopped = False
+
+        def progress(done):
+            nonlocal stopped
+            box.setValue(done)
+            stopped = box.wasCanceled()
+            return not stopped
+        try:
+            marks = watermark.find(doc, progress)
+        except Exception as error:
+            show_error(self, "หาลายน้ำไม่สำเร็จ", error)
+            return
+        finally:
+            box.close()
+        if stopped:
+            return
+        here = self.view.current()
+        if not marks:
+            QMessageBox.information(self, NAME, (
+                "หน้านี้เป็นภาพสแกน ถ้ามีลายน้ำ ลายน้ำเป็นภาพเดียวกับเนื้อหา จึงแยกออกมาลบไม่ได้\n"
+                "ใช้ ลบพื้นที่ กับส่วนที่ไม่ทับข้อความได้") if watermark.is_scan(doc, here) else (
+                "ไม่พบลายน้ำที่แยกออกจากเนื้อหาได้\n"
+                "ถ้ายังเห็นอยู่ ลองคลิกเลือกในโหมด แก้ข้อความ แล้วกด Delete หรือใช้ ลบพื้นที่"))
+            return
+        dialog = WatermarkDialog(self, doc, marks, here)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            chosen, pages = dialog.chosen(), dialog.pages()
+            self._page_action(lambda: doc.remove_watermarks(chosen, pages),
+                              f"ลบลายน้ำแล้ว {len(pages)} หน้า กด Ctrl+Z เพื่อเอาคืน")
 
     def insert_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "เลือกไฟล์ที่จะแทรก", last_folder(), OPEN_FILTER)

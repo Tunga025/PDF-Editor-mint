@@ -35,12 +35,13 @@ class TextItem:
     origin: tuple               # baseline start of the first line
     direction: tuple
     lines: list                 # [[Run, ...], ...]
-    strips: list                # areas whose characters belong to this item
+    strips: list                # Strip objects that tell which glyphs belong to this item
     substituted: tuple = ()     # original font names that are not available here
     leading: float = 0.0
     indent: float = 0.0         # extra space before the first line of a paragraph
     width: float = 0.0          # wrap width; 0 for a single line
     paragraphs: list = field(default_factory=list)
+    hidden: bool = False        # invisible text over a scanned picture
     justified: float = 0.0      # width that the lines fill, 0 when not justified
 
     @property
@@ -87,6 +88,8 @@ def parse_ranges(text: str, count: int) -> list[int]:
         if not (1 <= a <= count and 1 <= b <= count):
             raise ValueError(part)
         out += range(a - 1, b) if a <= b else range(a - 1, b - 2, -1)
+    if not out:
+        raise ValueError(text)
     return out
 
 
@@ -338,6 +341,8 @@ class Document:
         item.leading = size * 1.4
         item.paragraphs = item.lines
         item.justified = self._justified(rows)
+        seen = pymupdf.mupdf.FZ_STEXT_FILLED | pymupdf.mupdf.FZ_STEXT_STROKED
+        item.hidden = not any(s.get("char_flags", seen) & seen for r in rows for s in r["spans"])
         if len(rows) > 1:
             along = [r["origin"][0] * dx + r["origin"][1] * dy for r in rows]
             down = [-r["origin"][0] * dy + r["origin"][1] * dx for r in rows]
@@ -416,8 +421,11 @@ class Document:
     # -- editing text ----------------------------------------------------
 
     def set_text(self, pno, item, paragraphs, origin, direction=(1.0, 0.0), width=0.0, leading=None,
-                 indent=0.0):
-        """Replace item (or add new text when item is None) with paragraphs of runs."""
+                 indent=0.0, target=None):
+        """Replace item (or add new text when item is None) with paragraphs of runs.
+
+        The text goes to page target when that is given, else it stays on page pno.
+        """
         lines = []
         full = item.justified if item else 0.0
         for i, runs in enumerate(paragraphs):
@@ -431,7 +439,7 @@ class Document:
                 first = 0.0
         with self.change():
             if item:
-                self._remove(pno, item.strips)
+                self._remove(pno, item)
             down, placed = 0.0, []
             for i, (size, shift, runs, fill) in enumerate(lines):
                 if i:
@@ -440,34 +448,70 @@ class Document:
                     dx, dy = direction
                     placed.append(((origin[0] + shift * dx - down * dy, origin[1] + shift * dy + down * dx), runs, fill))
             if placed:
-                with self._flat(pno) as page:
+                with self._flat(pno if target is None else target) as page:
                     write_lines(self.cat, page, placed, direction)
 
     def delete_text(self, pno, item):
         with self.change():
-            self._remove(pno, item.strips)
+            self._remove(pno, item)
 
-    def _remove(self, pno, strips):
+    def move_text(self, pno, item, target, origin, direction):
+        """Move item to another page."""
+        self.set_text(pno, item, item.paragraphs, origin, direction, item.width, item.leading, item.indent, target)
+
+    def _remove(self, pno, item):
         with self._flat(pno) as page:
-            links = page.get_links()
-            for r in strips:
-                page.add_redact_annot(pymupdf.Rect(r), fill=False, cross_out=False)
-            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
-                                  text=pymupdf.PDF_REDACT_TEXT_REMOVE)
-            left = [tuple(ln["from"]) for ln in page.get_links()]
-            for ln in links:
-                if tuple(ln["from"]) not in left:
-                    ln.pop("xref", None)
-                    ln.pop("id", None)
-                    page.insert_link(ln)
+            if not _drop_glyphs(self.doc, page, item.strips):
+                # Drawn in a way that the glyphs could not be told apart: clear the places instead.
+                _redact(page, [r for s in item.strips for r in s.areas()], images=pymupdf.PDF_REDACT_IMAGE_NONE,
+                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+        if item.hidden:
+            # The letters that are seen belong to a scanned picture, so clear them there too.
+            color = [v / 255 for v in self.background(pno, item.bbox)]
+            with self._flat(pno) as page:
+                _redact(page, [item.bbox], color, images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
+                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_NONE)
+
+    def background(self, pno, box):
+        """The page colour (0 to 255) around box, so that covering it does not leave a patch."""
+        width, height, _ = self.geometry(pno)
+        x0, y0, x1, y1 = box
+        clip = (max(0, x0 - 3), max(0, y0 - 3), min(width, x1 + 3), min(height, y1 + 3))
+        if clip[2] - clip[0] < 1 or clip[3] - clip[1] < 1:
+            return 255, 255, 255
+        w, h, stride, data = self.render(pno, 1.0, clip)
+        if w < 1 or h < 1:
+            return 255, 255, 255
+        count = {}
+        for x, y in [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for x in (0, w - 1) for y in range(h)]:
+            c = data[y * stride + x * 3:y * stride + x * 3 + 3]
+            count[c] = count.get(c, 0) + 1
+        return tuple(max(count, key=count.get))
 
     def erase_area(self, pno, rect, color=(1, 1, 1)):
         """Remove everything inside rect for good and fill it with color."""
+        area = pymupdf.Rect(rect)
+
+        def inside(r):
+            return abs(r & area) > 0.5 * abs(r) if abs(r) else area.contains(r.tl)
         with self.change(), self._flat(pno) as page:
-            page.add_redact_annot(pymupdf.Rect(rect), fill=color, cross_out=False)
+            for field_ in [w for w in page.widgets() if inside(w.rect)]:
+                page.delete_widget(field_)
+            for note in [a for a in page.annots() if inside(a.rect)]:
+                page.delete_annot(note)
+            page.add_redact_annot(area, fill=color, cross_out=False)
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
                                   graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
                                   text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+
+    def remove_watermarks(self, marks, pages):
+        """Remove watermarks found by watermark.find from the given pages."""
+        from .watermark import remove_from_page
+        with self.change():
+            for pno in pages:
+                if any(pno in m.places for m in marks):
+                    with self._flat(pno) as page:
+                        remove_from_page(self.doc, page, marks, pno)
 
     # -- pages -----------------------------------------------------------
 
@@ -559,37 +603,99 @@ def _gap(row, span):
     return gap if -0.3 * size < gap < CELL_GAP * size else None
 
 
-def _boxes(row):
-    """The visible box of a line and the thin strips used to pick out its characters.
+@dataclass
+class Strip:
+    """What is needed to recognise the glyphs of one stretch of text in the page's drawing."""
+    direction: tuple
+    size: float
+    base: float        # position of the baseline, measured across the writing direction
+    start: float       # extent along the writing direction
+    end: float
+    origins: list      # where each character starts
 
-    Strips cover only the body of the letters, so tightly set neighbouring lines,
-    whose boxes overlap this one, are left alone.
+    def owns(self, x, y, dx, dy, size):
+        """Whether a glyph at (x, y), written towards (dx, dy), belongs to this text."""
+        if abs(size - self.size) > 0.03 * self.size:
+            return False
+        near = 0.03 * self.size
+        if any(abs(x - a) < near and abs(y - b) < near for a, b in self.origins):
+            return True
+        # Glyphs that the file gives no text for, such as the second half of SARA AM.
+        ux, uy = self.direction
+        return (abs(dx - ux) + abs(dy - uy) < 0.03 and abs(y * ux - x * uy - self.base) < 0.1 * self.size
+                and self.start - near <= x * ux + y * uy < self.end - near)
+
+    def areas(self):
+        """Thin areas through the body of the letters, so that tight neighbouring lines are left alone."""
+        dx, dy = self.direction
+        if abs(abs(dx) + abs(dy) - 1) < 0.01:
+            corners = [(u * dx - v * dy, u * dy + v * dx) for u in (self.start, self.end)
+                       for v in (self.base - 0.3 * self.size, self.base - 0.2 * self.size)]
+            xs, ys = [p[0] for p in corners], [p[1] for p in corners]
+            return [(min(xs), min(ys), max(xs), max(ys))]
+        t = 0.04 * self.size
+        middles = [(x + (dy * 0.25 + dx * 0.1) * self.size, y + (dy * 0.1 - dx * 0.25) * self.size) for x, y in self.origins]
+        return [(x - t, y - t, x + t, y + t) for x, y in middles]
+
+
+class _GlyphFilter(pymupdf.mupdf.PdfSanitizeFilterOptions2):
+    """Leaves out the glyphs of some strips while MuPDF writes the page's drawing anew."""
+
+    def __init__(self, strips, to_page):
+        super().__init__()
+        self.use_virtual_text_filter()
+        self.strips, self.to_page, self.dropped = strips, to_page, 0
+
+    def text_filter(self, _ctx, _ucs, _count, trm, ctm, *_):
+        m = (pymupdf.Matrix(trm.a, trm.b, trm.c, trm.d, trm.e, trm.f)
+             * pymupdf.Matrix(ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f) * self.to_page)
+        size, along = abs(m.a * m.d - m.b * m.c) ** 0.5, (m.a * m.a + m.b * m.b) ** 0.5
+        if not along or not any(s.owns(m.e, m.f, m.a / along, m.b / along, size) for s in self.strips):
+            return 0
+        self.dropped += 1
+        return 1
+
+
+def _drop_glyphs(doc, page, strips) -> bool:
+    """Remove exactly the glyphs of strips. False when they were not found.
+
+    Unlike redaction this spares other text that crosses them, such as a watermark.
     """
+    chosen = _GlyphFilter(strips, page.transformation_matrix)
+    options = pymupdf._make_PdfFilterOptions(recurse=1, instance_forms=1, sanitize=1, sopts=chosen)
+    pymupdf.mupdf.pdf_filter_page_contents(pymupdf._as_pdf_document(doc), pymupdf._as_pdf_page(page), options)
+    return chosen.dropped >= 0.4 * sum(len(s.origins) for s in strips)
+
+
+def _redact(page, areas, fill=False, **what):
+    """Apply redactions but keep the links, which MuPDF would remove as well."""
+    links = page.get_links()
+    for r in areas:
+        page.add_redact_annot(pymupdf.Rect(r), fill=fill, cross_out=False)
+    page.apply_redactions(**what)
+    left = [tuple(ln["from"]) for ln in page.get_links()]
+    for ln in links:
+        if tuple(ln["from"]) not in left:
+            ln.pop("xref", None)
+            ln.pop("id", None)
+            page.insert_link(ln)
+
+
+def _boxes(row):
+    """The visible box of a line and the strips used to pick out its characters."""
     dx, dy = row["dir"]
     full, strips = None, []
-    straight = abs(abs(dx) + abs(dy) - 1) < 0.01
     for s in row["spans"]:
         chars = [c for c in s["chars"] if c["bbox"]]
         if not chars:
             continue
-        size = s["size"]
         for c in chars:
             r = pymupdf.Rect(c["bbox"])
             full = r if full is None else pymupdf.Rect(min(full.x0, r.x0), min(full.y0, r.y0),
                                                        max(full.x1, r.x1), max(full.y1, r.y1))
-        if straight:
-            a, b = _extent([{"chars": chars}], dx, dy)
-            base = -s["origin"][0] * dy + s["origin"][1] * dx
-            corners = [(u * dx - v * dy, u * dy + v * dx) for u in (a, b) for v in (base - 0.3 * size, base - 0.2 * size)]
-        else:
-            for c in chars:
-                x, y = c["origin"]
-                x, y = x + dy * 0.25 * size + dx * 0.1 * size, y - dx * 0.25 * size + dy * 0.1 * size
-                t = 0.04 * size
-                strips.append((x - t, y - t, x + t, y + t))
-            continue
-        xs, ys = [p[0] for p in corners], [p[1] for p in corners]
-        strips.append((min(xs), min(ys), max(xs), max(ys)))
+        a, b = _extent([{"chars": chars}], dx, dy)
+        places = dict.fromkeys(tuple(c["origin"]) for c in chars if c["c"].strip() and not c.get("synthetic"))
+        strips.append(Strip((dx, dy), s["size"], s["origin"][1] * dx - s["origin"][0] * dy, a, b, list(places)))
     return full, strips
 
 
