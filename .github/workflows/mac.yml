@@ -44,7 +44,7 @@ jobs:
           [ -n "$NOTARY_KEY" ] || { echo "MAC_NOTARY_KEY_P8 is missing"; exit 1; }
           printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
           echo "MAC_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
-      - run: python packaging/build_mac.py PDFThai-mac.dmg
+      - run: python packaging/macos/build.py PDFThai-mac.dmg
         env:
           MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
           MAC_NOTARY_ISSUER: ${{ secrets.MAC_NOTARY_ISSUER }}
@@ -60,8 +60,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.13"}
-      - run: pip install -q pymupdf==1.28.2 PySide6-Essentials==6.9.3 uharfbuzz==0.57.0 fonttools==4.69.1 pytest
-      - run: python -m pytest -q tests
+      - run: pip install -q pymupdf==1.28.2 PySide6-Essentials==6.9.3 uharfbuzz==0.57.0 fonttools==4.69.1 pytest pytest-xdist pypdfium2 pillow
+      - run: brew install -q poppler qpdf
+      - run: python -m pytest -q -n 3 tests
   smoke:
     needs: build
     strategy:
@@ -73,7 +74,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: dmg}
-      - run: tests/mac_smoke.sh PDFThai-mac.dmg pictures
+      - run: packaging/macos/smoke_test.sh PDFThai-mac.dmg pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "pictures-${{ matrix.os }}", path: pictures}
@@ -87,4 +88,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {path: /tmp/got}
-      - run: python3 packaging/publish_mac.py /tmp/got
+      - run: python3 packaging/macos/publish.py /tmp/got

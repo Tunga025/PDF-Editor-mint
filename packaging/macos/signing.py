@@ -4,7 +4,7 @@ import subprocess
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-ENTITLEMENTS = Path(__file__).resolve().parent / "mac.entitlements"
+ENTITLEMENTS = Path(__file__).resolve().parent / "app.entitlements"
 PROGRAM_MARKS = (b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe")  # the first bytes of a Mac program file
 
 

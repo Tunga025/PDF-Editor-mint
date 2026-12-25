@@ -1,4 +1,4 @@
-"""Put a tested disk image on the download-macos branch: python3 packaging/publish_mac.py ARTIFACTS_FOLDER
+"""Put a tested disk image on the download-macos branch: python3 packaging/macos/publish.py ARTIFACTS_FOLDER
 
 GitHub Actions runs this after every test has passed.
 """
@@ -9,11 +9,12 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+ROOT = HERE.parent.parent
+sys.path.insert(0, str(ROOT))
 from pdfthai import LABEL  # noqa: E402
 
 BRANCH = "download-macos"
-SITE = HERE.parent / "build" / "site"
+SITE = ROOT / "build" / "site"
 
 
 def git(*command, check=True):
@@ -34,7 +35,7 @@ def main(got):
             target = SITE / "test-pictures" / f"{folder.name[9:]}-{picture.name}"
             target.parent.mkdir(exist_ok=True)
             shutil.copy(picture, target)
-    page = (HERE / "mac-download.md").read_text("utf-8")
+    page = (HERE / "download-page.md").read_text("utf-8")
     for word, value in (("LABEL", LABEL), ("FILE", name), ("HASH", hashlib.sha256(image.read_bytes()).hexdigest())):
         page = page.replace(word, value)
     (SITE / "README.md").write_text(page, "utf-8")

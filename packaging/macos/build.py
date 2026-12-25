@@ -1,4 +1,4 @@
-"""Build the macOS disk image on a Mac: python3 packaging/build_mac.py OUTPUT.dmg
+"""Build the macOS disk image on a Mac: python3 packaging/macos/build.py OUTPUT.dmg
 
 One app for Intel and Apple silicon. Needs the universal2 Python from python.org and
     pip install pyinstaller==6.22.3 delocate==0.13.0
@@ -17,9 +17,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
-from mac_signing import choose_signer, program_files, run  # noqa: E402
+from signing import choose_signer, program_files, run  # noqa: E402
 from pdfthai import LABEL, VERSION  # noqa: E402
 
 WORK = ROOT / "build" / "mac"
@@ -46,14 +46,14 @@ def make_icon():
     folder.mkdir()
     for size in (16, 32, 128, 256, 512):
         for scale, mark in ((1, ""), (2, "@2x")):
-            run("sips", "-z", size * scale, size * scale, HERE / "icon-mac.png", "--out",
+            run("sips", "-z", size * scale, size * scale, HERE / "icon.png", "--out",
                 folder / f"icon_{size}x{size}{mark}.png", stdout=subprocess.DEVNULL)
     run("iconutil", "-c", "icns", folder, "-o", WORK / "icon.icns")
 
 
 def make_app():
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", WORK / "dist",
-        "--workpath", WORK / "work", HERE / "mac.spec")
+        "--workpath", WORK / "work", HERE / "app.spec")
     (WORK / "dist" / "PDFThai.app").rename(APP)
     plist = APP / "Contents" / "Info.plist"
     info = plistlib.loads(plist.read_bytes())
@@ -106,7 +106,7 @@ def make_image(out):
     disk.mkdir()
     run("ditto", APP, disk / APP.name)
     (disk / "Applications").symlink_to("/Applications")
-    shutil.copy(HERE / "mac-readme.txt", disk / "อ่านก่อนติดตั้ง.txt")
+    shutil.copy(HERE / "readme.txt", disk / "อ่านก่อนติดตั้ง.txt")
     out.unlink(missing_ok=True)
     run("hdiutil", "create", "-volname", f"PDF ไทย {LABEL}", "-srcfolder", disk, "-fs", "HFS+", "-format", "ULMO", out)
     if out.stat().st_size >= 100_000_000:

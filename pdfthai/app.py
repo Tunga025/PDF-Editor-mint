@@ -21,15 +21,13 @@ from . import printing, theme, watermark
 from .document import Document, NotAllowed, PasswordNeeded
 from .fonts import BUNDLED, Catalogue
 from .icons import icon
+from .system import SYSTEM
 from .thaiqt import ThaiTranslator
 from .watermarkdialog import WatermarkDialog
-from .view import ERASE, READ, SELECT, TEXT, UNDO_KEY, PdfView
+from .view import ERASE, READ, SELECT, TEXT, PdfView
 
 NAME = "PDF ไทย"
-NATIVE = QKeySequence.SequenceFormat.NativeText if sys.platform == "darwin" else QKeySequence.SequenceFormat.PortableText
 OPEN_FILTER = "ไฟล์ PDF และรูปภาพ (*.pdf *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;ไฟล์ PDF (*.pdf)"
-
-MAC = sys.platform == "darwin"
 
 MAKER = "Nuttachat Kumnerdpetch"
 
@@ -508,7 +506,7 @@ class MainWindow(QMainWindow):
         a = QAction(icon(name) if name else QIcon(), text, self)
         if keys:
             a.setShortcuts([QKeySequence(k) for k in ([keys] if isinstance(keys, (str, QKeySequence.StandardKey)) else keys)])
-        shortcut = a.shortcut().toString(NATIVE)
+        shortcut = SYSTEM.shortcut_text(a.shortcut())
         a.setToolTip((tip or text) + (f" ({shortcut})" if shortcut else ""))
         a.setCheckable(check)
         a.triggered.connect(lambda *_: slot())
@@ -516,26 +514,26 @@ class MainWindow(QMainWindow):
         return a
 
     def _build_actions(self):
-        A = self._action
+        A, keys = self._action, SYSTEM.shortcuts
         self.a_open = A("open", "เปิด", self.open, "Ctrl+O")
         self.a_save = A("save", "บันทึก", self.save, "Ctrl+S")
         self.a_save_as = A(None, "บันทึกเป็นไฟล์ใหม่…", self.save_as, "Ctrl+Shift+S")
         self.a_new = A(None, "เอกสารเปล่า", self.new, "Ctrl+N")
-        self.a_merge = A("merge", "รวมไฟล์", self.merge, "Ctrl+Shift+M" if MAC else "Ctrl+M")  # Cmd+M minimises
+        self.a_merge = A("merge", "รวมไฟล์", self.merge, keys["merge"])
         self.a_undo = A("undo", "เลิกทำ", self.undo, "Ctrl+Z")
         self.a_redo = A("redo", "ทำซ้ำ", self.redo, ["Ctrl+Y", "Ctrl+Shift+Z"])
         self.a_print = A("print", "พิมพ์", self.print, "Ctrl+P")
         self.a_find = A("find", "ค้นหา", self.find.enter, "Ctrl+F")
-        self.a_next = A(None, "ผลถัดไป", lambda: self.view.step_hit(1), "Ctrl+G" if MAC else "F3")
-        self.a_prev = A(None, "ผลก่อนหน้า", lambda: self.view.step_hit(-1), "Ctrl+Shift+G" if MAC else "Shift+F3")
-        self.a_full = A("full", "เต็มจอ", self.full_screen, "Meta+Ctrl+F" if MAC else "F11")
+        self.a_next = A(None, "ผลถัดไป", lambda: self.view.step_hit(1), keys["next"])
+        self.a_prev = A(None, "ผลก่อนหน้า", lambda: self.view.step_hit(-1), keys["previous"])
+        self.a_full = A("full", "เต็มจอ", self.full_screen, keys["full screen"])
         self.a_default = A(None, "ตั้งเป็นโปรแกรมเปิด PDF หลัก…", self.default_program)
-        self.a_read = A("read", "อ่าน", lambda: self._set_mode(READ), "Ctrl+1" if MAC else "F5",
+        self.a_read = A("read", "อ่าน", lambda: self._set_mode(READ), keys["read"],
                         "ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้", True)
-        self.a_select = A("select", "แก้ข้อความ", lambda: self._set_mode(SELECT), "Ctrl+2" if MAC else "F6",
+        self.a_select = A("select", "แก้ข้อความ", lambda: self._set_mode(SELECT), keys["select"],
                           "คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ ลากเพื่อย้าย", True)
-        self.a_text = A("text", "เพิ่มข้อความ", lambda: self._set_mode(TEXT), "Ctrl+3" if MAC else "F7", "คลิกบนหน้าแล้วพิมพ์", True)
-        self.a_erase = A("erase", "ลบพื้นที่", lambda: self._set_mode(ERASE), "Ctrl+4" if MAC else "F8",
+        self.a_text = A("text", "เพิ่มข้อความ", lambda: self._set_mode(TEXT), keys["text"], "คลิกบนหน้าแล้วพิมพ์", True)
+        self.a_erase = A("erase", "ลบพื้นที่", lambda: self._set_mode(ERASE), keys["erase"],
                          "ลากกรอบเพื่อลบทุกอย่างในกรอบ ใช้กับไฟล์สแกนได้", True)
         self.a_delete = A("delete", "ลบข้อความ", self.view.delete_selection)
         group = QActionGroup(self)
@@ -608,26 +606,7 @@ class MainWindow(QMainWindow):
                              self.a_blank, self.a_insert, self.a_extract, self.a_drop, self.a_mark]
         self.doc_actions = [*self.edit_actions, self.a_read, self.a_print, self.a_find, self.a_next, self.a_prev,
                             self.a_full, self.a_in, self.a_out, self.a_fit, self.a_fit_page]
-        if MAC:
-            self._build_menu_bar()
-
-    def _build_menu_bar(self):
-        """A Mac keeps the menus at the top of the screen, whatever the window shows."""
-        close = self._action(None, "ปิดหน้าต่าง", self.close, "Ctrl+W")
-        for title, groups in (
-                ("ไฟล์", ([self.a_open, self.a_new, self.a_merge], [self.a_save, self.a_save_as], [self.a_print],
-                          [self.a_default], [close])),
-                ("แก้ไข", ([self.a_undo, self.a_redo], [self.a_find, self.a_next, self.a_prev],
-                          [self.a_read, self.a_select, self.a_text, self.a_erase])),
-                ("มุมมอง", ([self.a_in, self.a_out, self.a_fit, self.a_fit_page], [self.a_full])),
-                ("หน้า", ([self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop], [self.a_mark]))):
-            menu = self.menuBar().addMenu(title)
-            for n, actions in enumerate(groups):
-                if n:
-                    menu.addSeparator()
-                menu.addActions(actions)
-        for a in self.findChildren(QAction):  # keep Qt from moving items by guessing from their names
-            a.setMenuRole(QAction.MenuRole.NoRole)
+        SYSTEM.build_menu_bar(self)
 
     def _build_format_bar(self):
         self.addToolBarBreak()
@@ -670,7 +649,7 @@ class MainWindow(QMainWindow):
         self.color.clicked.connect(self._pick_color)
         self.done, self.drop = QPushButton("เสร็จ"), QPushButton("ยกเลิก")
         self.done.setObjectName("main")
-        self.done.setToolTip(f"{'⌘↩' if MAC else 'Ctrl+Enter'} หรือคลิกนอกกรอบ")
+        self.done.setToolTip(f"{SYSTEM.finish_key} หรือคลิกนอกกรอบ")
         self.drop.setToolTip("Esc")
         self.done.clicked.connect(self.view.commit)
         self.drop.clicked.connect(self.view.cancel)
@@ -1032,7 +1011,7 @@ class MainWindow(QMainWindow):
         if len(chosen) >= self.document.page_count:
             QMessageBox.information(self, NAME, "ลบทุกหน้าไม่ได้ เอกสารต้องเหลืออย่างน้อย 1 หน้า")
             return
-        self._page_action(lambda: self.document.delete_pages(chosen), f"ลบ {len(chosen)} หน้าแล้ว กด {UNDO_KEY} เพื่อเอาคืน")
+        self._page_action(lambda: self.document.delete_pages(chosen), f"ลบ {len(chosen)} หน้าแล้ว กด {SYSTEM.undo_key} เพื่อเอาคืน")
 
     def remove_watermarks(self):
         self.view.commit()
@@ -1071,7 +1050,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             chosen, pages = dialog.chosen(), dialog.pages()
             self._page_action(lambda: doc.remove_watermarks(chosen, pages),
-                              f"ลบลายน้ำแล้ว {len(pages)} หน้า กด {UNDO_KEY} เพื่อเอาคืน")
+                              f"ลบลายน้ำแล้ว {len(pages)} หน้า กด {SYSTEM.undo_key} เพื่อเอาคืน")
 
     def insert_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "เลือกไฟล์ที่จะแทรก", last_folder(), OPEN_FILTER)
@@ -1153,7 +1132,7 @@ class MainWindow(QMainWindow):
             self.open_menu.addSection("ไฟล์ล่าสุด")
             for path, _ in recent:
                 self.open_menu.addAction(Path(path).name.replace("&", "&&"), lambda p=path: self.open(p)).setToolTip(path)
-        if sys.platform == "win32" or MAC:
+        if SYSTEM.can_choose_default_program:
             self.open_menu.addSeparator()
             self.open_menu.addAction(self.a_default)
 
@@ -1184,7 +1163,7 @@ class MainWindow(QMainWindow):
     def print(self):
         self.view.commit()
         if not printing.printer_names():
-            QMessageBox.information(self, NAME, f"ไม่พบเครื่องพิมพ์ในเครื่องนี้\nเพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ {printing.SYSTEM} ก่อน แล้วลองอีกครั้ง")
+            QMessageBox.information(self, NAME, f"ไม่พบเครื่องพิมพ์ในเครื่องนี้\nเพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ {SYSTEM.name} ก่อน แล้วลองอีกครั้ง")
             return
         dialog = printing.PrintDialog(self, self.document.page_count, self.view.current(), self.pages.selected())
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.pages:
@@ -1235,39 +1214,11 @@ class MainWindow(QMainWindow):
             super().keyPressEvent(event)
 
     def default_program(self):
-        """The system lets only the person choose; show where."""
-        if MAC:
-            QMessageBox.information(self, NAME, "ใน Finder คลิกขวาที่ไฟล์ PDF แล้วเลือก รับข้อมูล (Get Info)\n"
-                                    "ที่หัวข้อ เปิดด้วย (Open with) เลือก PDF ไทย แล้วกด เปลี่ยนทั้งหมด (Change All)")
-            return
-        QMessageBox.information(self, NAME, "หน้าตั้งค่าของ Windows จะเปิดขึ้น\nค้นหา .pdf ในหน้านั้น แล้วเลือก PDF ไทย")
-        os.startfile("ms-settings:defaultapps")
-
-
-class Application(QApplication):
-    """macOS hands over double-clicked files as events, sometimes before the window exists."""
-    window, waiting = None, None
-
-    def event(self, event):
-        if event.type() == QEvent.Type.FileOpen and event.file():
-            self.waiting = event.file()
-            QTimer.singleShot(0, self.open_waiting)
-            return True
-        return super().event(event)
-
-    def open_waiting(self):
-        if self.window and self.waiting and QApplication.activeModalWidget():
-            QTimer.singleShot(500, self.open_waiting)  # let the person finish the open question first
-        elif self.window and self.waiting:
-            path, self.waiting = self.waiting, None
-            self.window.open(path)
+        SYSTEM.choose_default_program(self)
 
 
 def main(argv=None):
     argv = sys.argv if argv is None else argv
-    if sys.platform == "win32":
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PDFThai.Editor")
     QApplication.setOrganizationName("PDFThai")
     QApplication.setApplicationName("PDFThai")
     # Arabic numerals everywhere, even where Windows is set to show Thai digits.
@@ -1276,7 +1227,7 @@ def main(argv=None):
         numerals = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
     numerals.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
     QLocale.setDefault(numerals)
-    app = Application(argv)
+    app = SYSTEM.create_application(argv)
     app.setStyle("Fusion")
     app.installTranslator(ThaiTranslator(app))
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)  # the page and the window are always light
@@ -1299,8 +1250,7 @@ def main(argv=None):
         show_error(window, "เกิดข้อผิดพลาดที่ไม่คาดคิด งานที่เปิดอยู่ยังอยู่ ลองบันทึกเป็นไฟล์ใหม่ไว้ก่อน", error)
     sys.excepthook = crash
     window.show()
-    app.window = window
-    app.open_waiting()
+    SYSTEM.connect_window(app, window)
     if len(argv) > 1 and os.path.exists(argv[1]):
         window.load(argv[1])
     return app.exec()

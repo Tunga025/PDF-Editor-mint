@@ -1,6 +1,4 @@
 """Printing: every page is fitted to the paper, turned the way it reads best."""
-import sys
-
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage, QPageLayout, QPainter, QTransform
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrinterInfo
@@ -8,9 +6,9 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QLi
                                QRadioButton, QSpinBox, QVBoxLayout)
 
 from .document import parse_ranges
+from .system import SYSTEM
 
 MAX_DPI = 300
-SYSTEM = "macOS" if sys.platform == "darwin" else "Windows"
 
 
 def print_pages(document, printer, pages, progress=lambda done: True):
@@ -102,7 +100,7 @@ class PrintDialog(QDialog):
         form.addRow("จำนวนชุด", self.copies)
         form.addRow("พิมพ์ด้าน", self.sides)
         form.addRow("สี", self.tint)
-        more, stop, go = QPushButton(f"หน้าต่างพิมพ์ของ {SYSTEM}…"), QPushButton("ยกเลิก"), QPushButton("พิมพ์")
+        more, stop, go = QPushButton(f"หน้าต่างพิมพ์ของ {SYSTEM.name}…"), QPushButton("ยกเลิก"), QPushButton("พิมพ์")
         more.setToolTip("สำหรับตัวเลือกเฉพาะของเครื่องพิมพ์ เช่น ถาดกระดาษ")
         go.setDefault(True)
         more.clicked.connect(self._native)

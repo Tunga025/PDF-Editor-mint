@@ -1,8 +1,8 @@
-# PyInstaller recipe for the macOS app; build_mac.py runs it.
+# PyInstaller recipe for the macOS app; build.py runs it.
 from os.path import dirname, join, normpath
 from pathlib import Path
 
-ROOT = Path(SPECPATH).parent
+ROOT = Path(SPECPATH).parents[1]
 QT = ("QtCore", "QtGui", "QtWidgets", "QtSvg", "QtPrintSupport", "QtDBus")  # QtGui itself needs QtDBus
 PLUGINS = ("platforms/libqcocoa.dylib", "styles/libqmacstyle.dylib")
 
@@ -23,7 +23,7 @@ def used(name):
 
 a = Analysis([str(ROOT / "main.py")], pathex=[str(ROOT)],
              datas=[(str(ROOT / "fonts"), "fonts"), (str(ROOT / "data"), "data"), (str(ROOT / "LICENSES.txt"), ".")],
-             excludes=["tkinter", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtTest"])
+             excludes=["pdfthai.system.windows", "tkinter", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtTest"])
 a.binaries = [e for e in a.binaries if wanted(e)]
 a.datas = [e for e in a.datas if wanted(e)]
 exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="PDFThai", console=False, target_arch="universal2")

@@ -1,5 +1,7 @@
 # PDF ไทย
 
+## ดาวน์โหลด
+
 | ระบบ | เวอร์ชัน | ดาวน์โหลด |
 |---|---|---|
 | **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.2.0 Demo | [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.2.0-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.2.0-demo.zip) |
@@ -37,11 +39,22 @@ python main.py                 # เปิดโปรแกรม
 python -m pytest tests         # ทดสอบ
 ```
 
-สร้างตัวติดตั้งบน Linux (ต้องมี `nsis` และ `gcc-mingw-w64-x86-64`):
+### ตัวติดตั้งสำหรับ Windows
+
+สร้างบน Linux (ต้องมี `nsis` และ `gcc-mingw-w64-x86-64`):
 
 ```
-python packaging/build.py PDFThai-Setup.exe
+python packaging/windows/build.py PDFThai-Setup.exe
 ```
+
+### ตัวติดตั้งสำหรับ macOS
+
+สร้างบนเครื่อง Mac ด้วย `python packaging/macos/build.py PDFThai-mac.dmg` และ GitHub Actions
+(`.github/workflows/mac.yml`) สร้างและทดสอบให้ทุกครั้งที่ push ทั้งบนเครื่อง Intel และชิป M
+
+ไฟล์ที่สร้างแล้วอยู่คนละ branch คือ `download` สำหรับ Windows และ `download-macos` สำหรับ macOS
+
+### ไฟล์ในโปรแกรม
 
 | ไฟล์ | หน้าที่ |
 |---|---|
@@ -52,10 +65,9 @@ python packaging/build.py PDFThai-Setup.exe
 | `pdfthai/thai.py` | ซ่อมข้อความไทยที่อ่านจาก PDF และตัดคำ |
 | `pdfthai/fonts.py` | รายการฟอนต์ในโปรแกรมและในเครื่อง |
 | `pdfthai/view.py`, `pdfthai/app.py` | หน้าจอโปรแกรม |
-| `packaging/` | ตัวติดตั้ง |
-
-รุ่น macOS สร้างบนเครื่อง Mac ด้วย `python packaging/build_mac.py PDFThai-mac.dmg` และ GitHub Actions
-(`.github/workflows/mac.yml`) สร้างและทดสอบให้ทุกครั้งที่ push ทั้งบนเครื่อง Intel และชิป M
+| `pdfthai/system/` | ส่วนที่ต่างกันของสองระบบ แยกเป็น `windows.py` และ `macos.py` |
+| `packaging/windows/` | ตัวติดตั้งสำหรับ Windows |
+| `packaging/macos/` | ตัวติดตั้งสำหรับ macOS |
 
 ## สัญญาอนุญาต
 
