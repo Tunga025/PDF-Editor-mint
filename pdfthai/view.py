@@ -15,6 +15,7 @@ from .system import SYSTEM
 from .watermark import is_scan
 from .writer import Run, measure, missing_glyphs
 
+NEAR = 4   # how far beside a text a click still means it, in points
 READING_ZOOM = 1.25  # a good size for reading
 GAP = 18
 READ, SELECT, TEXT, MARK = "read", "select", "text", "highlight"
@@ -279,6 +280,10 @@ class PageItem(QGraphicsObject):
         if self.items is None:
             self.items = self.view.document.text_items(self.number, self.view.paragraphs)
         hits = [i for i in self.items if QRectF(*_xywh(i.bbox)).adjusted(-1, 0, 1, 0).contains(pos)]
+        # A long text in a narrow table cell runs on unseen below the next cell.
+        hits = [i for i in hits if i.seen and QRectF(*_xywh(i.seen)).adjusted(-1, 0, 1, 0).contains(pos)] or hits
+        if not hits:  # some files give their letters less room than these are drawn in
+            hits = [i for i in self.items if QRectF(*_xywh(i.bbox)).adjusted(-NEAR, -NEAR, NEAR, NEAR).contains(pos)]
         # Tight Thai lines overlap: take the one whose middle is nearest.
         return min(hits, key=lambda i: _distance(i, pos), default=None)
 
@@ -349,6 +354,7 @@ class PdfView(QGraphicsView):
         self.zoom, self._current = 1.0, 0
         self.fit, self._fitted_size = None, None  # the name of the method that chose the zoom, if one did
         self._queue, self._drag = [], None
+        self._again = False  # the text just clicked was chosen before
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._render_next)
         self._search_timer = QTimer(self, singleShot=True, interval=0)
@@ -599,9 +605,12 @@ class PdfView(QGraphicsView):
             self._drag = (page, here, band)
         else:
             found = page.text_at(here)
+            self._again = bool(found and self.selection and self.selection[1] is found)
             self.select((page.number, found) if found else None)
             if found:
                 self._drag = (page, here, None)
+            elif reason := self.document.why_not_text(page.number, (here.x(), here.y())):
+                self.edited.emit(reason)
 
     def mouseMoveEvent(self, event):
         if self.placement:
@@ -663,6 +672,8 @@ class PdfView(QGraphicsView):
         page, _, ghost = self._drag
         self._drag = None
         if ghost is None:
+            if self.mode == SELECT and self._again:  # a click on text that is chosen already
+                self.edit_selection()
             return
         rect, step = ghost.rect(), ghost.pos()
         self.scene().removeItem(ghost)

@@ -40,6 +40,8 @@ from .view import MARK, READ, SELECT, TEXT, PdfView, font_sample
 NARROW = 760  # a window below this width shows less around the page
 ROOMY = 1000  # from this width on, the tools beside the page have their names
 
+UNREADABLE = "\ufffd"  # stands for a letter that a file does not name
+
 
 class FontLoader(QObject):
     ready = Signal()
@@ -260,7 +262,7 @@ class MainWindow(QMainWindow):
         self.a_read = A("read", tr("อ่าน"), lambda: self._set_mode(READ), keys["read"],
                         tr("ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้ไข"), True)
         self.a_select = A("edit", tr("แก้ไขข้อความ"), lambda: self._set_mode(SELECT), keys["select"],
-                          tr("คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ไข ลากเพื่อย้าย"), True)
+                          tr("คลิกเพื่อเลือก คลิกอีกครั้งเพื่อแก้ไข ลากเพื่อย้าย"), True)
         self.a_text = A("text", tr("เพิ่มข้อความ"), lambda: self._set_mode(TEXT), keys["text"], tr("คลิกบนหน้าแล้วพิมพ์"), True)
         self.a_highlight = A("highlight", tr("ไฮไลต์"), lambda: self._set_mode(MARK), keys["highlight"],
                              tr("ลากทับข้อความเพื่อไฮไลต์ คลิกไฮไลต์เดิมเพื่อเปลี่ยนสี"), True)
@@ -443,6 +445,7 @@ class MainWindow(QMainWindow):
             action.setEnabled(doc is not None)
         for action in self.edit_actions:
             action.setEnabled(can_edit)
+            self._explain(action, locked=bool(doc) and not can_edit)
         self.a_print.setEnabled(bool(doc and doc.can_print))
         self.page_button.setEnabled(can_edit)
         self.a_undo.setEnabled(bool(doc and (doc.can_undo or view.editor)))
@@ -476,6 +479,13 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self._fit_window()
 
+    @staticmethod
+    def _explain(action, locked):
+        """Say in the tip of a grey button why it is grey."""
+        tip = action.property("tip") or action.toolTip()
+        action.setProperty("tip", tip)
+        action.setToolTip(f"{tip}\n{tr('เจ้าของไฟล์นี้ไม่อนุญาตให้แก้ไข')}" if locked else tip)
+
     def _style_in_hand(self):
         """(style, names of fonts that are missing) of the text being typed or selected."""
         view = self.view
@@ -491,6 +501,10 @@ class MainWindow(QMainWindow):
         view = self.view
         if view.selection and view.selection[1].hidden:
             return tr("ข้อความจากไฟล์สแกน เมื่อแก้ไข โปรแกรมจะลบภาพเดิมตรงนี้แล้วพิมพ์ใหม่")
+        if view.selection and UNREADABLE in view.selection[1].text:
+            return tr("ไฟล์นี้ไม่ได้บอกว่าตรงนี้เป็นตัวอักษรอะไร โปรแกรมจึงอ่านไม่ออก แต่พิมพ์ข้อความใหม่แทนได้")
+        if view.selection and view.selection[1].note:
+            return tr("ข้อความนี้อยู่ในช่องแบบฟอร์มหรือกล่องข้อความ เมื่อแก้ไขแล้วจะเป็นข้อความธรรมดาบนหน้า")
         if missing:
             names = ", ".join(n.split("+")[-1] for n in missing if not n.startswith("Type3"))
             return tr("ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน", names or tr("เดิม"), style.family)

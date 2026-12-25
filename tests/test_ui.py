@@ -286,7 +286,7 @@ def test_full_screen(win):
 
 
 def test_print(win, tmp_path):
-    from test_printing import print_job
+    from test_printing import lying, print_job
     from PySide6.QtPrintSupport import QPrinter
     import pymupdf
     win.a_blank.trigger()
@@ -298,7 +298,7 @@ def test_print(win, tmp_path):
     win.run_print_job(print_job(printer, win.document, [0, 1]))
     assert win.statusBar().currentMessage() == "ส่งไปพิมพ์แล้ว 2 หน้า"
     out = pymupdf.open(tmp_path / "out.pdf")
-    assert [p.rect.width > p.rect.height for p in out] == [False, True]
+    assert [p.rect.width > p.rect.height for p in out] == lying(False, True)
     for p in out:  # something is printed, and upright content fills the printable width
         assert min(p.get_pixmap(dpi=40).samples) < 100
 

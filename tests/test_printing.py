@@ -154,6 +154,11 @@ def pdf_printer(path):
     return printer
 
 
+def lying(*pages):
+    """Which sheets lie, when these pages lie. On macOS the paper stays as it is and the page turns on it."""
+    return [page and printing.job.SYSTEM.turns_paper_while_printing for page in pages]
+
+
 def dark_corner(page):
     """Where the block is: 0 to 1 across and down."""
     pix = page.get_pixmap(dpi=36)
@@ -164,9 +169,12 @@ def dark_corner(page):
 def test_every_page_is_printed_upright(document, tmp_path):
     print_job(pdf_printer(tmp_path / "out.pdf"), document, range(4)).run()
     out = pymupdf.open(tmp_path / "out.pdf")
-    assert [p.rect.width > p.rect.height for p in out] == [False, True, True, False]
+    assert [p.rect.width > p.rect.height for p in out] == lying(False, True, True, False)
     for page in out:
         x, y = dark_corner(page)
+        if page.number in (1, 2) and page.rect.width < page.rect.height:  # turned clockwise on the paper
+            assert x > 0.7 and y < 0.1
+            continue
         assert x == pytest.approx(40 / page.rect.width, abs=0.03) and y == pytest.approx(40 / page.rect.height, abs=0.03)
 
 
@@ -193,7 +201,7 @@ def test_sets_gray_and_stopping(document, tmp_path):
     job = print_job(pdf_printer(tmp_path / "a.pdf"), document, [0, 1], sets=2, gray=True)
     job.run()
     out = pymupdf.open(tmp_path / "a.pdf")
-    assert [p.rect.width > p.rect.height for p in out] == [False, True, False, True]
+    assert [p.rect.width > p.rect.height for p in out] == lying(False, True, False, True)
     assert out[0].get_pixmap(dpi=36).is_unicolor is False
     assert all(len(set(p[:3])) == 1 for p in out[0].get_pixmap(dpi=36).color_count(colors=True))
     done = []

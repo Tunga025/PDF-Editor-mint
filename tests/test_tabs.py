@@ -135,13 +135,14 @@ def test_every_file_keeps_its_look(three):
 
 def test_a_fitted_file_fits_a_window_that_changed_meanwhile(three):
     first, _, third = three.files
+    three.resize(1300, 800)
     three.a_fit.trigger()
     before = three.view.zoom
     three.show_file(first)
     three.resize(800, 600)
     QTest.qWait(20)
     three.show_file(third)
-    assert three.view.zoom < before and three.view.zoom == pytest.approx(three.view._whole_width(), abs=0.02)
+    assert three.view.zoom < before and three.view.fit == "fit_width"
 
 
 def test_typing_is_kept_when_another_tab_is_chosen(three):

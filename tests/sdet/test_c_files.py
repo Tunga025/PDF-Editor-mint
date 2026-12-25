@@ -273,7 +273,8 @@ def test_089(five, tmp_path):
 def test_090(five, tmp_path):
     five.document.rotate_pages([1, 3], 90)
     five.run_print_job(print_job(paper(tmp_path), five.document, [0, 1, 2, 3]))
-    assert [p.rect.width > p.rect.height for p in pymupdf.open(tmp_path / "out.pdf")] == [False, True, False, True]
+    turns = printing.job.SYSTEM.turns_paper_while_printing      # on macOS the page turns on the paper instead
+    assert [p.rect.width > p.rect.height for p in pymupdf.open(tmp_path / "out.pdf")] == [False, turns, False, turns]
 
 
 @case(91, G, "ในหน้าต่างพิมพ์ เลือกระบุหน้า แล้วพิมพ์แค่ ,", "แจ้งว่าเลขหน้าไม่ถูกต้อง")

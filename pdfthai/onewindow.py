@@ -60,5 +60,5 @@ class Reception(QObject):
             line.abort()
             return
         line.write(TAKEN)
-        line.flush()
-        self.arrived.emit(paths)
+        if line.waitForBytesWritten(WAIT):
+            self.arrived.emit(paths)

@@ -82,9 +82,12 @@ def _text(pdf, kind, value):
     return pdf.xref_object(int(value.split()[0])) if kind == "xref" else value
 
 
+def is_ours(note) -> bool:
+    return note.type[0] == pymupdf.PDF_ANNOT_STAMP and note.info["id"].startswith(MARK)
+
+
 def _notes(page, xref=None):
-    return [note for note in page.annots(types=[pymupdf.PDF_ANNOT_STAMP])
-            if note.info["id"].startswith(MARK) and xref in (None, note.xref)]
+    return [note for note in page.annots(types=[pymupdf.PDF_ANNOT_STAMP]) if is_ours(note) and xref in (None, note.xref)]
 
 
 def _set_box(page, xref, box):

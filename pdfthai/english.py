@@ -20,7 +20,13 @@ _WINDOW = {
     "ตั้งเป็นโปรแกรมเปิด PDF หลัก…": "Make this the default PDF program…",
     "อ่าน": "Read",
     "ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้ไข": "Drag to select text, click links, right-click to edit",
-    "คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ไข ลากเพื่อย้าย": "Click to select, double-click to edit, drag to move",
+    "คลิกเพื่อเลือก คลิกอีกครั้งเพื่อแก้ไข ลากเพื่อย้าย": "Click to select, click again to edit, drag to move",
+    "ตรงนี้เป็นรูปภาพหรือลายเส้น ไม่ใช่ตัวอักษร จึงแก้ไขไม่ได้ แต่ เพิ่มข้อความ ได้":
+        "This is a picture or a drawing, not text, so it can't be edited. You can still use Add text",
+    "ไฟล์นี้ไม่ได้บอกว่าตรงนี้เป็นตัวอักษรอะไร โปรแกรมจึงอ่านไม่ออก แต่พิมพ์ข้อความใหม่แทนได้":
+        "This file doesn't say which letters these are, so the program can't read them. You can still type new text instead",
+    "ตรงนี้เป็นลายเซ็นดิจิทัล จึงแก้ไขข้อความไม่ได้": "This is a digital signature, so its text can't be edited",
+    "เจ้าของไฟล์นี้ไม่อนุญาตให้แก้ไข": "The owner of this file doesn't allow changes",
     "เพิ่มข้อความ": "Add text",
     "คลิกบนหน้าแล้วพิมพ์": "Click on the page and type",
     "ลบข้อความ": "Delete text",
@@ -76,6 +82,8 @@ _WINDOW = {
     "ไปหน้า": "Go to page",
     "พิมพ์เลขหน้าแล้วกด Enter": "Type a page number and press Enter",
     "จัดทำโดย {}": "Made by {}",
+    "ข้อความนี้อยู่ในช่องแบบฟอร์มหรือกล่องข้อความ เมื่อแก้ไขแล้วจะเป็นข้อความธรรมดาบนหน้า":
+        "This text is in a form field or a text box. Once you edit it, it becomes ordinary text on the page",
     "ข้อความจากไฟล์สแกน เมื่อแก้ไข โปรแกรมจะลบภาพเดิมตรงนี้แล้วพิมพ์ใหม่":
         "Text from a scan. Editing it erases the picture here and types the text anew",
     "ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน": "The font {} is not on this computer. {} will be used instead",
