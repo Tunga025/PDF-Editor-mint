@@ -33,6 +33,13 @@ class Windows(System):
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PDFThai.Editor")
         return super().create_application(arguments)
 
+    def printer_settings(self):
+        from .windows_printer import DriverSettings
+        try:
+            return DriverSettings()
+        except (OSError, AttributeError):  # a library or a function in it is missing
+            return None
+
     def update_obstacle(self):
         if (Path(sys.executable).parent / "Uninstall.exe").exists():
             return None

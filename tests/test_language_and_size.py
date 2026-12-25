@@ -273,13 +273,12 @@ def dialogs(window, document):
     return {
         "split": lambda: files.SplitDialog(window, 12),
         "extract": lambda: files.ExtractDialog(window, 12, 2, [1, 2, 5]),
-        "compress": lambda: files.CompressDialog(window, 3_400_000),
         "password": lambda: files.PasswordDialog(window),
         "rotate": lambda: pages.RotateDialog(window, 12, 2, [1, 2, 5]),
         "delete": lambda: pages.DeleteDialog(window, 12, 2, [1, 2, 5]),
         "watermark": lambda: StampDialog(window, document, 0, []),
         "signature": lambda: SignatureDialog(window),
-        "print": lambda: PrintDialog(window, 12, 2, [1, 2, 5]),
+        "print": lambda: PrintDialog(window, document, 0, [0, 1], "report.pdf"),
         "merge": lambda: ui.MergeDialog(window),
         "remove watermark": lambda: WatermarkDialog(window, document, [mark], 0),
     }

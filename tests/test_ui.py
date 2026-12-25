@@ -281,6 +281,7 @@ def test_full_screen(win):
 
 
 def test_print(win, tmp_path):
+    from test_printing import print_job
     from PySide6.QtPrintSupport import QPrinter
     import pymupdf
     win.a_blank.trigger()
@@ -289,7 +290,7 @@ def test_print(win, tmp_path):
     printer = QPrinter(QPrinter.PrinterMode.HighResolution)
     printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
     printer.setOutputFileName(str(tmp_path / "out.pdf"))
-    win._print_to(printer, [0, 1])
+    win.run_print_job(print_job(printer, win.document, [0, 1]))
     assert win.statusBar().currentMessage() == "ส่งไปพิมพ์แล้ว 2 หน้า"
     out = pymupdf.open(tmp_path / "out.pdf")
     assert [p.rect.width > p.rect.height for p in out] == [False, True]
@@ -327,28 +328,6 @@ def test_built_in_buttons_are_thai(qt):
 def test_no_thai_digits_on_screen():
     source = "".join(p.read_text("utf-8") for p in Path(ui.__file__).parent.glob("*.py"))
     assert not set(source) & set("๐๑๒๓๔๕๖๗๘๙")
-
-
-def test_print_dialog_pages(win, monkeypatch):
-    from pdfthai import printing
-    warned = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warned.append(a[2]))
-
-    def pages(setup, chosen=()):
-        d = printing.PrintDialog(win, 6, 2, list(chosen))
-        setup(d)
-        d._go()
-        return d.pages
-    assert pages(lambda d: None) == [0, 1, 2, 3, 4, 5]
-    assert pages(lambda d: d.scope.this.setChecked(True)) == [2]
-    assert pages(lambda d: None, [1, 4]) == [1, 4]
-
-    def some(text):
-        return lambda d: (d.some.setChecked(True), d.ranges.setText(text))
-    assert pages(some("2-3, 6")) == [1, 2, 5]
-    assert not warned
-    assert pages(some("9")) == [] == pages(some(""))
-    assert len(warned) == 2
 
 
 def test_print_without_a_printer_says_so(win, monkeypatch):

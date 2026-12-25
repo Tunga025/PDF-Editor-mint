@@ -475,7 +475,7 @@ class MainWindow(QMainWindow):
         if not self.document:
             self.setWindowTitle(f"{NAME} {LABEL}")
             return
-        name = self.document.path.name if self.document.path else tr("เอกสารใหม่")
+        name = self._document_name()
         self.setWindowTitle(f"{name}{' *' if self.document.dirty else ''} - {NAME} {LABEL}")
 
     def _style(self, **change):
@@ -795,24 +795,27 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().setText(self.view.chosen_text())
         self.statusBar().showMessage(tr("คัดลอกแล้ว"), 3000)
 
+    def _document_name(self):
+        return self.document.path.name if self.document.path else tr("เอกสารใหม่")
+
     def print(self):
         self.view.commit()
         if not printing.printer_names():
             QMessageBox.information(self, NAME, tr("ไม่พบเครื่องพิมพ์ในเครื่องนี้\n"
                                                    "เพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ {} ก่อน แล้วลองอีกครั้ง", SYSTEM.name))
             return
-        dialog = printing.PrintDialog(self, self.document.page_count, self.view.current(), self.pages.selected())
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.pages:
-            self._print_to(dialog.printer, dialog.pages)
+        dialog = printing.PrintDialog(self, self.document, self.view.current(), self.pages.selected(), self._document_name())
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.run_print_job(dialog.job)
 
-    def _print_to(self, printer, pages):
+    def run_print_job(self, job):
         try:
-            with ProgressWindow(self, tr("กำลังส่งไปเครื่องพิมพ์…"), len(pages), 600) as progress:
-                printing.print_pages(self.document, printer, pages, progress)
+            with ProgressWindow(self, tr("กำลังส่งไปเครื่องพิมพ์…"), job.side_count, 600) as progress:
+                job.run(progress)
         except Exception as error:
             show_error(self, tr("พิมพ์ไม่สำเร็จ"), error)
             return
-        self.say(tr("ยกเลิกการพิมพ์แล้ว") if progress.stopped else tr("ส่งไปพิมพ์แล้ว {} หน้า", len(pages)))
+        self.say(tr("ยกเลิกการพิมพ์แล้ว") if progress.stopped else tr("ส่งไปพิมพ์แล้ว {} หน้า", job.page_count))
 
     def full_screen(self):
         on = not self.isFullScreen()

@@ -16,6 +16,7 @@ class MacOS(System):
     finish_key = "⌘↩"
     pixels_per_point = 4 / 3  # a Mac shows a point as 1 pixel; the design was made for 4/3
     can_choose_default_program = True
+    turns_paper_while_printing = False  # pages turn on the paper instead
     sets_window_icon = False  # the Dock shows the icon of the app itself
     # Qt calls the Command key Ctrl and the Control key Meta. Cmd+M and the F keys belong to macOS.
     update_home = "https://github.com/Tunga025/PDF-Editor-mint-macOS-"

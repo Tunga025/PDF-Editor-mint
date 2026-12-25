@@ -285,7 +285,7 @@ def test_carried(cat, make, tmp_path):
 # -- windows ------------------------------------------------------------------
 
 DIALOGS = {"แยกไฟล์": (tools.Split, files.SplitDialog), "แยกหน้า": (tools.ExtractPages, files.ExtractDialog),
-           "บีบอัด": (tools.Compress, files.CompressDialog), "หมุน": (tools.Rotate, pages.RotateDialog),
+           "หมุน": (tools.Rotate, pages.RotateDialog),
            "ลบหน้า": (tools.DeletePages, pages.DeleteDialog), "ใส่ลายน้ำ": (tools.AddWatermark, StampDialog),
            "รหัสผ่าน": (tools.SetPassword, files.PasswordDialog)}
 

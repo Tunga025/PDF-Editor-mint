@@ -207,3 +207,23 @@ def test_a_signature_without_a_readable_picture_is_left_alone(signed):
     signed.doc.xref_set_key(look, "Resources", "<<>>")
     signed._cache.clear()
     assert signed.signatures(0) == []
+
+
+def test_a_signature_spoiled_by_compressing_keeps_its_shape(tmp_path, qt):  # noqa: F811
+    """1.2.5 could leave a few dots of colour under a full mask. Moving that to another page made it gray squares."""
+    ink = pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 900, 300), True)
+    ink.clear_with()
+    ink.set_rect((100, 100, 800, 200), (20, 40, 200, 255))
+    document = Document(Catalogue())
+    document.insert_blank(1)
+    document.add_signature(0, (100, 100, 280, 160), ink.tobytes("png"))
+    pdf = document.doc
+    stored = next(x for x in range(1, pdf.xref_length()) if pdf.xref_get_key(x, "SMask")[0] == "xref")
+    pdf.update_stream(stored, bytes((20, 40, 200)) * 24)
+    for key, value in (("Width", "8"), ("Height", "3"), ("ColorSpace", "/DeviceRGB"), ("BitsPerComponent", "8")):
+        pdf.xref_set_key(stored, key, value)
+    signature, = document.signatures(0)
+    picture, rotation = document.signature_picture(signature)
+    lifted = pymupdf.Pixmap(picture)
+    assert (lifted.width, lifted.height) == (900, 300)
+    assert lifted.pixel(450, 150) == (20, 40, 200, 255) and lifted.pixel(450, 90)[3] == 0

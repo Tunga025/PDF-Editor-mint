@@ -58,8 +58,8 @@ def _pixels(pdf, stored):
     if kind != "xref":
         return image if image.alpha else pymupdf.Pixmap(image, 1)
     mask = pymupdf.Pixmap(pdf, int(mask.split()[0]))
-    if (mask.width, mask.height) != (image.width, image.height):  # compressing can shrink one more than the other
-        mask = pymupdf.Pixmap(mask, image.width, image.height)
+    size = max(image.width, mask.width), max(image.height, mask.height)  # 1.2.5 could shrink one more than the other
+    image, mask = (part if (part.width, part.height) == size else pymupdf.Pixmap(part, *size) for part in (image, mask))
     return pymupdf.Pixmap(image, mask)
 
 

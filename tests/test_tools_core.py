@@ -1,11 +1,10 @@
-"""The work behind the tools: splitting, compressing, passwords, watermarks and signatures."""
+"""The work behind the tools: splitting, passwords, watermarks and signatures."""
 import pymupdf
 import pytest
 
-from pdfthai import compression, protection, splitting, stamps, watermark
+from pdfthai import protection, splitting, stamps, watermark
 from pdfthai.document import Document, NotAllowed, PasswordNeeded
 from pdfthai.fonts import Catalogue
-from pdfthai.writer import Run
 
 CAT = Catalogue()
 
@@ -43,24 +42,6 @@ def test_split_plans(tmp_path, plan, expected):
 def test_split_refuses_nonsense(text):
     with pytest.raises(ValueError):
         splitting.ChosenRanges(text).groups(5)
-
-
-def test_compression_makes_pictures_smaller_and_keeps_text(tmp_path):
-    import random
-    random.seed(1)
-    width, height = 1600, 1200
-    noise = bytes(min(255, max(0, (x * 255 // width) + random.randint(-12, 12))) for _ in range(height) for x in range(width) for _ in range(3))
-    pdf = pymupdf.open()
-    page = pdf.new_page()
-    page.insert_image((50, 200, 450, 500), pixmap=pymupdf.Pixmap(pymupdf.csRGB, width, height, noise, False))
-    pdf.save(tmp_path / "big.pdf")
-    document = Document(CAT, tmp_path / "big.pdf")
-    document.set_text(0, None, [[Run("ข้อความน้ำใจ")]], (60, 100))
-    sizes = [len(compression.compressed(document, level)) for level in compression.LEVELS]
-    assert sizes[0] > sizes[1] * 2 > sizes[2] * 2
-    compression.write(compression.compressed(document, compression.LEVELS[2]), tmp_path / "small.pdf")
-    assert [i.text for i in Document(CAT, tmp_path / "small.pdf").text_items(0)] == ["ข้อความน้ำใจ"]
-    assert document.dirty  # the open document itself is untouched
 
 
 @pytest.mark.parametrize("password", ["abc123", "รหัสลับ ๑๒๓"])

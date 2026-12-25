@@ -132,6 +132,16 @@ QPushButton#language:focus { border-color: BLUE; }
 QScrollArea#fitting, QWidget#fittingBody { background: transparent; }
 QWidget#start { background: #ffffff; }
 QLabel#heading { font-size: 13pt; font-weight: 600; }
+QCheckBox:disabled, QRadioButton:disabled { color: FAINT; }
+QLabel#section { font-size: 11pt; font-weight: 600; }
+QLabel#summary { font-size: 11pt; font-weight: 500; }
+QLabel#summary[wrong="true"] { color: #a3261c; }
+QWidget#printPreview { background: DESK; }
+QPushButton#arrow { padding: 0; }
+QToolButton#way { border: 1px solid #b5c0bc; background: #ffffff; padding: 8px 1px; font-weight: 500; }
+QToolButton#way:hover { background: #ebf1ee; }
+QToolButton#way:checked { background: WASH; border-color: BLUE; color: BLUE; }
+QToolButton#way:focus { border-color: BLUE; }
 QLabel#sheet { background: DESK; border-radius: 4px; }
 QFrame#drop { background: PANEL; border: 2px dashed #a5b1ac; border-radius: 6px; }
 QScrollArea#startarea { background: #ffffff; border: 0; }

@@ -1,11 +1,9 @@
-"""Tools that make new files: merge, split, extract, compress, protect."""
+"""Tools that make new files: merge, split, extract, protect."""
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFileDialog, QLabel, QLineEdit, QMessageBox,
-                               QRadioButton, QSpinBox, QVBoxLayout)
+from PySide6.QtWidgets import QCheckBox, QFileDialog, QLineEdit, QMessageBox, QRadioButton, QSpinBox
 
-from .. import compression, splitting
+from .. import splitting
 from ..language import tr
 from ..messages import NAME, ProgressWindow
 from ..pagescope import PageScope
@@ -117,67 +115,6 @@ class ExtractPages(Tool):
         if path:
             window.document.extract_pages(dialog.scope.pages(), path)
             window.tell_saved(tr("แยก {} หน้าเป็น {} แล้ว", len(dialog.scope.pages()), Path(path).name), Path(path).parent)
-
-
-class CompressDialog(ToolDialog):
-    def __init__(self, parent, size):
-        super().__init__(parent, tr("บีบอัดไฟล์"), tr("บีบอัดไฟล์"),
-                         tr("ทำให้ไฟล์เล็กลง ยิ่งเล็กมาก รูปในไฟล์ยิ่งคมชัดน้อยลง"))
-        self._choices = QButtonGroup(self)
-        for number, level in enumerate(compression.LEVELS):
-            button, hint = QRadioButton(tr(level.title)), QLabel(tr(level.hint))
-            hint.setObjectName("quiet")
-            hint.setContentsMargins(26, 0, 0, 0)
-            self._choices.addButton(button, number)
-            pair = QVBoxLayout()
-            pair.setSpacing(0)
-            pair.addWidget(button)
-            pair.addWidget(hint)
-            self.form.addRow(pair)
-        self._choices.button(1).setChecked(True)
-        self.add_note(tr("ขนาดตอนนี้ {}\n"
-                         "โปรแกรมจะบันทึกเป็นไฟล์ใหม่ ไฟล์เดิมไม่เปลี่ยน", compression.readable_size(size)))
-
-    def choose(self, number):
-        self._choices.button(number).setChecked(True)
-
-    def level(self) -> compression.CompressionLevel:
-        return compression.LEVELS[self._choices.checkedId()]
-
-    def problem(self):
-        return None
-
-
-class Compress(Tool):
-    title, icon = "บีบอัดไฟล์", "compress"
-    kind = FILES
-    description = "ทำให้ขนาดไฟล์เล็กลง\nส่งต่อได้ง่ายขึ้น"
-
-    def run(self, window):
-        before = compression.current_size(window.document)
-        dialog = CompressDialog(window, before)
-        if not confirmed(dialog):
-            return
-        data = self._work(window, dialog.level())
-        if len(data) >= before:
-            QMessageBox.information(window, NAME, tr("ไฟล์นี้เล็กอยู่แล้ว บีบอัดแบบนี้ไม่ทำให้เล็กลง จึงไม่ได้สร้างไฟล์ใหม่"))
-            return
-        path = ask_new_file(window, tr("บันทึกไฟล์ที่บีบอัด"), tr("บีบอัด"))
-        if path:
-            compression.write(data, path)
-            sizes = tr("{} เหลือ {}", compression.readable_size(before), compression.readable_size(len(data)))
-            window.tell_saved(tr("บีบอัดแล้ว จาก {} (ลดลง {}%)", sizes, round(100 - 100 * len(data) / before)), Path(path).parent)
-
-    @staticmethod
-    def _work(window, level):
-        window.say(tr("กำลังบีบอัด ไฟล์ใหญ่อาจใช้เวลาสักครู่…"))
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        QApplication.processEvents()
-        try:
-            return compression.compressed(window.document, level)
-        finally:
-            QApplication.restoreOverrideCursor()
-            window.say("")
 
 
 class PasswordDialog(ToolDialog):

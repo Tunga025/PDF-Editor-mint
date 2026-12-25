@@ -1,7 +1,8 @@
 """Parts of windows that adapt to the room they get, so that nothing is cut off on a small screen."""
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QPainter, QPixmap
-from PySide6.QtWidgets import QDialog, QFrame, QLabel, QScrollArea, QSizePolicy, QToolBar, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QLayout, QScrollArea, QSizePolicy, QToolBar, QToolButton, QVBoxLayout,
+                               QWidget)
 
 FRAME = QSize(24, 60)  # room for the title bar and edges of a window
 
@@ -177,3 +178,73 @@ class FittingToolBar(QToolBar):
     def showEvent(self, event):
         super().showEvent(event)
         self.fit()
+
+
+class EvenColumns(QLayout):
+    """Puts widgets in columns of the same width, row by row, and in fewer columns where they would not fit."""
+
+    def __init__(self, widgets, most, gap, line_gap=None):
+        super().__init__()
+        self._items, self._most = [], most
+        self._gap, self._line_gap = gap, gap if line_gap is None else line_gap
+        self.setContentsMargins(0, 0, 0, 0)
+        for widget in widgets:
+            self.addWidget(widget)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def _width(self, columns, one):
+        return columns * one + (columns - 1) * self._gap
+
+    def _columns(self, width):
+        """The most columns that fit, going down by halves: 4, 2, 1."""
+        widest = max(item.minimumSize().width() for item in self._items)
+        columns = self._most
+        while columns > 1 and self._width(columns, widest) > width:
+            columns //= 2
+        return columns
+
+    def _rows(self, width):
+        """[(height, items)] and the width of a column."""
+        columns = self._columns(width)
+        one = (width - (columns - 1) * self._gap) // columns
+        rows = [self._items[n:n + columns] for n in range(0, len(self._items), columns)]
+        return [(max(self._height(item, one) for item in row), row) for row in rows], one
+
+    @staticmethod
+    def _height(item, width):
+        return item.heightForWidth(width) if item.hasHeightForWidth() else item.sizeHint().height()
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        rows, _ = self._rows(width)
+        return sum(height for height, _ in rows) + (len(rows) - 1) * self._line_gap
+
+    def sizeHint(self):
+        width = self._width(self._most, max(item.sizeHint().width() for item in self._items))
+        return QSize(width, self.heightForWidth(width))
+
+    def minimumSize(self):
+        return QSize(max(item.minimumSize().width() for item in self._items),
+                     max(item.minimumSize().height() for item in self._items))
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        rows, one = self._rows(rect.width())
+        top = rect.y()
+        for height, row in rows:
+            for column, item in enumerate(row):
+                item.setGeometry(QRect(rect.x() + column * (one + self._gap), top, one, height))
+            top += height + self._line_gap

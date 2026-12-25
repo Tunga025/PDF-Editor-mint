@@ -67,7 +67,7 @@ def page_texts(document):
 def test_every_tool_describes_itself_and_has_a_tile(qt):  # noqa: F811
     window = ui.MainWindow(Catalogue(), load_fonts=False)
     tiles = [b for b in window.stack.widget(0).findChildren(QPushButton) if b.objectName() == "tile"]
-    assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 11
+    assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 10
     assert all(len(t.description.split("\n")) == 2 and not t.icon.isspace() for t in tools.TOOLS)
     beside_page = [b.text() for b in window.tool_panel.buttons]
     over_page = [b.text() for b in window.tool_bar.findChildren(QToolButton)]
@@ -121,22 +121,6 @@ def test_a_copy_never_replaces_the_opened_file(five, monkeypatch, told):
     answer(monkeypatch, files.ExtractDialog)
     start(five, tools.ExtractPages)
     assert five.document.path.read_bytes() == before and "เปิดอยู่" in told[0]
-
-
-def test_compress_says_when_nothing_is_gained(five, monkeypatch, told, tmp_path):
-    save_as(monkeypatch, tmp_path / "c.pdf")
-    monkeypatch.setattr(files.compression, "compressed", lambda *_: b"x" * 10_000_000)
-    answer(monkeypatch, files.CompressDialog)
-    start(five, tools.Compress)
-    assert "เล็กอยู่แล้ว" in told[0] and not (tmp_path / "c.pdf").exists()
-
-
-def test_compress(five, tmp_path, monkeypatch, told):
-    save_as(monkeypatch, tmp_path / "c.pdf")
-    answer(monkeypatch, files.CompressDialog, lambda d: d.choose(0))
-    start(five, tools.Compress)
-    assert (tmp_path / "c.pdf").stat().st_size < five.document.path.stat().st_size
-    assert page_texts(Document(five.cat, tmp_path / "c.pdf")) == page_texts(five.document)
 
 
 @pytest.mark.parametrize("again, fine", [("ลับ123", True), ("ลับ124", False)])
@@ -354,7 +338,7 @@ def test_photo_of_a_signature_loses_its_paper(qt, tmp_path, paper):  # noqa: F81
 
 
 def test_enter_goes_on_and_the_choices_come_before_the_buttons(five):
-    for dialog in (files.SplitDialog(five, 5), files.CompressDialog(five, 1000), files.PasswordDialog(five),
+    for dialog in (files.SplitDialog(five, 5), files.PasswordDialog(five),
                    pages.RotateDialog(five, 5, 0, []), pages.DeleteDialog(five, 5, 0, []), SignatureDialog(five),
                    StampDialog(five, five.document, 0, [])):
         dialog.show()

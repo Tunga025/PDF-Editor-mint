@@ -19,6 +19,7 @@ class System:
     pixels_per_point = None  # None: the screen decides
     can_choose_default_program = False
     sets_window_icon = True
+    turns_paper_while_printing = True   # pages of one print job may lie and stand
     update_home = "https://github.com/Tunga025/PDF-Editor-mint"   # new versions come from here and nowhere else
     shortcuts = {
         "merge": "Ctrl+M", "next": "F3", "previous": "Shift+F3", "full screen": "F11",
@@ -47,6 +48,15 @@ class System:
 
     def build_menu_bar(self, window):
         """Windows keeps every command in the tool bar, so there is nothing to build."""
+
+    # -- printers --------------------------------------------------------
+
+    def printer_settings(self):
+        """Opens the settings window of a printer: ask(window, printer name, settings) and give(QPrinter, settings).
+
+        None when this computer has no such window. Its own print window is then used instead.
+        """
+        return None
 
     # -- new versions ----------------------------------------------------
 

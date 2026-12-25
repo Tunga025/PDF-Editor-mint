@@ -274,24 +274,27 @@ class Document:
             size = page.rect
         return size.width, size.height, self.doc[pno].rotation
 
-    def render(self, pno, scale, clip=None, without=None):
-        """Draw a page, if wanted without one signature."""
-        with self._flat(pno) as page, self._hidden(without):
+    def render(self, pno, scale, clip=None, without=None, highlights=True):
+        """Draw a page, if wanted without one signature or without the highlights."""
+        hidden = [without.xref] if without else []
+        if not highlights:
+            hidden += [mark.xref for mark in self.highlights(pno)]
+        with self._flat(pno) as page, self._hidden(hidden):
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False,
                                   clip=pymupdf.Rect(clip) if clip else None)
         return pix.width, pix.height, pix.stride, bytes(pix.samples)
 
     @contextmanager
-    def _hidden(self, signature):
-        if signature is None:
-            yield
-            return
-        _, flags = self.doc.xref_get_key(signature.xref, "F")
-        self.doc.xref_set_key(signature.xref, "F", str(signatures.HIDDEN))
+    def _hidden(self, annotations):
+        """Leave annotations out of what is drawn in the meantime. The document stays as it is."""
+        flags = {xref: self.doc.xref_get_key(xref, "F")[1] for xref in annotations}
+        for xref in flags:
+            self.doc.xref_set_key(xref, "F", str(signatures.HIDDEN))
         try:
             yield
         finally:
-            self.doc.xref_set_key(signature.xref, "F", flags)
+            for xref, before in flags.items():
+                self.doc.xref_set_key(xref, "F", before)
 
     # -- reading text ----------------------------------------------------
 
