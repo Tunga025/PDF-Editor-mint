@@ -10,6 +10,7 @@ LONGEST = 20        # points; no straight stroke of a letter is longer, except i
 THICKEST = 3        # points
 CLEAR = 1.5         # points left free before something else on the page
 EDGE = 0.45         # points; letters in pictures have soft edges
+ABOVE = 0.9         # points of soft edge above and below, where no letter of the same line is near
 FINE = 4            # dots for each point
 MOST_DOTS = 6_000_000
 
@@ -19,7 +20,7 @@ def clear(document, pno, boxes, read, text_too=False):
 
     read are the boxes that lie close around their ink.
     """
-    areas = [_wider(box, EDGE) if box in read else box for box in boxes]
+    areas = [_with_edge(box) if box in read else box for box in boxes]
     colored = {}
     for area, rules in _with_rules(document, pno, areas):
         color = tuple(v / 255 for v in document.background(pno, area))
@@ -43,7 +44,7 @@ def cover(document, pno, boxes):
 
 def slide(document, pno, boxes, shift):
     """Move the part of a picture inside boxes."""
-    area = _wider(_union(boxes), EDGE)
+    area = _with_edge(_union(boxes))
     scale = _scale(area, FINE)
     width, height, _, dots = document.render(pno, scale, area, highlights=False)
     x0, y0 = math.floor(area[0] * scale) / scale, math.floor(area[1] * scale) / scale
@@ -100,6 +101,10 @@ def _scale(area, wanted) -> float:
 
 def _wider(box, by) -> tuple:
     return box[0] - by, box[1] - by, box[2] + by, box[3] + by
+
+
+def _with_edge(box) -> tuple:
+    return box[0] - EDGE, box[1] - ABOVE, box[2] + EDGE, box[3] + ABOVE
 
 
 def _union(boxes) -> tuple:
