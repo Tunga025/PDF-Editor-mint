@@ -20,13 +20,14 @@ class ToolDialog(QDialog):
         self.form = QFormLayout()
         self.form.setVerticalSpacing(12)
         self.form.setHorizontalSpacing(16)
-        self.go, stop = QPushButton(go_text), QPushButton("ยกเลิก")
+        self.go, self.stop = QPushButton(go_text), QPushButton("ยกเลิก")
         self.go.setDefault(True)
+        self.stop.setAutoDefault(False)  # Enter goes on, it never cancels
         self.go.clicked.connect(self.accept)
-        stop.clicked.connect(self.reject)
+        self.stop.clicked.connect(self.reject)
         foot = QHBoxLayout()
         foot.addStretch()
-        foot.addWidget(stop)
+        foot.addWidget(self.stop)
         foot.addWidget(self.go)
         self.column = QVBoxLayout(self)
         self.column.setContentsMargins(20, 18, 20, 18)
@@ -35,6 +36,17 @@ class ToolDialog(QDialog):
         self.column.addWidget(about)
         self.column.addLayout(self.form)
         self.column.addLayout(foot)
+
+    def showEvent(self, event):
+        """Let the Tab key, and the window when it opens, start with the choices and end with the buttons."""
+        last = self.previousInFocusChain()
+        if last not in (self.go, self.stop):
+            self.setTabOrder(last, self.go)
+            self.setTabOrder(self.go, self.stop)
+        super().showEvent(event)
+        if self.focusWidget() in (None, self.go, self.stop):
+            self.stop.setFocus()
+            self.focusNextChild()
 
     @abstractmethod
     def problem(self) -> str | None:

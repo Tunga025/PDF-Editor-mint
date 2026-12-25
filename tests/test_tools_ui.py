@@ -348,3 +348,14 @@ def test_photo_of_a_signature_loses_its_paper(qt, tmp_path, paper):  # noqa: F81
     picture = dialog.picture()
     assert abs(picture.width() - 200) < 6 and abs(picture.height() - 12) < 6
     assert picture.pixelColor(100, 6).alpha() == 255
+
+
+def test_enter_goes_on_and_the_choices_come_before_the_buttons(five):
+    for dialog in (files.SplitDialog(five, 5), files.CompressDialog(five, 1000), files.PasswordDialog(five),
+                   pages.RotateDialog(five, 5, 0, []), pages.DeleteDialog(five, 5, 0, []), SignatureDialog(five),
+                   StampDialog(five, five.document, 0, [])):
+        dialog.show()
+        QTest.qWait(20)
+        assert dialog.focusWidget() not in (dialog.go, dialog.stop), type(dialog).__name__
+        assert dialog.go.isDefault() and not dialog.stop.autoDefault()
+        dialog.hide()

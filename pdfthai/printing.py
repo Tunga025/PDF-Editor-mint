@@ -88,6 +88,8 @@ class PrintDialog(QDialog):
         more, stop, go = QPushButton(f"หน้าต่างพิมพ์ของ {SYSTEM.name}…"), QPushButton("ยกเลิก"), QPushButton("พิมพ์")
         more.setToolTip("สำหรับตัวเลือกเฉพาะของเครื่องพิมพ์ เช่น ถาดกระดาษ")
         go.setDefault(True)
+        stop.setAutoDefault(False)
+        more.setAutoDefault(False)
         more.clicked.connect(self._native)
         stop.clicked.connect(self.reject)
         go.clicked.connect(self._go)
