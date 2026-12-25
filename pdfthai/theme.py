@@ -122,6 +122,9 @@ QToolButton#tile { background: #ffffff; border: 1px solid LINE; border-radius: 1
 QToolButton#tile:hover { background: #f1f3fc; border-color: #a9b3e6; }
 QToolButton#tile:pressed { background: WASH; }
 QToolButton#tile:focus { border-color: BLUE; }
+QTabBar::tab { background: transparent; color: SOFT; border: 0; border-bottom: 2px solid transparent; padding: 7px 16px; }
+QTabBar::tab:selected { color: BLUE; border-bottom-color: BLUE; font-weight: 500; }
+QTabBar::tab:focus { color: DEEP; }
 QTabWidget::pane { border: 0; border-top: 1px solid LINE; padding-top: 10px; }
 QSlider::groove:horizontal { background: #dfe2ee; height: 4px; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: BLUE; height: 4px; border-radius: 2px; }

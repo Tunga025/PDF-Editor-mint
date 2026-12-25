@@ -15,7 +15,8 @@ class Placement(QGraphicsObject):
         super().__init__(page)
         self.page, self.image = page, image
         self._width, self._shape = width, image.height() / image.width()
-        self._grip = None  # what is being dragged: "corner" or the place where it was taken
+        self._resizing = False
+        self._hold = QPointF()  # from the place where it was taken to its own position
         self.setRotation(-page.rotation_)
         self.setZValue(5)
         self.setCursor(Qt.CursorShape.SizeAllCursor)
@@ -57,16 +58,18 @@ class Placement(QGraphicsObject):
         return r.left(), r.top(), r.right(), r.bottom()
 
     def mousePressEvent(self, event):
-        self._grip = "corner" if self._handle().contains(event.pos()) else event.pos()
+        self._resizing = self._handle().contains(event.pos())
+        self._hold = self.pos() - self.page.mapFromScene(event.scenePos())
         event.accept()
 
     def mouseMoveEvent(self, event):
-        if self._grip == "corner":
+        if self._resizing:
+            corner = self.mapFromScene(event.scenePos())
             self.prepareGeometryChange()
-            self._width = max(SMALLEST, event.pos().x(), event.pos().y() / self._shape)
+            self._width = max(SMALLEST, corner.x(), corner.y() / self._shape)
             self.update()
             return
-        self.setPos(self.pos() + self.mapToParent(event.pos()) - self.mapToParent(self._grip))
+        self.setPos(self.page.mapFromScene(event.scenePos()) + self._hold)
         self._keep_on_page()
 
     def _keep_on_page(self):
@@ -76,7 +79,7 @@ class Placement(QGraphicsObject):
         self.setPos(self.pos() + inside - middle)
 
     def mouseReleaseEvent(self, event):
-        self._grip = None
+        self._resizing = False
 
 
 class PlacementBar(QWidget):

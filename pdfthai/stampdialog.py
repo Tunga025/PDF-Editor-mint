@@ -94,6 +94,7 @@ class PictureSource(StampSource):
 class StampDialog(ToolDialog):
     def __init__(self, parent, document, current, marked):
         super().__init__(parent, "ใส่ลายน้ำ", "ใส่ลายน้ำ")
+        self.setMinimumWidth(780)
         self._document, self._current = document, current
         self.words, self.from_picture = WordsSource(document.cat), PictureSource()
         self.sources = QTabWidget()

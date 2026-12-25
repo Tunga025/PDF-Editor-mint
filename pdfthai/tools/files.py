@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFileDialog, QLabel, QLineEdit, QMessageBox,
-                               QRadioButton, QSpinBox)
+                               QRadioButton, QSpinBox, QVBoxLayout)
 
 from .. import compression, splitting
 from ..messages import NAME, ProgressWindow
@@ -130,8 +130,11 @@ class CompressDialog(ToolDialog):
             hint.setObjectName("quiet")
             hint.setContentsMargins(26, 0, 0, 0)
             self._choices.addButton(button, number)
-            self.form.addRow(button)
-            self.form.addRow(hint)
+            pair = QVBoxLayout()
+            pair.setSpacing(0)
+            pair.addWidget(button)
+            pair.addWidget(hint)
+            self.form.addRow(pair)
         self._choices.button(1).setChecked(True)
         self.add_note(f"ขนาดตอนนี้ {compression.readable_size(size)} โปรแกรมจะบันทึกเป็นไฟล์ใหม่ ไฟล์เดิมไม่เปลี่ยน")
 
