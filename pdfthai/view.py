@@ -37,6 +37,12 @@ def screen_font(cat, family, bold, italic, size) -> QFont:
     return font
 
 
+def font_sample(cat, family) -> tuple[str, QFont]:
+    """A few words to show what a font looks like."""
+    words = "สวัสดี กขค 123" if cat.face(family).thai else "Abc 123"
+    return words, screen_font(cat, family, False, False, 1)
+
+
 def char_format(cat, run: Run) -> QTextCharFormat:
     f = QTextCharFormat()
     f.setFont(screen_font(cat, run.family, run.bold, run.italic, run.size))

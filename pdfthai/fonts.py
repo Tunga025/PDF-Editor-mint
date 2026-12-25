@@ -1,7 +1,10 @@
 """Font catalogue: bundled Thai fonts plus the fonts installed on the computer."""
+import hashlib
 import json
+import os
 import re
-from dataclasses import dataclass
+import tempfile
+from dataclasses import astuple, dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -12,6 +15,7 @@ from .system import SYSTEM
 
 BUNDLED = Path(__file__).resolve().parent.parent / "fonts"
 DEFAULT_FAMILY = "Sarabun"
+REGULAR, BOLD = 400, 700
 
 # MuPDF cuts long font names, so the last word may be incomplete.
 _STYLES = (r"(ps|mt|regular|normal|roman|bold|italic|oblique|it|bd)*"
@@ -25,6 +29,13 @@ _TWINS = (("helvetica", _SANS), ("arial", _SANS), ("liberationsans", _SANS), ("a
           ("couriernew", _MONO), ("courier", _MONO), ("liberationmono", _MONO),
           ("calibri", ("Calibri", "Carlito")), ("carlito", ("Carlito", "Calibri")),
           ("cambria", ("Cambria", "Caladea")), ("caladea", ("Caladea", "Cambria")))
+# What to use in place of a Thai font that is not on this computer. The national fonts
+# (TH Sarabun New and the others) have a newer version of the same design in the program.
+_THAI_HEIRS = (("sarabun", "Sarabun"), ("kanit", "Kanit"), ("prompt", "Prompt"), ("mitr", "Mitr"),
+               ("krub", "Krub"), ("niramit", "Niramit"), ("kodchas", "Kodchasan"), ("k2d", "K2D"),
+               ("chakrapetch", "Chakra Petch"), ("baijam", "Bai Jamjuree"), ("koho", "KoHo"),
+               ("fahkwang", "Fahkwang"), ("charmonman", "Charmonman"), ("charm", "Charm"),
+               ("srisakdi", "Srisakdi"), ("thmali", "Mali"), ("angsana", "Kinnari"))
 
 
 @dataclass(frozen=True)
@@ -32,9 +43,52 @@ class Face:
     family: str
     bold: bool
     italic: bool
-    path: str
-    index: int = 0
+    source: str         # the font file on this computer
+    number: int = 0     # its place in a collection of fonts
     thai: bool = False
+    weight: int = 0     # for a variable font, the weight to take out of it
+
+    @property
+    def path(self) -> str:
+        """A file that holds just this face."""
+        return _fixed_weight(self.source, self.number, self.weight) if self.weight else self.source
+
+    @property
+    def index(self) -> int:
+        return 0 if self.weight else self.number
+
+
+@lru_cache(maxsize=None)
+def _fixed_weight(source: str, number: int, weight: int) -> str:
+    """Make an ordinary font from a variable one, which a PDF cannot hold. It is kept for the next time."""
+    stat = os.stat(source)
+    key = hashlib.sha256(f"{source}|{stat.st_mtime_ns}|{stat.st_size}|{number}|{weight}".encode()).hexdigest()[:24]
+    folder = Path(tempfile.gettempdir()) / "PDFEditorMint-fonts"
+    target = folder / f"{key}.ttf"
+    if target.exists():
+        return str(target)
+    face = hb.Face(hb.Blob.from_file_path(source), number)
+    wanted = hb.SubsetInput()
+    wanted.keep_everything()
+    wanted.flags |= hb.SubsetFlags.DOWNGRADE_CFF2
+    for axis in TTFont(source, fontNumber=number, lazy=True)["fvar"].axes:
+        wanted.pin_axis_location(face, axis.axisTag, weight if axis.axisTag == "wght" else axis.defaultValue)
+    font = hb.subset(face, wanted).blob.data
+    folder.mkdir(parents=True, exist_ok=True)
+    handle, unfinished = tempfile.mkstemp(dir=folder, suffix=".tmp")
+    with os.fdopen(handle, "wb") as file:
+        file.write(font)
+    os.replace(unfinished, target)
+    return str(target)
+
+
+def _weights(font) -> list[int]:
+    """The weights to offer from a variable font: a regular one, and a bold one when it has it."""
+    axis = next((a for a in font["fvar"].axes if a.axisTag == "wght"), None)
+    if axis is None:
+        return [REGULAR]
+    regular = int(min(max(REGULAR, axis.minValue), axis.maxValue))
+    return [regular, BOLD] if regular < BOLD <= axis.maxValue else [regular]
 
 
 def _read_faces(path: str) -> list[Face]:
@@ -44,7 +98,7 @@ def _read_faces(path: str) -> list[Face]:
     else:
         fonts = [TTFont(path, lazy=True)]
     for i, f in enumerate(fonts):
-        if "fvar" in f or not ("glyf" in f or "CFF " in f):
+        if not ("glyf" in f or "CFF " in f or "CFF2" in f and "fvar" in f):
             continue
         os2 = f["OS/2"]
         if os2.fsType & 0x000F == 2:  # the font forbids embedding
@@ -55,8 +109,12 @@ def _read_faces(path: str) -> list[Face]:
         cmap = f.getBestCmap()
         if not family or family.startswith(".") or not cmap or 0x41 not in cmap:  # a dot marks macOS's private fonts
             continue
-        faces.append(Face(family, bool(os2.fsSelection & 32), bool(os2.fsSelection & 1),
-                          path, i, 0x0E01 in cmap and 0x0E48 in cmap))
+        thai, italic = 0x0E01 in cmap and 0x0E48 in cmap, bool(os2.fsSelection & 1)
+        if "fvar" in f:
+            family = names.getDebugName(16) or family
+            faces += [Face(family, weight >= BOLD, italic, path, i, thai, weight) for weight in _weights(f)]
+            continue
+        faces.append(Face(family, bool(os2.fsSelection & 32), italic, path, i, thai))
     return faces
 
 
@@ -85,7 +143,7 @@ class Catalogue:
                     faces = _read_faces(str(p))
             except Exception:  # a damaged font file must not stop the program
                 continue
-            seen[str(p)] = [stamp, [[f.family, f.bold, f.italic, f.path, f.index, f.thai] for f in faces]]
+            seen[str(p)] = [stamp, [astuple(f) for f in faces]]
             for f in faces:
                 group = self.faces.setdefault(f.family, [])
                 if not any((g.bold, g.italic) == (f.bold, f.italic) for g in group):
@@ -136,8 +194,7 @@ class Catalogue:
             rest = name[len(start):] if name.startswith(start) else None
             if rest is not None and re.fullmatch(_STYLES, rest) and (fam := self._first(twins)):
                 return fam, True
-        for hint, fam in (("sarabun", "Sarabun"), ("kanit", "Kanit"), ("prompt", "Prompt"),
-                          ("mitr", "Mitr"), ("krub", "Krub")):
+        for hint, fam in _THAI_HEIRS:
             if hint in name and fam in self.faces:
                 return fam, False
         # Another weight of an installed family, such as Medium or Condensed.

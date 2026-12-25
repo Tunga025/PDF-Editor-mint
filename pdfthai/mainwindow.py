@@ -2,6 +2,7 @@
 import os
 import threading
 import traceback
+from functools import partial
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from .settings import last_folder, recent_files, remember_file, remember_folder
 from .startpage import StartPage
 from .system import SYSTEM
 from .tools import TOOLS, Merge, RemoveWatermark
-from .view import ERASE, READ, SELECT, TEXT, PdfView
+from .view import ERASE, READ, SELECT, TEXT, PdfView, font_sample
 
 
 class FontLoader(QObject):
@@ -60,7 +61,7 @@ class MainWindow(QMainWindow):
         """Read the fonts of this computer without keeping the person waiting."""
         self._loader = FontLoader()
         self._loader.ready.connect(self._fonts_ready)
-        cache = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)) / "fonts.json"
+        cache = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)) / "fonts-2.json"
 
         def work():
             fresh = Catalogue()
@@ -258,7 +259,7 @@ class MainWindow(QMainWindow):
 
     def _build_format_bar(self):
         self.addToolBarBreak()
-        self.format_bar = FormatBar(self.cat.families(), self.a_delete)
+        self.format_bar = FormatBar(self.cat.families(), partial(font_sample, self.cat), self.a_delete)
         self.unit, self.done = self.format_bar.unit, self.format_bar.done
         self.format_bar.styleWanted.connect(lambda change: self._style(**change))
         self.format_bar.unitWanted.connect(self.view.set_paragraphs)
