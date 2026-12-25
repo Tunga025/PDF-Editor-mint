@@ -5,7 +5,7 @@
 | ระบบ | เวอร์ชัน | ดาวน์โหลด |
 |---|---|---|
 | **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.2.1 Demo | [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.2.1-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.2.1-demo.zip) |
-| **สำหรับ macOS** 12 ขึ้นไป ทั้งชิป Intel และชิป M | 1.2.1 Demo | [หน้าดาวน์โหลดสำหรับ macOS](https://github.com/Tunga025/PDF-Editor-mint/tree/download-macos) |
+| **สำหรับ macOS** 12 ขึ้นไป ทั้งชิป Intel และชิป M | กำลังทดสอบ | ยังไม่เปิดให้ดาวน์โหลด |
 
 โปรแกรมอ่านและแก้ไข PDF ภาษาไทยและอังกฤษ ทำงานในเครื่องทั้งหมด ไม่ส่งไฟล์ขึ้นอินเทอร์เน็ต
 
@@ -55,13 +55,6 @@ python -m pytest tests         # ทดสอบ
 python packaging/windows/build.py PDFThai-Setup.exe
 ```
 
-### ตัวติดตั้งสำหรับ macOS
-
-สร้างบนเครื่อง Mac ด้วย `python packaging/macos/build.py PDFThai-mac.dmg` และ GitHub Actions
-(`.github/workflows/mac.yml`) สร้างและทดสอบให้ทุกครั้งที่ push ทั้งบนเครื่อง Intel และชิป M
-
-ไฟล์ที่สร้างแล้วอยู่คนละ branch คือ `download` สำหรับ Windows และ `download-macos` สำหรับ macOS
-
 ### ไฟล์ในโปรแกรม
 
 | ไฟล์ | หน้าที่ |
@@ -80,7 +73,6 @@ python packaging/windows/build.py PDFThai-Setup.exe
 | `pdfthai/app.py` | จุดเริ่มโปรแกรม |
 | `pdfthai/system/` | ส่วนที่ต่างกันของสองระบบ แยกเป็น `windows.py` และ `macos.py` |
 | `packaging/windows/` | ตัวติดตั้งสำหรับ Windows |
-| `packaging/macos/` | ตัวติดตั้งสำหรับ macOS |
 
 ## สัญญาอนุญาต
 
