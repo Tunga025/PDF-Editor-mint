@@ -83,3 +83,68 @@ def segments(text: str) -> list[str]:
             out[-1] += parts.pop(0)
         out.extend(parts)
     return out
+
+
+# -- words as people choose them ---------------------------------------------------
+
+_OPENING, _CLOSING = "([{\u201c\u2018\"'", ")]}\u201d\u2019\"'.,;:!?"
+_KINDS = re.compile("[\u3040-\u309f]+|[\u30a0-\u30ff]+|[\u3400-\u9fff]+|[^\u3040-\u30ff\u3400-\u9fff]+")
+
+
+_SHORTENED = re.compile("(?:[\u0e01-\u0e2e]{1,4}\\.)+")
+
+
+def clusters(chars) -> list[tuple[str, int, int]]:
+    """Letters with the marks that belong to them: [(text in standard order, first, end), ...] for a list of characters."""
+    out = []
+    for n, char in enumerate(chars):
+        plain = char.translate(_PUA)
+        joins = out and (re.match(f"[{_DEPENDENT}]", plain) and not out[-1][0].isspace() or plain == "\u0e32" and "\u0e4d" in out[-1][0])
+        if joins:
+            out[-1] = out[-1][0] + plain, out[-1][1], n + 1
+        else:
+            out.append((plain, n, n + 1))
+    return [(normalize(text) if len(text) > 1 else text, first, end) for text, first, end in out]
+
+
+def words(texts) -> list[tuple[int, int]]:
+    """Cut clusters into the words that a click chooses: [(first, end), ...]. Spaces belong to no word."""
+    ends, position = {}, 0
+    for n, text in enumerate(texts):
+        position += len(text)
+        ends[position] = n + 1
+    out, first, position = [], 0, 0
+    for piece in _choosable("".join(texts)):
+        position += len(piece)
+        end = ends.get(position)
+        if end is None:
+            continue  # a cut inside a cluster does not count
+        if "".join(texts[first:end]).strip():
+            out.append((first, end))
+        first = end
+    return out
+
+
+def _choosable(text) -> list[str]:
+    """The pieces of a text. Punctuation around a word is a piece of its own, and so is a run of unknown Thai letters."""
+    known, _ = _words()
+    out, unknown = [], False
+    for segment in segments(text):
+        for piece in _without_punctuation(segment):
+            strange = bool(re.fullmatch("[\u0e01-\u0e4e]+", piece)) and piece not in known
+            shortened = out and _SHORTENED.fullmatch(piece) and _SHORTENED.fullmatch(out[-1])
+            if strange and unknown or shortened:
+                out[-1] += piece
+            else:
+                out += _KINDS.findall(piece)
+            unknown = strange
+    return out
+
+
+def _without_punctuation(piece) -> list[str]:
+    inner = piece.lstrip(_OPENING)
+    before = piece[:len(piece) - len(inner)]
+    word = inner.rstrip(_CLOSING)
+    if not re.search(r"[^\W\d_]{2}", word) or "." in word:  # numbers and shortened words keep their points
+        word = inner.rstrip(_CLOSING.replace(".", ""))
+    return [part for part in (before, word, inner[len(word):]) if part]

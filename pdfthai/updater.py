@@ -1,5 +1,5 @@
 """Offers a new version in the window and puts it in place when the person agrees."""
-from PySide6.QtCore import QEventLoop, QObject, QTimer, QUrl, Qt, Signal
+from PySide6.QtCore import QObject, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget
 
@@ -7,6 +7,7 @@ from . import updates
 from .language import tr
 from .messages import NAME, ProgressWindow, show_error
 from .system import SYSTEM
+from .waiting import rest, send, wait_with_progress
 
 MEGABYTE = 1_000_000
 
@@ -111,11 +112,11 @@ class Updater(QObject):
 
     def _install(self, path):
         """The program closes only when the installer is really waiting for that."""
-        outcome = self._send(lambda: SYSTEM.install_update(path))
+        outcome = send(self, lambda: SYSTEM.install_update(path))
         with ProgressWindow(self._window, tr("กำลังเตรียมติดตั้ง…"), 0, 0) as progress:
             while not outcome:
                 progress(0)
-                self._rest()
+                rest()
         started, error = outcome[0]
         if error or not started:
             raise error or updates.UpdateError(tr("เริ่มติดตั้งไม่ได้"))
@@ -123,35 +124,6 @@ class Updater(QObject):
 
     def _fetch(self, release):
         """Download in a second thread, so that the window answers even when the network does not."""
-        state = {"done": 0, "go on": True}
-
-        def note(done, _total):
-            state["done"] = done
-            return state["go on"]
-        outcome = self._send(lambda: updates.fetch(release, note))
         words = tr("กำลังดาวน์โหลดเวอร์ชัน {} ขนาด {} MB\n"
                    "เสร็จแล้วโปรแกรมจะปิด ติดตั้ง แล้วเปิดขึ้นมาใหม่เอง", release.version, round(release.size / MEGABYTE))
-        with ProgressWindow(self._window, words, release.size, 0) as progress:
-            while not outcome and state["go on"]:
-                state["go on"] = progress(min(state["done"], release.size - 1))
-                self._rest()
-        if not outcome:
-            return None  # stopped by the person; the thread notices it by itself
-        path, error = outcome[0]
-        if error:
-            raise error
-        return path
-
-    def _send(self, work):
-        """Do work in a second thread. Its (result, error) will appear in the list."""
-        outcome = []
-        errand = updates.Errand(self, work)
-        errand.done.connect(lambda *result: outcome.append(result))
-        errand.start()
-        return outcome
-
-    @staticmethod
-    def _rest():
-        loop = QEventLoop()
-        QTimer.singleShot(40, loop.quit)
-        loop.exec()
+        return wait_with_progress(self._window, words, release.size, lambda note: updates.fetch(release, note))

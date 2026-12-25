@@ -1,0 +1,370 @@
+"""Reading the letters in a picture of a page: python main.py --read-letters PICTURE LANGUAGES X Y
+
+This runs as a program of its own beside the window. Reading takes seconds and nothing else
+can run in the meantime, and whatever goes wrong here can't take the window down.
+
+PICTURE holds one line of JSON, {"width": …, "height": …, "dpi": …}, and then one byte of grey for
+each dot. LANGUAGES holds language files of Tesseract, joined by "|". The answer goes to standard
+output, one line of JSON for each line of text, those nearest to the dot X, Y first.
+"""
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pymupdf
+
+from . import languagefile, ruling, thai
+from .alignment import Alignment
+from .lookalike import Lookalikes
+from .ruling import DARK, Box
+
+FLAG = "--read-letters"
+STEEPEST = 4.0          # degrees that a page may lie crooked
+STRAIGHT = 0.12         # degrees that do not matter
+PAPER = 255
+# The circle of SARA AM is often missed where a tone mark stands on top of it.
+_MISREAD = re.compile("\u0e49\u0e49\u0e32|(?<=\u0e19)\u0e49\u0e32(?=\u0e2b\u0e19\u0e31\u0e01|\u0e40\u0e07\u0e34\u0e19|\u0e21\u0e31\u0e19|\u0e14\u0e37\u0e48?\u0e2d?\u0e21|\u0e15\u0e32\u0e25|\u0e41\u0e02\u0e47\u0e07)")
+
+
+@dataclass
+class Picture:
+    """A grey picture of a page, and the same with every dot either ink or paper."""
+    dots: bytes
+    width: int
+    height: int
+    dpi: float
+    dark: bytes = b""
+    rules: list = field(default_factory=list)   # the ruled lines that were taken out
+
+    def points(self, size) -> int:
+        """How many dots a length in points has."""
+        return max(1, round(size * self.dpi / 72))
+
+    def rows(self, box):
+        return (self.dark[y * self.width + box.x0:y * self.width + box.x1] for y in range(box.y0, box.y1))
+
+    def columns(self, box):
+        end = box.y1 * self.width
+        return (self.dark[box.y0 * self.width + x:end:self.width] for x in range(box.x0, box.x1))
+
+    def cut(self, box) -> bytes:
+        return b"".join(self.dots[y * self.width + box.x0:y * self.width + box.x1] for y in range(box.y0, box.y1))
+
+
+def main(arguments) -> int:
+    path, languages, x, y = arguments
+    with open(path, "rb") as file:
+        head = json.loads(file.readline())
+        picture = Picture(file.read(), head["width"], head["height"], head["dpi"])
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        names = _prepare_languages(languages.split("|"), Path(folder))
+        # Tesseract can't open a folder whose name has letters outside the code page of Windows.
+        home = os.getcwd()
+        os.chdir(folder)
+        try:
+            for line in read(picture, names, (float(x), float(y))):
+                print(json.dumps(line), flush=True)
+        finally:
+            os.chdir(home)
+    return 0
+
+
+def _prepare_languages(files, folder) -> str:
+    """Put the language files into one folder, set to read one line at a time."""
+    names = []
+    for file in map(Path, files):
+        data = languagefile.with_setting(file.read_bytes(), "tessedit_pageseg_mode", "7")
+        (folder / file.name).write_bytes(data)
+        names.append(file.stem)
+    return "+".join(names)
+
+
+def read(picture, languages, near):
+    """Yield {"base": height of the baseline, "slope": …, "words": [[text, x0, y0, x1, y1, whether there is a space before it], …],
+    "family": …, "bold": …, "size": …} for each line. All lengths are in dots."""
+    slope = crookedness(picture)
+    straight, back = _turned(picture, slope) if slope else (picture, _Back())
+    lines = find_lines(straight)
+    looks = Lookalikes()
+    lines.sort(key=lambda found: _distance(back.box(found[0]), near))
+    for box, page in lines:
+        words = _words(page, box, _recognise(page, box, languages))
+        if words:
+            base = _baseline(page, box)
+            yield {**back.line(words, base, box, slope), **looks.look(page, [word[:2] for word in words], base)}
+
+
+def _distance(box, point):
+    x, y = point
+    return math.hypot(max(box[0] - x, 0, x - box[2]), 3 * max(box[1] - y, 0, y - box[3]))
+
+
+# -- a page that lies crooked on the scanner -------------------------------------
+
+def crookedness(picture) -> float:
+    """The slope of the lines of text, 0 when they are level: the one at which the rows differ the most."""
+    dark = ruling.ink(picture.dots, ruling.dark_level(picture.dots))
+    count, step = 24, max(1, picture.height // 1700)
+    wide = picture.width // count
+    if wide < 8:
+        return 0.0
+    strips = [[dark.count(DARK, y * picture.width + n * wide, y * picture.width + (n + 1) * wide)
+               for y in range(0, picture.height, step)] for n in range(count)]
+    strips = [strip if sum(strip) < 0.4 * wide * len(strip) else [0] * len(strip) for strip in strips]
+
+    def contrast(degrees):
+        rise = math.tan(math.radians(degrees)) * wide / step
+        moved = [strip[round(rise * (n - count / 2)) + 100:][:len(strip) - 200] for n, strip in enumerate(strips)]
+        return sum(total * total for total in map(sum, zip(*moved)))
+
+    if picture.height // step < 400:
+        return 0.0
+    rough = max((n * 0.25 for n in range(round(-STEEPEST * 4), round(STEEPEST * 4) + 1)), key=lambda d: (contrast(d), -abs(d)))
+    fine = max((rough + n * 0.05 for n in range(-4, 5)), key=lambda d: (contrast(d), -abs(d)))
+    return math.tan(math.radians(fine)) if STRAIGHT < abs(fine) < STEEPEST else 0.0
+
+
+def _turned(picture, slope) -> tuple:
+    """The picture turned so that the lines are level, and what leads from its dots back to those of picture."""
+    angle = math.atan(slope)
+    turn = pymupdf.Matrix(math.cos(angle), -math.sin(angle), math.sin(angle), math.cos(angle), 0, 0)
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=picture.width, height=picture.height)
+        page.insert_image(page.rect, pixmap=pymupdf.Pixmap(pymupdf.csGRAY, picture.width, picture.height, picture.dots, False))
+        grey = page.get_pixmap(matrix=turn, colorspace=pymupdf.csGRAY, alpha=False)
+    straight = Picture(bytes(grey.samples), grey.width, grey.height, picture.dpi)
+    return straight, _Back(~turn, grey.x, grey.y)
+
+
+class _Back:
+    """Leads from the dots of the straightened picture to those of the picture as it came."""
+
+    def __init__(self, turn=pymupdf.Identity, x=0, y=0):
+        self.turn, self.x, self.y = turn, x, y
+
+    def point(self, x, y) -> tuple:
+        return tuple(pymupdf.Point(x + self.x, y + self.y) * self.turn)
+
+    def box(self, box) -> tuple:
+        """A box of the same size around the same middle."""
+        x, y = self.point((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+        wide, high = (box[2] - box[0]) / 2, (box[3] - box[1]) / 2
+        return x - wide, y - high, x + wide, y + high
+
+    def line(self, words, base, box, slope) -> dict:
+        return {"base": self.point(box.x0, base), "slope": slope,
+                "words": [[text, *self.box(place), spaced] for text, place, spaced in words]}
+
+
+# -- finding the lines -----------------------------------------------------------
+
+def find_lines(picture) -> list:
+    """[(box, picture that it lies in), …]. Letters lighter than what is around them are in a second picture, a negative."""
+    _darken(picture)
+    lines, filled = _cut_up(picture, Box(0, 0, picture.width, picture.height))
+    if filled:
+        negative = Picture(picture.dots.translate(bytes(range(255, -1, -1))), picture.width, picture.height, picture.dpi)
+        for box in filled:
+            lines += _light_on_dark(negative, box)
+    return lines
+
+
+def _darken(picture):
+    """Tell ink from paper, and take the ruled lines out of the picture."""
+    level = ruling.dark_level(picture.dots)
+    dark = ruling.ink(picture.dots, level)
+    rules = ruling.ruled_lines(dark, picture.width, picture.height, picture.points(28), picture.points(3))
+    if rules:
+        picture.dots = bytes(ruling.erase(picture.dots, picture.width, picture.height, rules, 2, PAPER))
+        dark = ruling.ink(picture.dots, level)
+    picture.dark, picture.rules = dark, rules
+
+
+def _light_on_dark(negative, box) -> list:
+    """The lines in an area that is filled with a dark colour."""
+    part = Picture(negative.cut(box), box.x1 - box.x0, box.y1 - box.y0, negative.dpi)
+    _darken(part)
+    lines, _ = _cut_up(part, Box(0, 0, part.width, part.height))
+    moved = _Moved(part, box)
+    return [(Box(b.x0 + box.x0, b.y0 + box.y0, b.x1 + box.x0, b.y1 + box.y0), moved.picture(negative)) for b, _ in lines]
+
+
+class _Moved:
+    """Puts a part of a picture back into a picture of full size."""
+
+    def __init__(self, part, box):
+        self.part, self.box, self.whole = part, box, None
+
+    def picture(self, like):
+        if self.whole is None:
+            dots, dark = bytearray(b"\xff" * len(like.dots)), bytearray(b"\xff" * len(like.dots))
+            wide = self.part.width
+            for y in range(self.part.height):
+                start = (y + self.box.y0) * like.width + self.box.x0
+                dots[start:start + wide] = self.part.dots[y * wide:(y + 1) * wide]
+                dark[start:start + wide] = self.part.dark[y * wide:(y + 1) * wide]
+            self.whole = Picture(bytes(dots), like.width, like.height, like.dpi, bytes(dark))
+        return self.whole
+
+
+def _cut_up(picture, whole):
+    """Cut an area along its empty rows and columns into lines. Answers (lines, areas filled with ink)."""
+    lines, filled, todo = [], [], [whole]
+    while todo:
+        box = todo.pop()
+        parts = _cells(picture, box) or _stripes(picture, box)
+        if len(parts) == 1:
+            parts = _side_by_side(picture, parts[0])
+        if len(parts) > 1:
+            todo += parts
+        elif parts:
+            _sort_in(picture, parts[0], lines, filled)
+    return [(line, picture) for line in lines], filled
+
+
+def _cells(picture, box) -> list[Box]:
+    """Cut an area in two at a ruled line that runs through it. Empty when there is none."""
+    room = picture.points(1)
+    for rule in picture.rules:
+        across = rule.x1 - rule.x0 > rule.y1 - rule.y0
+        if across and box.y0 + room < rule.y0 < box.y1 - room and _shared(rule.x0, rule.x1, box.x0, box.x1) > 0.8:
+            return [Box(box.x0, box.y0, box.x1, rule.y0), Box(box.x0, rule.y1, box.x1, box.y1)]
+        if not across and box.x0 + room < rule.x0 < box.x1 - room and _shared(rule.y0, rule.y1, box.y0, box.y1) > 0.8:
+            return [Box(box.x0, box.y0, rule.x0, box.y1), Box(rule.x1, box.y0, box.x1, box.y1)]
+    return []
+
+
+def _shared(a, b, start, end) -> float:
+    """How much of the stretch from start to end lies between a and b, from 0 to 1."""
+    return max(0, min(b, end) - max(a, start)) / max(1, end - start)
+
+
+def _sort_in(picture, box, lines, filled):
+    """Decide what an area without gaps is."""
+    wide, high = box.x1 - box.x0, box.y1 - box.y0
+    share = sum(row.count(DARK) for row in picture.rows(box)) / max(1, wide * high)
+    if share > 0.5 and wide > picture.points(20) and high > picture.points(8):
+        filled.append(box)
+    elif picture.points(3) < high < picture.points(90) and wide > picture.points(1.5):
+        lines += _rows_of_text(picture, box)
+
+
+def _stretches(slices, least_gap, start) -> list:
+    """[(first, end), …] of the slices with ink in them. Gaps smaller than least_gap are passed over."""
+    out = []
+    for n, dots in enumerate(slices, start):
+        if DARK not in dots:
+            continue
+        if out and n - out[-1][1] < least_gap:
+            out[-1][1] = n + 1
+        else:
+            out.append([n, n + 1])
+    return out
+
+
+def _stripes(picture, box) -> list[Box]:
+    """Cut at empty rows. Marks that float above or below their line stay with it."""
+    found = _stretches(picture.rows(box), 1, box.y0)
+    joined = []
+    for n, (a, b) in enumerate(found):
+        above, below = joined[-1] if joined else None, found[n + 1] if n + 1 < len(found) else None
+        if joined and joined[-1][1] > a:  # taken in already by the marks above it
+            continue
+        up = a - above[1] if above and _is_mark(b - a, a - above[1], above) else math.inf
+        down = below[0] - b if below and _is_mark(b - a, below[0] - b, below) else math.inf
+        if down < up:
+            joined.append([a, below[1]])
+        elif up < math.inf:
+            above[1] = b
+        else:
+            joined.append([a, b])
+    return [Box(box.x0, a, box.x1, b) for a, b in joined]
+
+
+def _is_mark(high, gap, line) -> bool:
+    """Whether a stripe of ink is small enough and close enough to belong to a line."""
+    body = line[1] - line[0]
+    return high < 0.6 * body and gap < 0.3 * body
+
+
+def _side_by_side(picture, box) -> list[Box]:
+    """Cut at wide empty columns, as between the cells of a table."""
+    high = box.y1 - box.y0
+    gap = max(picture.points(5), min(high, picture.points(12)))
+    return [Box(a, box.y0, b, box.y1) for a, b in _stretches(picture.columns(box), gap, box.x0)]
+
+
+def _rows_of_text(picture, box) -> list[Box]:
+    """Lines so close together that no row between them is empty are cut where there is the least ink."""
+    counts = [row.count(DARK) for row in picture.rows(box)]
+    full = max(counts)
+    crests = _stretches((DARK if n > 0.45 * full else b"" for n in counts), max(2, picture.points(1.5)), 0)
+    crests = [c for c in crests if c[1] - c[0] >= picture.points(1.5)]
+    if len(crests) < 2 or len(counts) < 1.7 * picture.points(9):
+        return [box]
+    cuts, tallest = [0], max(b - a for a, b in crests)
+    for (_, end), (start, _) in zip(crests, crests[1:]):
+        if start - end > 0.5 * tallest:
+            cuts.append(min(range(end, start), key=counts.__getitem__))
+    cuts.append(len(counts))
+    return [Box(box.x0, box.y0 + a, box.x1, box.y0 + b) for a, b in zip(cuts, cuts[1:])]
+
+
+def _baseline(picture, box) -> int:
+    """The row on which the letters stand: below it there is suddenly less ink."""
+    counts = [row.count(DARK) for row in picture.rows(box)] + [0, 0, 0]
+    lowest_half = range(len(counts) // 3, len(counts) - 3)
+    row = max(lowest_half, key=lambda y: counts[y] - counts[y + 2], default=len(counts) - 4)
+    return box.y0 + row + 1
+
+
+# -- reading one line -------------------------------------------------------------
+
+def _recognise(picture, box, languages) -> list:
+    """The characters in reading order. Tesseract tells their places only roughly, so these are left out."""
+    room = picture.points(4)
+    wide, high = box.x1 - box.x0 + 2 * room, box.y1 - box.y0 + 2 * room
+    side, dots = bytes([PAPER]) * room, picture.cut(box)
+    inner = box.x1 - box.x0
+    rows = [side + dots[y:y + inner] + side for y in range(0, len(dots), inner)]
+    edge = [bytes([PAPER]) * wide] * room
+    grey = pymupdf.Pixmap(pymupdf.csGRAY, wide, high, b"".join([*edge, *rows, *edge]), False)
+    colour = pymupdf.Pixmap(pymupdf.csRGB, grey)  # MuPDF reads no letters in grey pictures
+    colour.set_dpi(72, 72)
+    with pymupdf.open("pdf", colour.pdfocr_tobytes(language=languages, tessdata=".")) as doc:
+        data = doc[0].get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE)
+    pieces = [[c for span in line["spans"] for c in span["chars"] if c["c"].strip()]
+              for block in data["blocks"] for line in block.get("lines", ())]
+    pieces = sorted((p for p in pieces if p), key=lambda p: min(c["bbox"][0] for c in p))
+    return list(_MISREAD.sub("\u0e49\u0e33", "".join(c["c"] for piece in pieces for c in piece)))
+
+
+def _words(picture, box, chars) -> list:
+    """[(word, box around its ink, whether there is a space before it), …]"""
+    clusters = [text for text, *_ in thai.clusters(chars)]
+    if not any(text.isalnum() or len(text) > 1 for text in clusters):
+        return []
+    edges, spaces = Alignment(clusters, _stretches(picture.columns(box), 1, box.x0)).edges()
+    out = []
+    for first, end in zip([0, *spaces], [*spaces, len(clusters)]):
+        for a, b in thai.words(clusters[first:end]):
+            place = _around_ink(picture, Box(edges[first + a], box.y0, edges[first + b], box.y1))
+            if place:
+                out.append(("".join(clusters[first + a:first + b]), place, a == 0))
+    return out
+
+
+def _around_ink(picture, box) -> Box | None:
+    rows, columns = _stretches(picture.rows(box), box.y1, box.y0), _stretches(picture.columns(box), box.x1, box.x0)
+    if box.x1 <= box.x0 or not rows or not columns:
+        return None
+    return Box(columns[0][0], rows[0][0], columns[-1][1], rows[-1][1])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
