@@ -299,7 +299,7 @@ def test_print(win, tmp_path):
     printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
     printer.setOutputFileName(str(tmp_path / "out.pdf"))
     win._print_to(printer, [0, 1])
-    assert win.statusBar().currentMessage() == "ส่งพิมพ์แล้ว 2 หน้า"
+    assert win.statusBar().currentMessage() == "ส่งไปพิมพ์แล้ว 2 หน้า"
     out = pymupdf.open(tmp_path / "out.pdf")
     assert [p.rect.width > p.rect.height for p in out] == [False, True]
     for p in out:  # something is printed, and upright content fills the printable width

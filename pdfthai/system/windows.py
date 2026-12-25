@@ -1,5 +1,7 @@
 """Windows 10 and 11."""
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 from .. import NAME
@@ -30,6 +32,17 @@ class Windows(System):
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PDFThai.Editor")
         return super().create_application(arguments)
+
+    def update_obstacle(self):
+        if (Path(sys.executable).parent / "Uninstall.exe").exists():
+            return None
+        return super().update_obstacle()
+
+    def install_update(self, path):
+        """The installer waits for this program to close, and opens it again when it is done."""
+        subprocess.Popen([str(path), "/UPDATE"], cwd=Path(path).parent, close_fds=True,
+                         creationflags=subprocess.DETACHED_PROCESS)
+        return True
 
     def choose_default_program(self, window):
         """Windows lets only the person choose; open its page for that."""

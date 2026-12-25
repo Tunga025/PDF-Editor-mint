@@ -71,8 +71,8 @@ class PrintDialog(FittingDialog):
         self.some, self.ranges = self.scope.some, self.scope.ranges
         self.sides = QComboBox()
         for text, value in ((tr("ตามที่เครื่องพิมพ์ตั้งไว้"), None), (tr("หน้าเดียว"), QPrinter.DuplexMode.DuplexNone),
-                            (tr("สองหน้า พลิกด้านยาว"), QPrinter.DuplexMode.DuplexLongSide),
-                            (tr("สองหน้า พลิกด้านสั้น"), QPrinter.DuplexMode.DuplexShortSide)):
+                            (tr("สองหน้า พลิกตามด้านยาว"), QPrinter.DuplexMode.DuplexLongSide),
+                            (tr("สองหน้า พลิกตามด้านสั้น"), QPrinter.DuplexMode.DuplexShortSide)):
             self.sides.addItem(text, value)
         self.tint = QComboBox()
         for text, value in ((tr("ตามที่เครื่องพิมพ์ตั้งไว้"), None), (tr("สี"), QPrinter.ColorMode.Color),
@@ -86,7 +86,7 @@ class PrintDialog(FittingDialog):
         form.addRow(tr("เครื่องพิมพ์"), self.device)
         form.addRow(tr("หน้า"), self.scope)
         form.addRow(tr("จำนวนชุด"), self.copies)
-        form.addRow(tr("พิมพ์ด้าน"), self.sides)
+        form.addRow(tr("ด้านที่พิมพ์"), self.sides)
         form.addRow(tr("สี"), self.tint)
         more, stop, go = QPushButton(tr("หน้าต่างพิมพ์ของ {}…", SYSTEM.name)), QPushButton(tr("ยกเลิก")), QPushButton(tr("พิมพ์"))
         more.setToolTip(tr("สำหรับตัวเลือกเฉพาะของเครื่องพิมพ์ เช่น ถาดกระดาษ"))

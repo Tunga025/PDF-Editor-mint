@@ -83,7 +83,7 @@ class MergeDialog(QDialog):
                                                    "{}", path))
                 continue
             except Exception:
-                QMessageBox.warning(self, NAME, tr("เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF\n"
+                QMessageBox.warning(self, NAME, tr("เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ไฟล์ PDF\n"
                                                    "{}", path))
                 continue
             remember_folder(path)
@@ -127,7 +127,7 @@ class MergeDialog(QDialog):
                 pdf.parse_ranges(text, count)
             except ValueError:
                 raise ValueError(tr("หน้าที่ใช้ของ {} ไม่ถูกต้อง: {}\n"
-                                    "ไฟล์นี้มี {} หน้า พิมพ์ได้ เช่น 1-3, 5", Path(path).name, text, count)) from None
+                                    "ไฟล์นี้มี {} หน้า ให้พิมพ์แบบนี้ 1-3, 5", Path(path).name, text, count)) from None
             out.append((path, text, password))
         return out
 

@@ -19,6 +19,7 @@ from .findbar import FindBar
 from .fitting import FRAME, FittingToolBar, ShortenedLabel
 from .fonts import Catalogue
 from .formatbar import FormatBar
+from .highlightbar import HighlightBar
 from .icons import icon
 from .language import LANGUAGES, current_language, tr, use_language
 from .mergedialog import MergeDialog
@@ -31,7 +32,8 @@ from .startpage import StartPage
 from .system import SYSTEM
 from .tools import TOOLS, Merge, RemoveWatermark
 from .toolpanel import ToolPanel
-from .view import ERASE, READ, SELECT, TEXT, PdfView, font_sample
+from .updater import Updater
+from .view import ERASE, MARK, READ, SELECT, TEXT, PdfView, font_sample
 
 
 NARROW = 760  # a window below this width shows less around the page
@@ -47,8 +49,10 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.cat, self.document = catalogue, None
         self.setMinimumSize(680, 440)
+        self.updater = Updater(self)
         self.resize(QSize(1240, 820).boundedTo(self.screen().availableGeometry().size() - FRAME))
         self.setAcceptDrops(True)
+        self._updating = False
         self._build()
         if load_fonts:
             self._load_fonts()
@@ -62,6 +66,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self._build_center())
         self._build_tool_bar()
         self._build_format_bar()
+        self._build_highlight_bar()
         SYSTEM.build_menu_bar(self)
         self._build_status()
         self._connect_view()
@@ -95,7 +100,7 @@ class MainWindow(QMainWindow):
         self.view.scroll_to(top)
 
     def _take_down(self):
-        for bar in (self.tool_bar, self.format_bar):
+        for bar in (self.tool_bar, self.format_bar, self.highlight_bar):
             self.removeToolBarBreak(bar)
             self.removeToolBar(bar)
             bar.deleteLater()
@@ -156,10 +161,17 @@ class MainWindow(QMainWindow):
         start.fileWanted.connect(self.open)
         start.toolWanted.connect(lambda tool: tool.start(self))
         start.languageWanted.connect(self.change_language)
+        start.updateWanted.connect(self.updater.look_now)
         self.stack = QStackedWidget()
         self.stack.addWidget(start)
         self.stack.addWidget(work)
-        return self.stack
+        center = QWidget()
+        column = QVBoxLayout(center)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.updater.make_bar())
+        column.addWidget(self.stack, 1)
+        return center
 
     def _connect_view(self):
         view = self.view
@@ -175,9 +187,10 @@ class MainWindow(QMainWindow):
         view.modeWanted.connect(lambda _: self.a_select.trigger())
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         view.customContextMenuRequested.connect(self._view_menu)
-        view.placingChanged.connect(self.placement_bar.setVisible)
+        view.placingChanged.connect(lambda on: self.placement_bar.show_for(on, view.lifted is not None))
         self.placement_bar.placed.connect(view.commit)
         self.placement_bar.cancelled.connect(view.cancel)
+        self.placement_bar.removed.connect(view.remove_lifted)
 
     def _connect_side(self):
         self.contents.pageWanted.connect(self.view.go_to)
@@ -218,18 +231,21 @@ class MainWindow(QMainWindow):
         self.a_full = A("full", tr("เต็มจอ"), self.full_screen, keys["full screen"])
         self.a_default = A(None, tr("ตั้งเป็นโปรแกรมเปิด PDF หลัก…"), self.default_program)
         self.a_read = A("read", tr("อ่าน"), lambda: self._set_mode(READ), keys["read"],
-                        tr("ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้"), True)
+                        tr("ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้ไข"), True)
         self.a_select = A("edit", tr("แก้ไขข้อความ"), lambda: self._set_mode(SELECT), keys["select"],
-                          tr("คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ ลากเพื่อย้าย"), True)
+                          tr("คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ไข ลากเพื่อย้าย"), True)
         self.a_text = A("text", tr("เพิ่มข้อความ"), lambda: self._set_mode(TEXT), keys["text"], tr("คลิกบนหน้าแล้วพิมพ์"), True)
+        self.a_highlight = A("highlight", tr("ไฮไลต์"), lambda: self._set_mode(MARK), keys["highlight"],
+                             tr("ลากทับข้อความเพื่อไฮไลต์ คลิกไฮไลต์เดิมเพื่อเปลี่ยนสี"), True)
         self.a_erase = A("erase", tr("ลบพื้นที่"), lambda: self._set_mode(ERASE), keys["erase"],
                          tr("ลากกรอบเพื่อลบทุกอย่างในกรอบ ใช้กับไฟล์สแกนได้"), True)
         self.a_delete = A("delete", tr("ลบข้อความ"), self.view.delete_selection)
         group = QActionGroup(self)
-        for a in (self.a_read, self.a_select, self.a_text, self.a_erase):
+        for a in (self.a_read, self.a_select, self.a_text, self.a_highlight, self.a_erase):
             group.addAction(a)
         self.a_read.setChecked(True)
-        self.mode_actions = {READ: self.a_read, SELECT: self.a_select, TEXT: self.a_text, ERASE: self.a_erase}
+        self.mode_actions = {READ: self.a_read, SELECT: self.a_select, TEXT: self.a_text, MARK: self.a_highlight,
+                             ERASE: self.a_erase}
         self.language_actions = [self._language_action(code, name) for code, name in LANGUAGES.items()]
         self.a_rotate = A("rotate", tr("หมุนหน้า"), lambda: self.apply_change(
             lambda: self.document.rotate_pages(self.chosen_pages(), 90), tr("หมุนหน้าแล้ว")), "Ctrl+R")
@@ -243,7 +259,8 @@ class MainWindow(QMainWindow):
         self.a_fit = A("wide", tr("พอดีความกว้าง"), self.view.fit_width, "Ctrl+0")
         self.a_fit_page = A("whole", tr("พอดีหน้า"), self.view.fit_page, "Ctrl+9")
 
-        self.edit_actions = [self.a_save, self.a_save_as, self.a_select, self.a_text, self.a_erase, self.a_rotate,
+        self.edit_actions = [self.a_save, self.a_save_as, self.a_select, self.a_text, self.a_highlight,
+                             self.a_erase, self.a_rotate,
                              self.a_blank, self.a_insert, self.a_extract, self.a_drop,
                              *(self.tool_actions[type(tool)] for tool in TOOLS if tool.needs_document)]
         self.doc_actions = [*self.edit_actions, self.a_read, self.a_print, self.a_find, self.a_next, self.a_prev,
@@ -308,7 +325,7 @@ class MainWindow(QMainWindow):
         inside = QHBoxLayout(modes)
         inside.setContentsMargins(4, 4, 4, 4)
         inside.setSpacing(2)
-        for action in (self.a_read, self.a_select, self.a_text, self.a_erase):
+        for action in (self.a_read, self.a_select, self.a_text, self.a_highlight, self.a_erase):
             button = QToolButton()
             button.setDefaultAction(action)
             button.setIconSize(QSize(22, 22))
@@ -325,6 +342,15 @@ class MainWindow(QMainWindow):
         self.format_bar.done.clicked.connect(self.view.commit)
         self.format_bar.drop.clicked.connect(self.view.cancel)
         self.addToolBar(self.format_bar)
+
+    def _build_highlight_bar(self):
+        self.highlight_bar = HighlightBar()
+        self.highlight_bar.colorWanted.connect(self._highlight_with)
+        self._highlight_with(self.highlight_bar.wanted())
+        self.addToolBar(self.highlight_bar)
+
+    def _highlight_with(self, color):
+        self.view.mark_color = color
 
     def _build_status(self):
         self.page_label, self.zoom_label = QLabel(), QLabel("100%")
@@ -404,7 +430,8 @@ class MainWindow(QMainWindow):
         shown = self.document is not None and not self.isFullScreen()
         for bar in (self.tool_bar, self.statusBar()):
             bar.setVisible(shown)
-        self.format_bar.setVisible(shown and self.view.mode != READ)
+        self.format_bar.setVisible(shown and self.view.mode not in (READ, MARK))
+        self.highlight_bar.setVisible(shown and self.view.mode == MARK)
         for widget in (self.page_box, self.page_label):
             widget.setVisible(self.document is not None)
         self._fit_window()
@@ -437,13 +464,13 @@ class MainWindow(QMainWindow):
         """A hint about the text in hand or the page in view."""
         view = self.view
         if view.selection and view.selection[1].hidden:
-            return tr("ข้อความจากไฟล์สแกน เมื่อแก้ โปรแกรมจะลบภาพเดิมตรงนี้แล้วพิมพ์ใหม่")
+            return tr("ข้อความจากไฟล์สแกน เมื่อแก้ไข โปรแกรมจะลบภาพเดิมตรงนี้แล้วพิมพ์ใหม่")
         if missing:
             names = ", ".join(n.split("+")[-1] for n in missing if not n.startswith("Type3"))
             return tr("ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน", names or tr("เดิม"), style.family)
         idle = self.document and view.pages and view.mode == SELECT and not view.selection and not view.editor
         if idle and not self.document.has_text(view.current()):
-            return tr("หน้านี้ไม่มีข้อความให้แก้ ถ้าเป็นไฟล์สแกน ให้ใช้ ลบพื้นที่ แล้ว เพิ่มข้อความ")
+            return tr("หน้านี้ไม่มีข้อความให้แก้ไข ถ้าเป็นไฟล์สแกน ให้ใช้ ลบพื้นที่ แล้ว เพิ่มข้อความ")
         return ""
 
     def _show_title(self):
@@ -527,7 +554,7 @@ class MainWindow(QMainWindow):
             document = Document(self.cat, path, password)
             document.check_pages()
         except Exception as error:
-            show_error(self, tr("เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF"), error)
+            show_error(self, tr("เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ไฟล์ PDF"), error)
             return
         remember_folder(path)
         self._keep_place()
@@ -710,8 +737,16 @@ class MainWindow(QMainWindow):
         elif self.document and self.document.can_redo:
             self._time_travel(self.document.redo)
 
+    def leave_for_update(self) -> bool:
+        """Finish the open work first, so that nothing is left to ask once the installer waits."""
+        return self._leave()
+
+    def close_for_update(self):
+        self._updating = True
+        self.close()
+
     def closeEvent(self, event):
-        if self._leave():
+        if self._updating or self._leave():
             self._keep_place()
             event.accept()
         else:
@@ -744,6 +779,15 @@ class MainWindow(QMainWindow):
             copy = menu.addAction(tr("คัดลอก"), self.copy)
             copy.setEnabled(bool(v.chosen))
             menu.addAction(tr("เลือกทั้งหมด"), v.choose_all)
+        if self.document.can_edit and v.mode == READ and v.chosen:
+            menu.addAction(icon("highlight"), tr("ไฮไลต์ข้อความที่เลือก"), lambda: v.highlight_chosen(self.highlight_bar.color))
+        signature = v.can_lift() and v.signature_under(point)
+        if signature:
+            menu.addAction(icon("sign"), tr("ย้ายหรือปรับขนาดลายเซ็น"), lambda: v.lift(*signature))
+            menu.addAction(icon("delete"), tr("ลบลายเซ็น"), lambda: v.remove_signature(*signature))
+        marked = self.document.can_edit and v.highlight_under(point)
+        if marked:
+            menu.addAction(icon("unmark"), tr("ยกเลิกไฮไลต์"), lambda: v.remove_highlight(*marked))
         if self.document.can_edit and v.mode in (READ, SELECT) and v.text_under(point):
             menu.addAction(icon("edit"), tr("แก้ไขข้อความนี้"), lambda: v.edit_at(point))
         menu.addSeparator()
@@ -776,7 +820,7 @@ class MainWindow(QMainWindow):
         except Exception as error:
             show_error(self, tr("พิมพ์ไม่สำเร็จ"), error)
             return
-        self.say(tr("ยกเลิกการพิมพ์แล้ว") if progress.stopped else tr("ส่งพิมพ์แล้ว {} หน้า", len(pages)))
+        self.say(tr("ยกเลิกการพิมพ์แล้ว") if progress.stopped else tr("ส่งไปพิมพ์แล้ว {} หน้า", len(pages)))
 
     def full_screen(self):
         on = not self.isFullScreen()

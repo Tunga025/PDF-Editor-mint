@@ -18,7 +18,7 @@ from .base import FILES, PAGES, Tool, ask_new_file, confirmed
 class NewDocument(Tool):
     title, icon = "เริ่มจากหน้าเปล่า", "blank"
     kind = PAGES
-    description = "สร้างเอกสารใหม่ที่ว่างอยู่\nแล้วพิมพ์ข้อความเอง"
+    description = "สร้างเอกสารเปล่าขึ้นมาใหม่\nแล้วพิมพ์ข้อความเอง"
     needs_document = False
 
     def run(self, window):
@@ -69,7 +69,7 @@ class SplitDialog(ToolDialog):
         try:
             self.plan().groups(self._page_count)
         except ValueError:
-            return tr("ช่วงหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า พิมพ์ได้ เช่น 1-3, 4-6", self._page_count)
+            return tr("ช่วงหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า ให้พิมพ์แบบนี้ 1-3, 4-6", self._page_count)
         return None
 
     def _show_outcome(self, *_):
@@ -105,7 +105,7 @@ class Split(Tool):
 class ExtractDialog(ToolDialog):
     def __init__(self, parent, page_count, current, marked):
         super().__init__(parent, tr("แยกหน้า"), tr("บันทึกเป็นไฟล์ใหม่…"),
-                         tr("บอกหน้าที่ต้องการ แล้วบันทึกหน้าเหล่านั้นเป็นไฟล์ใหม่ 1 ไฟล์"))
+                         tr("ระบุหน้าที่ต้องการ แล้วบันทึกหน้าเหล่านั้นเป็นไฟล์ใหม่ 1 ไฟล์"))
         self.scope = PageScope(page_count, current, marked, every_page=False)
         self.form.addRow(tr("หน้าที่ต้องการ"), self.scope)
         self.add_note(tr("ไฟล์เดิมไม่เปลี่ยน ยังมีครบทุกหน้า"))

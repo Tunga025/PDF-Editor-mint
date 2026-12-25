@@ -212,10 +212,10 @@ def test_sign_move_resize_and_put_down(five, monkeypatch, qt):  # noqa: F811
     grown = view.placement.page_rect()
     assert grown[2] - grown[0] > moved[2] - moved[0] + 20 / step and grown[:2] == pytest.approx(moved[:2])
     QTest.keyClick(view.viewport(), Qt.Key.Key_Return)
-    [info] = five.document.doc[0].get_image_info()
-    assert info["bbox"] == pytest.approx(grown, abs=1) and not view.placement and not five.placement_bar.isVisible()
+    [signature] = five.document.signatures(0)
+    assert signature.box == pytest.approx(grown, abs=1) and not view.placement and not five.placement_bar.isVisible()
     five.undo()
-    assert not five.document.doc[0].get_image_info()
+    assert not five.document.signatures(0)
 
 
 def test_escape_and_undo_drop_the_signature(five, monkeypatch):
@@ -243,8 +243,8 @@ def test_signature_stands_upright_on_rotated_pages(five, monkeypatch, rotation):
     image = five.view.placement.image
     five.view.commit()
     page = five.document.doc[0]
-    [info] = page.get_image_info()
-    seen = pymupdf.Rect(info["bbox"]) * page.rotation_matrix
+    [signature] = five.document.signatures(0)
+    seen = pymupdf.Rect(signature.box) * page.rotation_matrix
     assert seen.width / seen.height == pytest.approx(image.width() / image.height(), rel=0.02)
 
 

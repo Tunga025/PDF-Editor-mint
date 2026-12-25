@@ -18,10 +18,29 @@ class MacOS(System):
     can_choose_default_program = True
     sets_window_icon = False  # the Dock shows the icon of the app itself
     # Qt calls the Command key Ctrl and the Control key Meta. Cmd+M and the F keys belong to macOS.
+    update_home = "https://github.com/Tunga025/PDF-Editor-mint-macOS-"
     shortcuts = {
         "merge": "Ctrl+Shift+M", "next": "Ctrl+G", "previous": "Ctrl+Shift+G", "full screen": "Meta+Ctrl+F",
-        "read": "Ctrl+1", "select": "Ctrl+2", "text": "Ctrl+3", "erase": "Ctrl+4",
+        "read": "Ctrl+1", "select": "Ctrl+2", "text": "Ctrl+3", "erase": "Ctrl+4", "highlight": "Ctrl+5",
     }
+
+    update_manifest = "https://raw.githubusercontent.com/Tunga025/PDF-Editor-mint-macOS-/download/latest.json"
+
+    def update_obstacle(self):
+        from .macos_update import installed_app, obstacle
+        return obstacle(installed_app())
+
+    def download(self, url, path, progress):
+        from .macos_update import download
+        return download(url, path, progress)
+
+    def install_update(self, path):
+        """The new app takes over once this program quits. Raises UpdateError when the file is not right."""
+        from .macos_update import MacUpdate, installed_app
+        update = MacUpdate(installed_app(), path)
+        update.prepare()
+        update.swap_after_quit()
+        return True
 
     def font_folders(self):
         return [Path("/System/Library/Fonts"), Path("/Library/Fonts"), Path.home() / "Library" / "Fonts"]

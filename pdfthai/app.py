@@ -51,6 +51,7 @@ def main(argv=None):
     CrashGuard(window).install()
     window.show()
     SYSTEM.connect_window(app, window)
+    window.updater.look()
     if len(argv) > 1 and os.path.exists(argv[1]):
         window.load(argv[1])
     return app.exec()

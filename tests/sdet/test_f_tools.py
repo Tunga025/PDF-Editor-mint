@@ -315,7 +315,7 @@ def test_sign_other_page(ten, monkeypatch):
     click(ten, 200, 300, page=1)
     pump()
     ten.placement_bar.place.click()
-    pictures = [len(ten.document.doc[n].get_image_info()) for n in range(3)]
+    pictures = [len(ten.document.signatures(n)) for n in range(3)]
     assert pictures == [0, 1, 0], pictures
 
 
@@ -324,7 +324,7 @@ def test_sign_then_save(ten, monkeypatch):
     sign(ten, monkeypatch)
     ten.save()
     with pymupdf.open(ten.document.path) as doc:
-        assert doc[0].get_image_info()
+        assert [note.type[1] for note in doc[0].annots()] == ["Stamp"]
 
 
 @case(145, SIGN, "พิมพ์ชื่อไทยที่มีสระและวรรณยุกต์ทั้ง 4 แบบ รวมแบบลายมือ", "เห็นตัวอักษรครบ ไม่เป็นกล่องสี่เหลี่ยม ไม่ถูกตัดขอบ")

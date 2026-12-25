@@ -134,7 +134,7 @@ def test_watermark_is_stored_once(tmp_path):
 def test_picture_is_placed_the_right_way_up(tmp_path, rotation):
     document = pages(tmp_path, 1, rotation)
     rect = (100, 300, 220, 360) if rotation in (0, 180) else (100, 300, 160, 420)
-    document.place_picture(0, rect, picture(), rotation)
+    document.add_signature(0, rect, picture(), rotation)
     page = document.doc[0]
     seen = pymupdf.Rect(rect) * page.rotation_matrix
     pix = page.get_pixmap()

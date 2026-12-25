@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import thai
+from . import highlights, signatures, thai
 from .contentfilter import differs_outside, filter_page, prepare, separate_annotations
 from .language import tr
 from .reader import PageText, search_pattern
@@ -274,11 +274,24 @@ class Document:
             size = page.rect
         return size.width, size.height, self.doc[pno].rotation
 
-    def render(self, pno, scale, clip=None):
-        with self._flat(pno) as page:
+    def render(self, pno, scale, clip=None, without=None):
+        """Draw a page, if wanted without one signature."""
+        with self._flat(pno) as page, self._hidden(without):
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False,
                                   clip=pymupdf.Rect(clip) if clip else None)
         return pix.width, pix.height, pix.stride, bytes(pix.samples)
+
+    @contextmanager
+    def _hidden(self, signature):
+        if signature is None:
+            yield
+            return
+        _, flags = self.doc.xref_get_key(signature.xref, "F")
+        self.doc.xref_set_key(signature.xref, "F", str(signatures.HIDDEN))
+        try:
+            yield
+        finally:
+            self.doc.xref_set_key(signature.xref, "F", flags)
 
     # -- reading text ----------------------------------------------------
 
@@ -461,6 +474,24 @@ class Document:
             self._cache[key] = out
         return self._cache[key]
 
+    def signatures(self, pno) -> list[signatures.Signature]:
+        key = (pno, "signatures")
+        if key not in self._cache:
+            with self._flat(pno) as page:
+                self._cache[key] = signatures.read(page)
+        return self._cache[key]
+
+    def signature_picture(self, signature) -> tuple[bytes, int]:
+        """(PNG, degrees that it lies turned counter-clockwise on the page before that is rotated)."""
+        return signatures.picture(self.doc, signature)
+
+    def highlights(self, pno) -> list[highlights.Highlight]:
+        key = (pno, "highlights")
+        if key not in self._cache:
+            with self._flat(pno) as page:
+                self._cache[key] = highlights.read(page)
+        return self._cache[key]
+
     def contents(self):
         """[(level, title, page number), ...]"""
         return [(lvl, title, page - 1) for lvl, title, page, *_ in self.doc.get_toc() if 1 <= page <= self.page_count]
@@ -566,6 +597,28 @@ class Document:
                                   graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
                                   text=pymupdf.PDF_REDACT_TEXT_REMOVE)
 
+    def add_highlight(self, places, color):
+        """Highlight places, {page number: boxes}, in a colour of (red, green, blue)."""
+        with self.change():
+            for pno, boxes in places.items():
+                with self._flat(pno) as page:
+                    highlights.add(page, boxes, color)
+
+    def clear_highlight(self, places):
+        """Take highlights off places, {page number: boxes}."""
+        with self.change():
+            for pno, boxes in places.items():
+                with self._flat(pno) as page:
+                    highlights.clear(page, boxes)
+
+    def recolor_highlight(self, pno, highlight, color):
+        with self.change(), self._flat(pno) as page:
+            highlights.recolor(page, highlight.xref, color)
+
+    def remove_highlight(self, pno, highlight):
+        with self.change(), self._flat(pno) as page:
+            highlights.remove(page, highlight.xref)
+
     def add_watermark(self, stamp, pages, behind=False):
         """Put a stamps.Stamp on the given pages, over or behind what is there."""
         from .stamps import Stamper
@@ -575,11 +628,25 @@ class Document:
                 with self._flat(pno) as page:
                     stamper.apply(page, rotation)
 
-    def place_picture(self, pno, rect, picture, rotation=0):
-        """Draw picture (the bytes of a PNG or JPEG) into rect, turned counter-clockwise by rotation."""
+    def add_signature(self, pno, box, picture, rotation=0):
+        """Put picture (the bytes of a PNG) into box, turned counter-clockwise by rotation."""
         with self.change(), self._flat(pno) as page:
-            page.wrap_contents()
-            page.insert_image(pymupdf.Rect(rect), stream=picture, rotate=rotation, keep_proportion=False)
+            signatures.put(page, box, picture, rotation)
+
+    def move_signature(self, pno, signature, box):
+        with self.change(), self._flat(pno) as page:
+            signatures.move(page, signature, box)
+
+    def move_signature_to_page(self, pno, signature, new_pno, box, picture, rotation=0):
+        with self.change():
+            with self._flat(pno) as page:
+                signatures.remove(page, signature)
+            with self._flat(new_pno) as page:
+                signatures.put(page, box, picture, rotation)
+
+    def remove_signature(self, pno, signature):
+        with self.change(), self._flat(pno) as page:
+            signatures.remove(page, signature)
 
     def remove_watermarks(self, marks, pages):
         """Remove watermarks found by watermark.find from the given pages."""

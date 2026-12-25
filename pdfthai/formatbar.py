@@ -36,7 +36,7 @@ class FormatBar(FittingToolBar):
     def _build_unit(self):
         self.unit = QComboBox()
         self.unit.addItems([tr("เลือกทีละบรรทัด"), tr("เลือกทั้งย่อหน้า")])
-        self.unit.setToolTip(tr("ทั้งย่อหน้า: ข้อความจะตัดบรรทัดใหม่ให้เองเมื่อแก้"))
+        self.unit.setToolTip(tr("ทั้งย่อหน้า: ข้อความจะขึ้นบรรทัดใหม่ให้เองเมื่อแก้ไข"))
         self.unit.currentIndexChanged.connect(lambda index: self.unitWanted.emit(index == 1))
 
     def _build_font(self, families, sample):

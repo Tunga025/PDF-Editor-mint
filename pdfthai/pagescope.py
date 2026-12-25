@@ -58,5 +58,5 @@ class PageScope(QWidget):
         try:
             self.pages()
         except ValueError:
-            return tr("เลขหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า พิมพ์ได้ เช่น 1-3, 5", self.page_count)
+            return tr("เลขหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า ให้พิมพ์แบบนี้ 1-3, 5", self.page_count)
         return None

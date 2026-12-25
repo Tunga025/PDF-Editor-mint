@@ -170,7 +170,7 @@ class StampDialog(ToolDialog):
         self.form.addRow(tr("ขนาด"), self.size_slider)
         self.form.addRow(tr("ความเข้ม"), self.opacity)
         self.form.addRow(tr("มุมเอียง"), self.angle)
-        self.form.addRow(tr("วางไว้"), self.layer)
+        self.form.addRow(tr("ตำแหน่ง"), self.layer)
         self.form.addRow(tr("หน้า"), self.scope)
         self.add_note(tr("ไฟล์สแกนให้เลือก ทับบนเนื้อหา\n"
                          "เพราะภาพสแกนจะบังลายน้ำที่อยู่ข้างหลัง"))

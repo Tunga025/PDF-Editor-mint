@@ -20,8 +20,8 @@ _WINDOW = {
     "เต็มจอ": "Full screen",
     "ตั้งเป็นโปรแกรมเปิด PDF หลัก…": "Make this the default PDF program…",
     "อ่าน": "Read",
-    "ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้": "Drag to select text, click links, right-click to edit",
-    "คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ ลากเพื่อย้าย": "Click to select, double-click to edit, drag to move",
+    "ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้ไข": "Drag to select text, click links, right-click to edit",
+    "คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ไข ลากเพื่อย้าย": "Click to select, double-click to edit, drag to move",
     "เพิ่มข้อความ": "Add text",
     "คลิกบนหน้าแล้วพิมพ์": "Click on the page and type",
     "ลบพื้นที่": "Erase area",
@@ -39,16 +39,51 @@ _WINDOW = {
     "เครื่องมือ": "Tools",
     "จัดการหน้า": "Pages",
     "ภาษา": "Language",
+    "คลิกลายเซ็นเพื่อย้าย ปรับขนาด หรือลบ": "Click the signature to move, resize or remove it",
+    "ย้ายหรือปรับขนาดลายเซ็น": "Move or resize the signature",
+    "ลบลายเซ็น": "Remove signature",
+    "ลบลายเซ็นแล้ว": "Signature removed",
+    "ย้ายลายเซ็นแล้ว": "Signature moved",
+    "อัปเดต": "Update",
+    "ไว้ทีหลัง": "Later",
+    "มีเวอร์ชันใหม่ {} กดอัปเดตได้เลย ไม่ต้องดาวน์โหลดเอง": "Version {} is out. Press Update; there is nothing to download yourself",
+    "ตรวจหาเวอร์ชันใหม่": "Check for a new version",
+    "ตรวจหาเวอร์ชันใหม่ไม่ได้ ตรวจดูว่าต่ออินเทอร์เน็ตอยู่ แล้วลองอีกครั้ง": "Could not check for a new version. See if you are online, then try again",
+    "ใช้เวอร์ชันล่าสุดอยู่แล้ว": "You already have the newest version",
+    "{}\nหน้าดาวน์โหลดจะเปิดขึ้น": "{}\nThe download page will open",
+    "อัปเดตไม่สำเร็จ โปรแกรมที่ใช้อยู่ไม่เปลี่ยน": "Updating did not work. The program you have is unchanged",
+    "กำลังเตรียมติดตั้ง…": "Getting ready to install…",
+    "เริ่มติดตั้งไม่ได้": "The installation could not start",
+    "กำลังดาวน์โหลดเวอร์ชัน {} ขนาด {} MB\nเสร็จแล้วโปรแกรมจะปิด ติดตั้ง แล้วเปิดขึ้นมาใหม่เอง": "Downloading version {}, {} MB\nThe program will then close, install and open again by itself",
+    "ติดตั้งเวอร์ชันใหม่จากในโปรแกรมนี้ไม่ได้": "The new version can't be installed from inside this program",
+    "ไฮไลต์": "Highlight",
+    "ลากทับข้อความเพื่อไฮไลต์ คลิกไฮไลต์เดิมเพื่อเปลี่ยนสี": "Drag over text to highlight it. Click a highlight to change its color",
+    "ไฮไลต์ข้อความที่เลือก": "Highlight the selected text",
+    "ไฮไลต์สี{}": "Highlight in {}",
+    "เหลือง": "Yellow",
+    "เขียว": "Green",
+    "ฟ้า": "Blue",
+    "ชมพู": "Pink",
+    "ส้ม": "Orange",
+    "สีอื่น…": "Other…",
+    "เลือกสีไฮไลต์เอง": "Choose your own color",
+    "เลือกสีไฮไลต์": "Choose highlight color",
+    "ยกเลิกไฮไลต์": "Remove highlight",
+    "คลิกไฮไลต์ที่ต้องการเอาออก หรือลากทับบางส่วน": "Click a highlight to remove it, or drag over a part of it",
+    "ไฮไลต์แล้ว": "Highlighted",
+    "ยกเลิกไฮไลต์แล้ว": "Highlight removed",
+    "เปลี่ยนสีไฮไลต์แล้ว": "Highlight color changed",
+    "ไม่มีไฮไลต์ตรงนี้": "There is no highlight here",
     "ภาษาของโปรแกรม": "Language of the program",
     "ภาษา (Language)": "Language (ภาษา)",
     "ไปหน้า": "Go to page",
     "พิมพ์เลขหน้าแล้วกด Enter": "Type a page number and press Enter",
     "จัดทำโดย {}": "Made by {}",
-    "ข้อความจากไฟล์สแกน เมื่อแก้ โปรแกรมจะลบภาพเดิมตรงนี้แล้วพิมพ์ใหม่":
+    "ข้อความจากไฟล์สแกน เมื่อแก้ไข โปรแกรมจะลบภาพเดิมตรงนี้แล้วพิมพ์ใหม่":
         "Text from a scan. Editing it erases the picture here and types the text anew",
     "ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน": "The font {} is not on this computer. {} will be used instead",
     "เดิม": "of this text",
-    "หน้านี้ไม่มีข้อความให้แก้ ถ้าเป็นไฟล์สแกน ให้ใช้ ลบพื้นที่ แล้ว เพิ่มข้อความ":
+    "หน้านี้ไม่มีข้อความให้แก้ไข ถ้าเป็นไฟล์สแกน ให้ใช้ ลบพื้นที่ แล้ว เพิ่มข้อความ":
         "This page has no text to edit. If it is a scan, use Erase area, then Add text",
     "เอกสารใหม่": "New document",
     "เอกสารใหม่.pdf": "New document.pdf",
@@ -87,7 +122,7 @@ _BARS = {
     "{} หรือคลิกนอกกรอบ": "{} or click outside the box",
     "เลือกทีละบรรทัด": "Line by line",
     "เลือกทั้งย่อหน้า": "Whole paragraph",
-    "ทั้งย่อหน้า: ข้อความจะตัดบรรทัดใหม่ให้เองเมื่อแก้": "Whole paragraph: the lines wrap by themselves as you edit",
+    "ทั้งย่อหน้า: ข้อความจะขึ้นบรรทัดใหม่ให้เองเมื่อแก้ไข": "Whole paragraph: the lines wrap by themselves as you edit",
     "ลากเพื่อย้าย ลากมุมล่างขวาเพื่อปรับขนาด คลิกหน้าอื่นเพื่อย้ายไปหน้านั้น":
         "Drag to move. Drag the lower right corner to resize. Click another page to move it there",
     "วางตรงนี้": "Place here",
@@ -117,13 +152,13 @@ _MESSAGES = {
     "ไม่พบเครื่องพิมพ์ในเครื่องนี้\nเพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ {} ก่อน แล้วลองอีกครั้ง":
         "No printer was found on this computer.\nAdd one in the {} settings, then try again",
     "ยกเลิกการพิมพ์แล้ว": "Printing canceled",
-    "ส่งพิมพ์แล้ว {} หน้า": "Sent {0:page} to the printer",
+    "ส่งไปพิมพ์แล้ว {} หน้า": "Sent {0:page} to the printer",
     "ทำรายการนี้ไม่สำเร็จ เอกสารกลับไปเป็นเหมือนเดิมแล้ว": "That did not work. The document is back as it was",
     "ย้ายหน้าแล้ว": "Pages moved",
     "หมุนหน้าแล้ว": "Pages rotated",
     "แทรกหน้าเปล่าแล้ว": "Blank page inserted",
     "เปิดไฟล์": "Open file",
-    "เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF": "This file can't be opened. It may be damaged or not a PDF",
+    "เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ไฟล์ PDF": "This file can't be opened. It may be damaged or not a PDF",
     "ไฟล์นี้มีรหัสผ่าน เมื่อบันทึกแล้ว ไฟล์ที่บันทึกจะไม่มีรหัสผ่าน":
         "This file has a password. Once you save it, the saved file will have no password",
     "บันทึกไม่สำเร็จ ไฟล์เดิมไม่ถูกเปลี่ยน": "Saving did not work. The original file is unchanged",
@@ -188,7 +223,7 @@ _START = {
     "เลือกเฉพาะหน้าที่ต้องการ\nเก็บเป็นไฟล์ใหม่ 1 ไฟล์": "Save the pages you want\nas 1 new file",
     "เลือกหน้าที่ไม่ต้องการ\nแล้วลบออกจากเอกสาร": "Take pages you don't want\nout of the document",
     "เริ่มจากหน้าเปล่า": "Blank document",
-    "สร้างเอกสารใหม่ที่ว่างอยู่\nแล้วพิมพ์ข้อความเอง": "Make a new, empty document\nand type your own text",
+    "สร้างเอกสารเปล่าขึ้นมาใหม่\nแล้วพิมพ์ข้อความเอง": "Make a new, empty document\nand type your own text",
     "รวมไฟล์": "Merge files",
     "นำ PDF หรือรูปหลายไฟล์\nมาต่อเป็นไฟล์เดียว": "Join PDFs or pictures\ninto one file",
     "แยกไฟล์": "Split file",
@@ -220,8 +255,8 @@ _FILE_TOOLS = {
     "ไฟล์รวม.pdf": "Merged.pdf",
     "รวมไฟล์ไม่สำเร็จ": "Merging did not work",
     "เจ้าของไฟล์นี้ไม่อนุญาตให้นำหน้าไปรวมกับไฟล์อื่น\n{}": "The owner of this file does not allow merging its pages\n{}",
-    "เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF\n{}": "This file can't be opened. It may be damaged or not a PDF\n{}",
-    "หน้าที่ใช้ของ {} ไม่ถูกต้อง: {}\nไฟล์นี้มี {} หน้า พิมพ์ได้ เช่น 1-3, 5":
+    "เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ไฟล์ PDF\n{}": "This file can't be opened. It may be damaged or not a PDF\n{}",
+    "หน้าที่ใช้ของ {} ไม่ถูกต้อง: {}\nไฟล์นี้มี {} หน้า ให้พิมพ์แบบนี้ 1-3, 5":
         "The pages to use of {0} are not right: {1}\nThis file has {2:page}. Type them like 1-3, 5",
     "เลือกโฟลเดอร์…": "Choose folder…",
     "แบ่งเอกสารนี้เป็นหลายไฟล์\nเลือกวิธีแบ่ง แล้วเลือกโฟลเดอร์ที่จะเก็บ":
@@ -233,14 +268,14 @@ _FILE_TOOLS = {
     "เลือกโฟลเดอร์ที่จะเก็บไฟล์": "Choose the folder for the files",
     "แยกได้ {} ไฟล์{}": "Made {0:file}{1}",
     " แล้วหยุดตามที่กดยกเลิก": ", then stopped because you pressed Cancel",
-    "ช่วงหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า พิมพ์ได้ เช่น 1-3, 4-6":
+    "ช่วงหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า ให้พิมพ์แบบนี้ 1-3, 4-6":
         "The page ranges are not right. This document has {0:page}. Type them like 1-3, 4-6",
     "เอกสารนี้มี {} หน้า": "This document has {0:page}",
     "จะได้ {} ไฟล์ ไฟล์เดิมไม่เปลี่ยน": "You get {0:file}. The original does not change",
     "เอกสารนี้มีหน้าเดียว จึงแยกเป็นหลายไฟล์ไม่ได้": "This document has only 1 page, so it can't be split",
     "กำลังแยกไฟล์…": "Splitting…",
     "{} หน้า {}": "{} page {}",
-    "บอกหน้าที่ต้องการ แล้วบันทึกหน้าเหล่านั้นเป็นไฟล์ใหม่ 1 ไฟล์": "Say which pages you want, then save them as 1 new file",
+    "ระบุหน้าที่ต้องการ แล้วบันทึกหน้าเหล่านั้นเป็นไฟล์ใหม่ 1 ไฟล์": "Say which pages you want, then save them as 1 new file",
     "หน้าที่ต้องการ": "Pages you want",
     "ไฟล์เดิมไม่เปลี่ยน ยังมีครบทุกหน้า": "The original keeps all its pages",
     "บันทึกหน้าที่แยก": "Save the extracted pages",
@@ -284,7 +319,7 @@ _PAGE_TOOLS = {
     "หน้าที่เลือกไว้ ({} หน้า)": "The marked pages ({})",
     "ระบุหน้า": "These pages",
     "เช่น 1-3, 5": "such as 1-3, 5",
-    "เลขหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า พิมพ์ได้ เช่น 1-3, 5":
+    "เลขหน้าไม่ถูกต้อง เอกสารนี้มี {} หน้า ให้พิมพ์แบบนี้ 1-3, 5":
         "The page numbers are not right. This document has {0:page}. Type them like 1-3, 5",
     "หมุน": "Rotate",
     "ตามเข็มนาฬิกา 90°": "Clockwise 90°",
@@ -292,7 +327,7 @@ _PAGE_TOOLS = {
     "กลับหัว 180°": "Upside down 180°",
     "เลือกทิศที่จะหมุน และหน้าที่ต้องการหมุน": "Choose the direction and the pages to rotate",
     "หมุน {} หน้าแล้ว {}": "Rotated {0:page}. {1}",
-    "บอกหน้าที่ไม่ต้องการ แล้วกด ลบหน้า\nถ้าลบผิด กด {} เพื่อเอาคืน":
+    "ระบุหน้าที่ไม่ต้องการ แล้วกด ลบหน้า\nถ้าลบผิด กด {} เพื่อเอาคืน":
         "Say which pages you don't want, then press Delete pages.\nIf you change your mind, press {} to undo",
     "หน้าที่จะลบ": "Pages to delete",
     "ใส่ลายน้ำแล้ว {} หน้า {}": "Watermark added to {0:page}. {1}",
@@ -357,7 +392,7 @@ _WATERMARK = {
     "ขนาด": "Size",
     "ความเข้ม": "Strength",
     "มุมเอียง": "Angle",
-    "วางไว้": "Position",
+    "ตำแหน่ง": "Position",
     "ทับบนเนื้อหา": "Over the content",
     "อยู่หลังเนื้อหา": "Behind the content",
     "ไฟล์สแกนให้เลือก ทับบนเนื้อหา\nเพราะภาพสแกนจะบังลายน้ำที่อยู่ข้างหลัง":
@@ -380,15 +415,26 @@ _PRINTING = {
     "เครื่องพิมพ์หยุดทำงานระหว่างพิมพ์": "The printer stopped while printing",
     "เครื่องพิมพ์": "Printer",
     "จำนวนชุด": "Copies",
-    "พิมพ์ด้าน": "Sides",
+    "ด้านที่พิมพ์": "Sides",
     "สี": "Color",
     "ขาวดำ": "Black and white",
     "ตามที่เครื่องพิมพ์ตั้งไว้": "As the printer is set",
     "หน้าเดียว": "One side",
-    "สองหน้า พลิกด้านยาว": "Both sides, flip on the long edge",
-    "สองหน้า พลิกด้านสั้น": "Both sides, flip on the short edge",
+    "สองหน้า พลิกตามด้านยาว": "Both sides, flip on the long edge",
+    "สองหน้า พลิกตามด้านสั้น": "Both sides, flip on the short edge",
     "หน้าต่างพิมพ์ของ {}…": "{} print window…",
     "สำหรับตัวเลือกเฉพาะของเครื่องพิมพ์ เช่น ถาดกระดาษ": "For options of this printer only, such as the paper tray",
 }
 
-ENGLISH = {**_WINDOW, **_BARS, **_MESSAGES, **_START, **_FILE_TOOLS, **_PAGE_TOOLS, **_SIGNATURE, **_WATERMARK, **_PRINTING}
+# Replacing the Mac app with a newer one.
+_MAC_UPDATE = {
+    "โปรแกรมนี้ไม่ได้เปิดจากแอปที่ติดตั้งไว้ จึงอัปเดตเองไม่ได้": "This is not running from an installed app, so it can't update itself.",
+    "ลากโปรแกรมไปไว้ใน Applications ก่อน แล้วเปิดจากที่นั่น จึงจะอัปเดตได้":
+        "Drag the program to Applications and open it from there. Then it can update itself.",
+    "บัญชีนี้ไม่มีสิทธิ์เปลี่ยนโปรแกรมที่ติดตั้งไว้ ให้ดาวน์โหลดมาติดตั้งเอง":
+        "This account isn't allowed to change the installed program. Download it and install it yourself.",
+    "ไฟล์อัปเดตไม่สมบูรณ์ ลองใหม่อีกครั้ง": "The update file is damaged. Please try again.",
+    "ไฟล์ที่ดาวน์โหลดมาไม่ใช่เวอร์ชันใหม่ของโปรแกรมนี้": "The downloaded file is not a newer version of this program.",
+}
+
+ENGLISH = {**_WINDOW, **_BARS, **_MESSAGES, **_START, **_FILE_TOOLS, **_PAGE_TOOLS, **_SIGNATURE, **_WATERMARK, **_PRINTING, **_MAC_UPDATE}

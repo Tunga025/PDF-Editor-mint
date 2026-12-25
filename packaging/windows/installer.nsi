@@ -23,14 +23,37 @@ VIAddVersionKey /LANG=1054 "LegalCopyright" ""
 !define MUI_UNICON "../../data/icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\PDFThai.exe"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenUpdating
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenUpdating
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Thai"
 
+; "/UPDATE": started by the program itself. It asks nothing, waits for the program to close and opens it again.
+Var Updating
+
+Function SkipWhenUpdating
+  StrCmp $Updating 1 0 +2
+  Abort
+FunctionEnd
+
+Function .onInstSuccess
+  StrCmp $Updating 1 0 +2
+  Exec '"$INSTDIR\PDFThai.exe"'
+FunctionEnd
+
 Function .onInit
+  StrCpy $Updating 0
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $Updating 1
+    SetAutoClose true
+  ${EndIf}
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
   ${OrIfNot} ${AtLeastBuild} 17763
@@ -42,11 +65,18 @@ FunctionEnd
 ; The program keeps its own .exe open while it runs; ask before replacing it.
 !macro CLOSED un
 Function ${un}WaitClosed
+  StrCpy $1 0
   again:
   IfFileExists "$INSTDIR\PDFThai.exe" 0 done
   ClearErrors
   FileOpen $0 "$INSTDIR\PDFThai.exe" a
   IfErrors 0 close
+  ${If} $Updating == 1
+  ${AndIf} $1 < 120  ; half seconds
+    Sleep 500
+    IntOp $1 $1 + 1
+    Goto again
+  ${EndIf}
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "กรุณาบันทึกงานและปิด ${APP} ก่อน แล้วกดลองอีกครั้ง" /SD IDCANCEL IDRETRY again
   Abort
   close:

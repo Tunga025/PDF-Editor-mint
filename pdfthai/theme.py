@@ -25,7 +25,7 @@ QToolTip { background: INK; color: #ffffff; border: 0; padding: 5px 8px; }
 
 QToolBar { background: #ffffff; border: 0; border-bottom: 1px solid LINE; padding: 6px 10px; spacing: 2px; }
 QToolBar#format { background: PANEL; padding: 6px 12px; spacing: 6px; }
-QToolBar::separator { background: LINE; width: 1px; margin: 8px 7px; }
+QToolBar::separator { background: LINE; width: 1px; margin: 8px 4px; }
 QToolButton { border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; background: transparent; }
 QToolButton:hover { background: #ebf1ee; }
 QToolButton:pressed { background: WASH; }
@@ -125,6 +125,9 @@ QFrame#rule { background: #55636b; border: 0; }
 QPushButton#language { background: transparent; border: 1px solid transparent; padding: 3px 8px; color: SOFT; font-size: 9.5pt; }
 QPushButton#language:hover { background: #e5ebe8; }
 QPushButton#language:checked { background: WASH; color: BLUE; font-weight: 500; }
+QPushButton#quiet { background: transparent; border: 1px solid transparent; padding: 2px 0; color: BLUE; font-size: 9.5pt; text-align: left; }
+QPushButton#quiet:hover { text-decoration: underline; }
+QPushButton#quiet:focus { border-bottom-color: BLUE; }
 QPushButton#language:focus { border-color: BLUE; }
 QScrollArea#fitting, QWidget#fittingBody { background: transparent; }
 QWidget#start { background: #ffffff; }

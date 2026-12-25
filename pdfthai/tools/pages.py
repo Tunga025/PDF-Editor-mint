@@ -67,7 +67,7 @@ class Rotate(Tool):
 class DeleteDialog(ToolDialog):
     def __init__(self, parent, page_count, current, marked):
         super().__init__(parent, tr("ลบหน้า"), tr("ลบหน้า"),
-                         tr("บอกหน้าที่ไม่ต้องการ แล้วกด ลบหน้า\n"
+                         tr("ระบุหน้าที่ไม่ต้องการ แล้วกด ลบหน้า\n"
                             "ถ้าลบผิด กด {} เพื่อเอาคืน", SYSTEM.undo_key))
         self.scope = PageScope(page_count, current, marked, every_page=False)
         self.form.addRow(tr("หน้าที่จะลบ"), self.scope)

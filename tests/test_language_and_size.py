@@ -296,3 +296,16 @@ def test_tool_windows_show_everything_whole_and_fit_small_screens(window, monkey
     for area in dialog.findChildren(FittingArea):
         assert area.horizontalScrollBar().maximum() == 0
     dialog.close()
+
+
+@pytest.mark.parametrize("code", ("th", "en"))
+def test_every_button_fits_in_the_smallest_window(window, code):
+    window.change_language(code)
+    window._use(paper())
+    window.resize(680, 440)
+    settle()
+    for mode in window.mode_actions.values():
+        mode.trigger()
+        settle()
+        bars = [bar for bar in (window.tool_bar, window.highlight_bar) if bar.isVisible()]
+        assert all(bar.sizeHint().width() <= bar.width() for bar in bars), [bar.sizeHint().width() for bar in bars]
