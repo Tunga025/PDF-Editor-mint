@@ -27,6 +27,11 @@ FLAG = "--read-letters"
 STEEPEST = 4.0          # degrees that a page may lie crooked
 STRAIGHT = 0.12         # degrees that do not matter
 PAPER = 255
+THAI = "tha"
+LONGEST_MISTAKE = 12    # letters
+_THAI_LETTER = re.compile("[\u0e01-\u0e4e]")
+_MISTAKEN = re.compile("[|\u0e50-\u0e59].*[\u0e01-\u0e4e]|[\u0e01-\u0e4e].*[|\u0e50-\u0e59]")
+_NUMBER = re.compile("[\u0e50-\u0e59]{2}")
 # The circle of SARA AM is often missed where a tone mark stands on top of it.
 _MISREAD = re.compile("\u0e49\u0e49\u0e32|(?<=\u0e19)\u0e49\u0e32(?=\u0e2b\u0e19\u0e31\u0e01|\u0e40\u0e07\u0e34\u0e19|\u0e21\u0e31\u0e19|\u0e14\u0e37\u0e48?\u0e2d?\u0e21|\u0e15\u0e32\u0e25|\u0e41\u0e02\u0e47\u0e07)")
 
@@ -93,7 +98,7 @@ def read(picture, languages, near):
     looks = Lookalikes()
     lines.sort(key=lambda found: _distance(back.box(found[0]), near))
     for box, page in lines:
-        words = _words(page, box, _recognise(page, box, languages))
+        words = _second_look(page, _words(page, box, _recognise(page, box, languages)), languages)
         if words:
             base = _baseline(page, box)
             yield {**back.line(words, base, box, slope), **looks.look(page, [word[:2] for word in words], base)}
@@ -189,9 +194,22 @@ def _light_on_dark(negative, box) -> list:
     """The lines in an area that is filled with a dark colour."""
     part = Picture(negative.cut(box), box.x1 - box.x0, box.y1 - box.y0, negative.dpi)
     _darken(part)
+    _clear_outside(part)
     lines, _ = _cut_up(part, Box(0, 0, part.width, part.height))
     moved = _Moved(part, box)
     return [(Box(b.x0 + box.x0, b.y0 + box.y0, b.x1 + box.x0, b.y1 + box.y0), moved.picture(negative)) for b, _ in lines]
+
+
+def _clear_outside(part):
+    """Take away what lies around a filled shape that isn't a rectangle, such as the corners beside a circle."""
+    wide = part.width
+    dots, dark = bytearray(part.dots), bytearray(part.dark)
+    for start in range(0, len(dark), wide):
+        row = bytes(dark[start:start + wide])
+        left, right = wide - len(row.lstrip(DARK)), len(row.rstrip(DARK))
+        for a, b in ((start, start + left), (start + max(left, right), start + wide)):
+            dots[a:b] = dark[a:b] = b"\xff" * (b - a)
+    part.dots, part.dark = bytes(dots), bytes(dark)
 
 
 class _Moved:
@@ -340,6 +358,28 @@ def _recognise(picture, box, languages) -> list:
         # Not "rawdict", which leaves out marks that have no width.
         text = "".join(doc[0].get_text(flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split())
     return list(_MISREAD.sub("\u0e49\u0e33", text))
+
+
+def _second_look(picture, words, languages) -> list:
+    """Read parts again that look like a foreign word taken for Thai, such as "1\u0e50\u0e25|" for "Total"."""
+    others = "+".join(name for name in languages.split("+") if name != THAI)
+    if not others or others == languages or not words:
+        return words
+    starts = [n for n, (_, _, spaced) in enumerate(words) if spaced and n]
+    parts = [words[a:b] for a, b in zip([0, *starts], [*starts, len(words)])]
+    return [word for part in parts if part[0][0] != "|" or len(part) > 1 for word in _as_foreign(picture, part, others)]
+
+
+def _as_foreign(picture, part, others) -> list:
+    text = "".join(word for word, _, _ in part)
+    if len(text) > LONGEST_MISTAKE or not _MISTAKEN.search(text) or len(_THAI_LETTER.findall(text)) > 2 or _NUMBER.search(text):
+        return part
+    box = Box(part[0][1].x0, min(place.y0 for _, place, _ in part), part[-1][1].x1, max(place.y1 for _, place, _ in part))
+    chars = _recognise(picture, box, others)
+    letters = sum(char.isalpha() for char in chars)
+    if letters < 3 or letters < len(chars) or not 0.5 < len(chars) / len(text) < 2:
+        return part
+    return _words(picture, box, chars) or part
 
 
 def _words(picture, box, chars) -> list:

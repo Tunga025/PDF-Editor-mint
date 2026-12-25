@@ -14,6 +14,8 @@ fontTools            MIT
   ต้นฉบับ: https://linux.thai.net/pub/thailinux/software/fonts-tlwg
 ฟอนต์ IBM Plex Sans Thai Looped, Allura SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\data\ui)
 รายการคำภาษาไทย     PyThaiNLP
+ไฟล์ภาษาสำหรับอ่านตัวอักษรจากภาพ (Tesseract tessdata_fast)    Apache 2.0 (ดูไฟล์ LICENSE ในโฟลเดอร์ app\data\tessdata)
+  ภาษาอื่นดาวน์โหลดจาก https://github.com/tesseract-ocr/tessdata_fast เมื่อเลือกใช้
 
 เพราะ MuPDF ใช้ AGPL 3.0 หากนำโปรแกรมนี้ไปแจกจ่ายหรือขาย ต้องเปิดเผยซอร์สโค้ดของโปรแกรมภายใต้
 AGPL 3.0 ด้วย หรือซื้อสัญญาอนุญาตเชิงพาณิชย์จาก Artifex ซอร์สโค้ดของโปรแกรมอยู่ในโฟลเดอร์ app

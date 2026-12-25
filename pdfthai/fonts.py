@@ -4,8 +4,10 @@ import json
 import os
 import re
 import tempfile
+import time
 from dataclasses import astuple, dataclass
 from functools import lru_cache
+from itertools import chain
 from pathlib import Path
 
 import uharfbuzz as hb
@@ -56,6 +58,9 @@ class Face:
     @property
     def index(self) -> int:
         return 0 if self.weight else self.number
+
+    def has(self, letter) -> bool:
+        return ord(letter) in coverage(self.path, self.index)
 
 
 @lru_cache(maxsize=None)
@@ -119,6 +124,16 @@ def _read_faces(path: str) -> list[Face]:
     return faces
 
 
+# Fonts of Windows and macOS that have the letters of other languages.
+_WORLDWIDE = ("Tahoma", "Segoe UI", "Arial", "Segoe UI Symbol", "Segoe UI Emoji", "Microsoft YaHei", "Microsoft JhengHei",
+              "Yu Gothic", "MS Gothic", "Malgun Gothic", "Nirmala UI", "Leelawadee UI", "Myanmar Text", "Ebrima", "Gadugi",
+              "Microsoft Himalaya", "Mongolian Baiti", "MV Boli", "Estrangelo Edessa", "Sylfaen",
+              "Thonburi", "Arial Unicode MS", "Apple Symbols", "PingFang SC", "Hiragino Sans GB", "Apple SD Gothic Neo",
+              "Hiragino Sans", "Geeza Pro", "Arial Hebrew", "Kohinoor Devanagari", "Kohinoor Bangla", "Khmer Sangam MN",
+              "Lao Sangam MN", "Myanmar Sangam MN", "Tamil Sangam MN", "Kefa", "Kailasa")
+LONGEST_SEARCH = 1.5    # seconds
+
+
 def _key(name: str) -> str:
     return re.sub(r"[^a-z0-9\u0e00-\u0e7f]", "", name.lower())
 
@@ -126,6 +141,7 @@ def _key(name: str) -> str:
 class Catalogue:
     def __init__(self):
         self.faces: dict[str, list[Face]] = {}
+        self._found: dict[tuple, str | None] = {}   # {(letter, number of families): a family that has it}
         self._add_dir(BUNDLED, {})
 
     def _add_dir(self, folder: Path, cache: dict) -> dict:
@@ -174,6 +190,32 @@ class Catalogue:
         group = self.faces.get(family) or self.faces[DEFAULT_FAMILY]
         return min(group, key=lambda f: 2 * (f.bold != bold) + (f.italic != italic))
 
+    def face_with(self, letter, bold=False, italic=False) -> Face | None:
+        """A face that can draw a letter of any language, None when there is none on this computer."""
+        key = letter, len(self.faces)
+        if key not in self._found:
+            self._found[key] = self._family_with(letter)
+        return self.face(self._found[key], bold, italic) if self._found[key] else None
+
+    def _family_with(self, letter) -> str | None:
+        """Look into the fonts made for many languages first. Opening all others takes long, so there is a limit."""
+        end = time.monotonic() + LONGEST_SEARCH
+        likely = [family for family in _WORLDWIDE if family in self.faces]
+        likely += [family for family in self.faces if family.startswith("Noto ")]
+        others = (family for family in self.faces if family not in likely)
+        for family in chain(likely, others):
+            if self._can_draw(family, letter):
+                return family
+            if time.monotonic() > end:
+                break
+        return None
+
+    def _can_draw(self, family, letter) -> bool:
+        try:
+            return self.face(family).has(letter)
+        except Exception:  # a damaged font file must not stop the program
+            return False
+
     def _first(self, names):
         return next((n for n in names if n in self.faces), None)
 
@@ -217,4 +259,4 @@ def hb_font(path: str, index: int):
 
 @lru_cache(maxsize=64)
 def coverage(path: str, index: int) -> dict[int, int]:
-    return TTFont(path, fontNumber=index, lazy=True).getBestCmap()
+    return TTFont(path, fontNumber=index, lazy=True).getBestCmap() or {}

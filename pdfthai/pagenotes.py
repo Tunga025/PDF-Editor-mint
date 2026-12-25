@@ -22,12 +22,23 @@ def with_text(page):
 def _all(page):
     """Notes and fields. A digital signature is left out: changing its text would make it a false one."""
     yield from page.annots()
-    yield from (field._annot for field in page.widgets() if field.field_type != pymupdf.PDF_WIDGET_TYPE_SIGNATURE)
+    yield from (field._annot for field in _fields(page) if field.field_type != pymupdf.PDF_WIDGET_TYPE_SIGNATURE)
+
+
+def _fields(page):
+    """The form fields, without those that are too damaged to be read."""
+    for xref in [xref for xref, kind, _ in page.annot_xrefs() if kind == pymupdf.PDF_ANNOT_WIDGET]:
+        try:
+            field = page.load_widget(xref)
+        except Exception:  # MuPDF has many kinds of errors for damaged files
+            continue
+        if field:
+            yield field
 
 
 def digital_signatures(page) -> list:
     """The places of digital signatures."""
-    return [tuple(field.rect) for field in page.widgets(types=[pymupdf.PDF_WIDGET_TYPE_SIGNATURE])]
+    return [tuple(field.rect) for field in _fields(page) if field.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE]
 
 
 def with_what_lies_below(page, xref) -> list:
@@ -132,7 +143,7 @@ def _name_on_page(page, drawing) -> str:
 
 
 def _field(page, xref):
-    return next((field for field in page.widgets() if field.xref == xref), None)
+    return next((field for field in _fields(page) if field.xref == xref), None)
 
 
 def _note(page, xref):

@@ -1,0 +1,381 @@
+"""Choosing a word with one click, typing over it, and reading letters from pictures."""
+import hashlib
+import time
+
+import pymupdf
+import pytest
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtTest import QTest
+
+from pdfthai import mainwindow as ui
+from pdfthai import readinglanguages as languages
+from pdfthai import language, letters, thai
+from pdfthai.document import Document
+from pdfthai.fonts import Catalogue
+from pdfthai.languagesdialog import LanguagesDialog
+from pdfthai.system import SYSTEM
+from pdfthai.textitem import Unit
+from pdfthai.writer import Run
+from test_ui import close_unasked, qt  # noqa: F401
+
+LINE = "บริษัท ตัวอย่างการค้า จำกัด Invoice 1,250.00"
+PATIENCE = 60   # seconds
+
+
+@pytest.fixture(autouse=True)
+def usual_languages(monkeypatch):
+    monkeypatch.setattr(languages, "reading_languages", lambda usual: list(usual))
+
+
+@pytest.fixture
+def win(qt):  # noqa: F811
+    window = ui.MainWindow(Catalogue(), load_fonts=False)
+    window.show()
+    yield window
+    window.view.cancel()
+    window.finder.stop()
+    close_unasked(window)
+
+
+@pytest.fixture
+def paper(win, tmp_path):
+    """A window with one line of text in the mode for editing."""
+    d = Document(win.cat)
+    d.set_text(0, None, [[Run(LINE, "Sarabun", 14, (0.8, 0, 0))]], (60, 100))
+    d.save(tmp_path / "a.pdf")
+    win.load(str(tmp_path / "a.pdf"))
+    win.a_select.trigger()
+    return win
+
+
+def scanned(cat, path, rule=False):
+    """A page that is nothing but a picture of Thai and English text, with a table line below and beside it."""
+    d = Document(cat)
+    d.set_text(0, None, [[Run(LINE, "Sarabun", 14)]], (60, 100))
+    d.set_text(0, None, [[Run("ผู้จัดการฝ่ายจัดซื้อ Total amount", "Sarabun", 14)]], (60, 130))
+    if rule:
+        with d.flat(0) as page:
+            page.draw_line((50, 107), (500, 107), width=0.7)
+            page.draw_line((50, 80), (50, 107), width=0.7)
+    picture = d.doc[0].get_pixmap(dpi=200)
+    with pymupdf.open() as out:
+        page = out.new_page(width=d.doc[0].rect.width, height=d.doc[0].rect.height)
+        page.insert_image(page.rect, pixmap=picture)
+        out.save(path)
+    return path
+
+
+def click(window, item_or_point, page=0):
+    view = window.view
+    x, y = item_or_point if isinstance(item_or_point, tuple) else middle(item_or_point)
+    place = view.mapFromScene(view.pages[page].mapToScene(QPointF(x, y)))
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, place)
+
+
+def middle(item):
+    x0, y0, x1, y1 = item.bbox
+    return (x0 + x1) / 2, (y0 + y1) / 2
+
+
+def word(window, text):
+    return next(item for item in window.document.text_items(0, Unit.WORD) if item.text == text)
+
+
+def type_letters(window, text, modifiers=Qt.KeyboardModifier.NoModifier):
+    for letter in text:
+        target = window.view
+        if window.view.editor:
+            window.view.editor.insert_plain(letter)
+        else:
+            window.app_send(target, QKeyEvent(QEvent.Type.KeyPress, 0, modifiers, letter))
+
+
+@pytest.fixture(autouse=True)
+def sending(qt, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ui.MainWindow, "app_send", staticmethod(qt.sendEvent), raising=False)
+
+
+def text_of(window):
+    return " ".join(window.document.page_text(0).text(0, len(window.document.page_text(0))).split())
+
+
+def wait_for(qt, condition):  # noqa: F811
+    end = time.monotonic() + PATIENCE
+    while not condition() and time.monotonic() < end:
+        qt.processEvents()
+        time.sleep(0.01)
+    assert condition()
+
+
+# -- words --------------------------------------------------------------------------
+
+def test_a_click_chooses_one_word(paper):
+    for text in ("บริษัท", "การค้า", "จำกัด", "Invoice", "1,250.00"):
+        click(paper, word(paper, text))
+        assert paper.view.selection[1].text == text
+
+
+def test_typing_replaces_the_word_where_it_was(paper):
+    old = word(paper, "Invoice")
+    behind = word(paper, "1,250.00")
+    click(paper, old)
+    type_letters(paper, "ใบกำกับภาษี")
+    paper.view.commit()
+    assert "จำกัด ใบกำกับภาษี 1,250.00" in text_of(paper)
+    new = next(item for item in paper.document.text_items(0, Unit.WORD) if abs(item.origin[0] - old.origin[0]) < 0.1)
+    run = new.lines[0][0]
+    assert (run.family, run.size) == ("Sarabun", 14) and run.color[0] == pytest.approx(0.8, abs=0.01)
+    assert new.origin[1] == pytest.approx(old.origin[1], abs=0.05)
+    assert word(paper, "1,250.00").origin[0] > behind.origin[0] + 5  # it gave way
+
+
+def test_delete_removes_only_the_word(paper):
+    click(paper, word(paper, "Invoice"))
+    QTest.keyClick(paper.view, Qt.Key.Key_Delete)
+    assert "Invoice" not in text_of(paper)
+    assert "จำกัด" in text_of(paper) and "1,250.00" in text_of(paper)
+
+
+def test_undo_and_redo(paper):
+    before = text_of(paper)
+    click(paper, word(paper, "การค้า"))
+    type_letters(paper, "ค้าขาย")
+    paper.view.commit()
+    after = text_of(paper)
+    click(paper, word(paper, "Invoice"))
+    QTest.keyClick(paper.view, Qt.Key.Key_Delete)
+    paper.undo()
+    assert text_of(paper) == after
+    paper.undo()
+    assert text_of(paper) == before
+    paper.redo()
+    assert text_of(paper) == after
+
+
+def test_escape_keeps_the_old_word(paper):
+    before = text_of(paper)
+    click(paper, word(paper, "Invoice"))
+    type_letters(paper, "xyz")
+    paper.view.cancel()
+    assert text_of(paper) == before and not paper.document.dirty
+
+
+def test_keys_of_commands_do_not_type(paper):
+    click(paper, word(paper, "Invoice"))
+    type_letters(paper, "x", Qt.KeyboardModifier.ControlModifier)
+    assert not paper.view.editor
+    type_letters(paper, "x", Qt.KeyboardModifier.AltModifier)
+    assert not paper.view.editor
+    type_letters(paper, "@", Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)  # AltGr
+    assert paper.view.editor
+
+
+def test_pasting_replaces_the_word(paper, qt):  # noqa: F811
+    qt.clipboard().setText("Receipt")
+    click(paper, word(paper, "Invoice"))
+    QTest.keyClick(paper.view, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    paper.view.commit()
+    assert "Receipt" in text_of(paper) and "Invoice" not in text_of(paper)
+
+
+def test_a_second_click_opens_the_word(paper):
+    click(paper, word(paper, "Invoice"))
+    QTest.qWait(500)  # not a double click
+    click(paper, word(paper, "Invoice"))
+    assert paper.view.editor and paper.view.editor.toPlainText() == "Invoice"
+
+
+def test_a_new_file_leaves_the_old_one_alone(paper, tmp_path, monkeypatch):
+    old = (tmp_path / "a.pdf").read_bytes()
+    offered = []
+
+    def ask(_parent, _title, start, _filter):
+        offered.append(start)
+        return str(tmp_path / "b.pdf"), ""
+    monkeypatch.setattr(ui.QFileDialog, "getSaveFileName", ask)
+    click(paper, word(paper, "Invoice"))
+    QTest.keyClick(paper.view, Qt.Key.Key_Delete)
+    assert paper.save_as()
+    assert (tmp_path / "a.pdf").read_bytes() == old
+    assert not offered[0].endswith("a.pdf")
+    with pymupdf.open(tmp_path / "b.pdf") as saved:
+        assert "Invoice" not in saved[0].get_text()
+
+
+def test_text_that_can_not_be_removed_is_covered(paper, monkeypatch):
+    monkeypatch.setattr(Document, "_remove_glyphs", lambda *_: None)
+    old = word(paper, "Invoice")
+    click(paper, old)
+    QTest.keyClick(paper.view, Qt.Key.Key_Delete)
+    assert "ค้นหาหรือคัดลอกได้" in paper.statusBar().currentMessage()
+    dots = paper.document.render(0, 2, old.bbox)[3]
+    assert min(dots) > 240  # nothing is seen there
+
+
+def test_long_text_stays_in_its_cell(win, tmp_path):
+    d = Document(win.cat)
+    d.set_text(0, None, [[Run("ราคา รวม", "Sarabun", 14)]], (60, 100))
+    with d.flat(0) as page:
+        page.draw_line((130, 80), (130, 110), width=1)
+    d.save(tmp_path / "cell.pdf")
+    win.load(str(tmp_path / "cell.pdf"))
+    win.a_select.trigger()
+    click(win, word(win, "ราคา"))
+    type_letters(win, "จำนวนเงินทั้งหมดที่ต้องจ่าย")
+    win.view.commit()
+    assert word(win, "รวม").bbox[2] < 130
+    assert "ยาวกว่าที่ว่าง" in win.statusBar().currentMessage()
+
+
+@pytest.mark.parametrize("text, wanted", [
+    ("ผู้จัดการฝ่ายจัดซื้อ", 1), ("hello world", 2), ("東京 大阪", 2), ("สวัสดีครับ", 2)])
+def test_words_of_many_languages(text, wanted):
+    parts = [part for part, *_ in thai.clusters(text)]
+    assert len([1 for a, b in thai.words(parts) if "".join(parts[a:b]).strip()]) == wanted
+
+
+# -- pictures -----------------------------------------------------------------------
+
+def read_all(win, qt):  # noqa: F811
+    wait_for(qt, lambda: win.document.is_read(0))
+
+
+def test_a_scan_is_read_and_changed(win, qt, tmp_path):  # noqa: F811
+    path = scanned(win.cat, tmp_path / "scan.pdf", rule=True)
+    win.load(str(path))
+    assert not win.document.has_text(0)
+    win.a_select.trigger()
+    read_all(win, qt)
+    line = " ".join(item.text for item in win.document.text_items(0))
+    assert "จำกัด" in line and "Total" in line and "จัดซื้อ" in line
+    old = word(win, "จำกัด")
+    rules = win.document.render(0, 2, (50, 106, 500, 108))[3]
+    click(win, old)
+    assert win.view.selection[1].text == "จำกัด"
+    type_letters(win, "มหาชน")
+    win.view.commit()
+    assert text_of(win) == "มหาชน"
+    assert win.document.render(0, 2, (50, 106, 500, 108))[3] == rules
+    assert word(win, "Total") and word(win, "Invoice")
+    win.undo()
+    assert text_of(win) == "" and word(win, "จำกัด")
+
+
+def test_delete_clears_the_picture_too(win, qt, tmp_path):  # noqa: F811
+    win.load(str(scanned(win.cat, tmp_path / "scan.pdf")))
+    win.a_select.trigger()
+    read_all(win, qt)
+    old = word(win, "Total")
+    click(win, old)
+    QTest.keyClick(win.view, Qt.Key.Key_Delete)
+    assert min(win.document.render(0, 2, old.bbox)[3]) > 230
+    assert not [item for item in win.document.text_items(0, Unit.WORD) if item.text == "Total"]
+
+
+def test_a_click_on_a_picture_beside_text(win, qt, tmp_path):  # noqa: F811
+    """The page has text of its own, so only the click makes the program read its picture."""
+    scanned(win.cat, tmp_path / "scan.pdf")
+    d = Document(win.cat, tmp_path / "scan.pdf")
+    d.set_text(0, None, [[Run("ตัวอักษรจริง", "Sarabun", 14)]], (60, 300))
+    d.save(tmp_path / "both.pdf")
+    win.load(str(tmp_path / "both.pdf"))
+    win.a_select.trigger()
+    QTest.qWait(600)
+    assert not win.finder.is_reading()
+    click(win, (70, 96))
+    wait_for(qt, lambda: win.view.selection)
+    assert win.view.selection[1].text == "บริษัท"
+
+
+def test_nothing_to_read(win, qt, tmp_path):  # noqa: F811
+    d = Document(win.cat)
+    with d.flat(0) as page:
+        page.draw_circle((200, 200), 60, color=None, fill=(0.2, 0.4, 0.8))
+    d.save(tmp_path / "circle.pdf")
+    win.load(str(tmp_path / "circle.pdf"))
+    win.a_select.trigger()
+    click(win, (200, 200))
+    wait_for(qt, lambda: "ไม่ออก" in win.statusBar().currentMessage())
+
+
+def test_closing_while_reading(win, qt, tmp_path):  # noqa: F811
+    win.load(str(scanned(win.cat, tmp_path / "scan.pdf")))
+    win.a_select.trigger()
+    wait_for(qt, win.finder.is_reading)
+    win.close_file(win.files.front)
+    QTest.qWait(300)
+    assert not win.document
+
+
+def test_a_failure_is_told(win, qt, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(languages, "file_of", lambda code: tmp_path / "missing")
+    win.load(str(scanned(win.cat, tmp_path / "scan.pdf")))
+    win.a_select.trigger()
+    wait_for(qt, lambda: "ไม่สำเร็จ" in win.statusBar().currentMessage())
+
+
+def test_a_page_that_lies_crooked():
+    picture = letters.Picture(b"\xff" * 1000 * 1400, 1000, 1400, 120)
+    assert letters.crookedness(picture) == 0
+
+
+# -- languages ----------------------------------------------------------------------
+
+def test_every_language_has_a_name():
+    try:
+        for code in ("th", "en"):
+            language.use_language(code)
+            names = [languages.name(code) for code in languages.every_code()]
+            assert len(set(names)) == len(names) > 100
+    finally:
+        language.use_language("th")
+    assert languages.every_code()[:2] == ["tha", "eng"]
+
+
+@pytest.fixture
+def store(monkeypatch, tmp_path):
+    """A place to fetch languages from; its content can be changed."""
+    content = {"data": b"letters of Lao" * 9}
+    known = {"source": "https://example.org/", "files": {"tha": [1, ""], "eng": [1, ""], "lao": [
+        len(content["data"]), hashlib.sha256(content["data"]).hexdigest()]}}
+    monkeypatch.setattr(languages, "_catalogue", lambda: known)
+    monkeypatch.setattr(languages, "folder", lambda: tmp_path / "ภาษา")
+
+    def download(url, target, progress):
+        assert url == "https://example.org/lao.traineddata"
+        target.write_bytes(content["data"])
+        return progress(len(content["data"]), len(content["data"]))
+    monkeypatch.setattr(type(SYSTEM), "download", staticmethod(download))
+    return content
+
+
+def test_fetching_a_language(store):
+    assert not languages.file_of("lao")
+    assert languages.fetch("lao", lambda done: True)
+    assert languages.file_of("lao").read_bytes() == store["data"]
+
+
+def test_a_changed_language_file_is_refused(store):
+    store["data"] = store["data"].replace(b"Lao", b"XXX")
+    with pytest.raises(OSError):
+        languages.fetch("lao", lambda done: True)
+    assert not languages.file_of("lao") and not list(languages.folder().iterdir())
+
+
+def test_choosing_languages(qt):  # noqa: F811
+    dialog = LanguagesDialog(None)
+    assert dialog.codes() == ["tha", "eng"]
+    dialog.search.setText("japan")
+    shown = [row for row in dialog._rows() if not row.isHidden()]
+    assert len(shown) == 1 and "ญี่ปุ่น" in shown[0].text()
+    shown[0].setCheckState(Qt.CheckState.Checked)
+    assert "jpn" in dialog.codes() and "MB" in dialog.need.text()
+    dialog.deleteLater()
+
+
+# -- fonts --------------------------------------------------------------------------
+
+def test_a_letter_that_no_font_has():
+    assert Catalogue().face_with("\U0001F9FF") is None
+    assert Catalogue().face_with("ก").thai

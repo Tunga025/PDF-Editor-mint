@@ -20,9 +20,6 @@ _WINDOW = {
     "ตั้งเป็นโปรแกรมเปิด PDF หลัก…": "Make this the default PDF program…",
     "อ่าน": "Read",
     "ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้ไข": "Drag to select text, click links, right-click to edit",
-    "คลิกเพื่อเลือก คลิกอีกครั้งเพื่อแก้ไข ลากเพื่อย้าย": "Click to select, click again to edit, drag to move",
-    "ตรงนี้เป็นรูปภาพหรือลายเส้น ไม่ใช่ตัวอักษร จึงแก้ไขไม่ได้ แต่ เพิ่มข้อความ ได้":
-        "This is a picture or a drawing, not text, so it can't be edited. You can still use Add text",
     "ไฟล์นี้ไม่ได้บอกว่าตรงนี้เป็นตัวอักษรอะไร โปรแกรมจึงอ่านไม่ออก แต่พิมพ์ข้อความใหม่แทนได้":
         "This file doesn't say which letters these are, so the program can't read them. You can still type new text instead",
     "ตรงนี้เป็นลายเซ็นดิจิทัล จึงแก้ไขข้อความไม่ได้": "This is a digital signature, so its text can't be edited",
@@ -88,8 +85,6 @@ _WINDOW = {
         "Text from a scan. Editing it erases the picture here and types the text anew",
     "ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน": "The font {} is not on this computer. {} will be used instead",
     "เดิม": "of this text",
-    "หน้านี้ไม่มีข้อความให้แก้ไข ถ้าเป็นไฟล์สแกน แก้ตัวอักษรเดิมไม่ได้ แต่ เพิ่มข้อความ ได้":
-        "This page has no text to edit. The letters of a scan can't be changed, but you can use Add text",
     "เอกสารใหม่": "New document",
     "เอกสารใหม่.pdf": "New document.pdf",
     "ไฟล์ล่าสุด": "Recent files",

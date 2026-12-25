@@ -16,6 +16,7 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._g_l_y_f import ROUND_XY_TO_GRID, Glyph as GlyfGlyph, GlyphComponent
 
 from . import fonts, thai
+from .mending import OWN_TAG
 
 
 @dataclass(frozen=True)
@@ -65,18 +66,14 @@ _TALL = "\u0e1b\u0e1d\u0e1f\u0e2c"
 def _itemize(cat: fonts.Catalogue, run: Run):
     """Split a run where the chosen font has no glyph and a fallback is needed."""
     main = cat.face(run.family, run.bold, run.italic)
-    back = [cat.face(fonts.DEFAULT_FAMILY, run.bold, run.italic)]
-    back += [cat.face(f, run.bold, run.italic) for f in ("Tahoma", "Segoe UI Symbol", "Segoe UI Emoji",
-                                                                "Microsoft YaHei", "Yu Gothic", "Malgun Gothic",
-                                                                "Thonburi", "Arial Unicode MS", "Apple Symbols", "PingFang SC",
-                                                                "Hiragino Sans GB", "Apple SD Gothic Neo") if f in cat.faces]
+    back = cat.face(fonts.DEFAULT_FAMILY, run.bold, run.italic)
     out = []
     for ch in run.text:
         combining = 0x0E30 < ord(ch) < 0x0E3B or 0x0E46 < ord(ch) < 0x0E4F
         if out and (combining or ch == " "):
             out[-1][1] += ch
             continue
-        face = next((f for f in [main, *back] if ord(ch) in fonts.coverage(f.path, f.index)), main)
+        face = next((f for f in (main, back) if f.has(ch)), None) or cat.face_with(ch, run.bold, run.italic) or main
         if out and out[-1][0] == face:
             out[-1][1] += ch
         else:
@@ -323,7 +320,7 @@ def _embed(doc, face: fonts.Face, codes: dict, fake_bold=False, fake_italic=Fals
     data = io.BytesIO()
     font.save(data)
 
-    tag = "".join(chr(65 + (sum(used) // 26 ** i + len(used)) % 26) for i in range(6))
+    tag = OWN_TAG + "".join(chr(65 + (sum(used) // 26 ** i + len(used)) % 26) for i in range(3))
     name = f"{tag}+{ps}"
     file_x = doc.get_new_xref()
     doc.update_object(file_x, "<</Subtype/OpenType>>" if cff else f"<</Length1 {data.tell()}>>")

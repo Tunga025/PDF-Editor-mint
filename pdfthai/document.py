@@ -14,6 +14,7 @@ import pymupdf
 from . import erasing, highlights, pagenotes, scans, signatures, thai
 from .contentfilter import differs_outside, filter_page, prepare, separate_annotations
 from .language import tr
+from .mending import extent, mended
 from .reader import PageText, search_pattern
 from .textitem import TextItem, Unit, around
 from .writer import Run, measure, wrap, write_lines
@@ -389,7 +390,7 @@ class Document:
                         rows[-1]["spans"] += spans
                         continue
                 rows.append({"block": bno, "dir": direction, "spans": spans, "note": note})
-        return rows
+        return mended(rows)
 
     def _style(self, span):
         family, exact = self.cat.match(span["font"], _font_group(span["font"]) in self._thai_fonts,
@@ -485,7 +486,7 @@ class Document:
         for row in rows[:-1] or rows:
             dx, dy = row["dir"]
             inked = [{"chars": [c]} for s in row["spans"] for c in s["chars"] if c["bbox"] and c["c"].strip()]
-            a, b = _extent(inked, dx, dy)
+            a, b = extent(inked, dx, dy)
             starts.append(a)
             ends.append(b)
             spaces = sum(r.text.count(" ") for r in row["runs"])
@@ -502,12 +503,10 @@ class Document:
             with self.flat(pno) as page:
                 data = page.get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP)
             spaced = _has_spaces(data)
-            rows = []
-            for bno, block in enumerate(data["blocks"]):
-                for direction, spans in _split_cells(block.get("lines", ()), spaced):
-                    chars = [(c["c"], tuple(c["bbox"]), s["size"]) for s in spans for c in s["chars"]]
-                    if any(c[0].strip() for c in chars):
-                        rows.append((direction, bno, chars))
+            rows = [{"block": bno, "dir": direction, "spans": spans} for bno, block in enumerate(data["blocks"])
+                    for direction, spans in _split_cells(block.get("lines", ()), spaced)
+                    if any(c["c"].strip() for s in spans for c in s["chars"])]
+            rows = [(row["dir"], row["block"], _characters(row)) for row in mended(rows)]
             self._cache[key] = PageText(rows)
         return self._cache[key]
 
@@ -937,15 +936,16 @@ def _normalize_runs(runs):
     return out
 
 
-def _extent(spans, dx, dy):
-    """Start and end of spans along the writing direction."""
-    ends = []
-    for s in spans:
-        for c in s["chars"]:
-            if c["bbox"]:
-                x0, y0, x1, y1 = c["bbox"]
-                ends += [x * dx + y * dy for x in (x0, x1) for y in (y0, y1)]
-    return min(ends), max(ends)
+def _characters(row) -> list:
+    """[(character, box, size), …] of a row. A space that is not in the file gets the box between its neighbours."""
+    chars = [(char["c"], char["bbox"], span["size"]) for span in row["spans"] for char in span["chars"]]
+    out = []
+    for n, (char, box, size) in enumerate(chars):
+        if box is None:
+            before, after = chars[n - 1][1], chars[n + 1][1]
+            box = around([(before[2], before[1], before[2], before[3]), (after[0], after[1], after[0], after[3])])
+        out.append((char, tuple(box), size))
+    return out
 
 
 def _gap(row, span):
@@ -956,7 +956,7 @@ def _gap(row, span):
     drop = (span["origin"][0] - last["origin"][0]) * -dy + (span["origin"][1] - last["origin"][1]) * dx
     if abs(drop) > 0.15 * size or abs(abs(dx) + abs(dy) - 1) > 0.01:
         return None
-    gap = _extent([span], dx, dy)[0] - _extent(row["spans"], dx, dy)[1]
+    gap = extent([span], dx, dy)[0] - extent(row["spans"], dx, dy)[1]
     return gap if -0.3 * size < gap < CELL_GAP * size else None
 
 
@@ -1102,7 +1102,7 @@ def redact(page, areas, fill=False, **what):
 
 def _is_too_thin(char, size, dx, dy) -> bool:
     """Whether the file gives a letter no width. Marks that stand on another letter never have any."""
-    a, b = _extent([{"chars": [char]}], dx, dy)
+    a, b = extent([{"chars": [char]}], dx, dy)
     return b - a < 0.05 * size and unicodedata.category(char["c"][:1] or " ")[0] in "LN"
 
 
@@ -1120,7 +1120,7 @@ def _boxes(row):
                 r |= pymupdf.Point(r.x0 + LETTER * s["size"] * dx, r.y0 + LETTER * s["size"] * dy)
             full = r if full is None else pymupdf.Rect(min(full.x0, r.x0), min(full.y0, r.y0),
                                                        max(full.x1, r.x1), max(full.y1, r.y1))
-        a, b = _extent([{"chars": chars}], dx, dy)
+        a, b = extent([{"chars": chars}], dx, dy)
         places = dict.fromkeys(tuple(c["origin"]) for c in chars if c["c"].strip() and not c.get("synthetic"))
         strips.append(Strip((dx, dy), s["size"], s["origin"][1] * dx - s["origin"][0] * dy, a, b, list(places)))
     return full, strips
@@ -1132,7 +1132,7 @@ def _thai(ch):
 
 def _font_group(name):
     # Some programs scatter one typeface over many small, nameless Type 3 fonts.
-    return "Type3" if name.startswith("Type3") else name
+    return "Type3" if name.startswith("Type3") else name.split("+")[-1]
 
 
 def _widen_sara_am(spans, dx, dy):
@@ -1145,12 +1145,12 @@ def _widen_sara_am(spans, dx, dy):
     for i, (c, size) in enumerate(chars):
         if c["c"] != "ำ":
             continue
-        a, b = _extent([{"chars": [c]}], dx, dy)
+        a, b = extent([{"chars": [c]}], dx, dy)
         if b - a > 0.2 * size:
             continue
         grow = 0.45 * size
         if i + 1 < len(chars):
-            gap = _extent([{"chars": [chars[i + 1][0]]}], dx, dy)[0] - b
+            gap = extent([{"chars": [chars[i + 1][0]]}], dx, dy)[0] - b
             if 0.2 * size < gap < 0.8 * size:
                 grow = gap
         x0, y0, x1, y1 = c["bbox"]
@@ -1177,7 +1177,7 @@ def _split_cells(lines, spaced=True):
         for s in line["spans"]:
             part = None
             for c in s["chars"]:
-                a, b = _extent([{"chars": [c]}], dx, dy)
+                a, b = extent([{"chars": [c]}], dx, dy)
                 blank = not c["c"].strip()
                 if blank and c.get("synthetic") and end is not None:
                     if spaced and b - a > CELL_GAP * s["size"] or b - a > 0.9 * s["size"]:
@@ -1209,7 +1209,7 @@ def _group_paragraphs(rows):
     groups = []
     for row in rows:
         dx, dy = row["dir"]
-        row["start"], row["end"] = _extent(row["spans"], dx, dy)
+        row["start"], row["end"] = extent(row["spans"], dx, dy)
         row["down"] = -row["origin"][0] * dy + row["origin"][1] * dx
         row["size"] = max(r.size for r in row["runs"])
         row["bold"] = all(r.bold for r in row["runs"])
