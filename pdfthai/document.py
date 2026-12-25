@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 import unicodedata
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import erasing, glyphs, highlights, pagenotes, scans, signatures, thai
+from . import celltext, erasing, glyphs, highlights, pagenotes, scans, signatures, tables, thai
 from .contentfilter import differs_outside, prepare, separate_annotations
 from .language import tr
 from .mending import extent, mended
@@ -21,6 +22,7 @@ from .writer import Run, measure, wrap, write_lines
 
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif", ".webp")
 UNDO_BYTES = 400 * 1024 * 1024
+RAISED = 0.4     # in ems; how far marks may stand from the baseline of their letters
 LETTER = 0.7     # in ems; about the width of a wide letter
 CELL_GAP = 0.22  # in ems; wider gaps without a space separate table cells
 
@@ -271,6 +273,12 @@ class Document:
                                   clip=pymupdf.Rect(clip) if clip else None)
         return pix.width, pix.height, pix.stride, bytes(pix.samples)
 
+    def gray(self, pno, scale):
+        """Draw a page in shades of grey: (width, height, stride, a byte for each dot)."""
+        with self.flat(pno) as page:
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False, colorspace=pymupdf.csGRAY)
+        return pix.width, pix.height, pix.stride, bytes(pix.samples)
+
     @contextmanager
     def _hidden(self, annotations):
         """Leave annotations out of what is drawn in the meantime. The document stays as it is."""
@@ -341,6 +349,88 @@ class Document:
         """What stands in a line from the word after on."""
         first = next(n for n, (_, char) in enumerate(chars) if char["bbox"] and tuple(char["origin"]) == tuple(after.origin))
         return self._part(row, chars, first, len(chars))
+
+    # -- tables ----------------------------------------------------------
+
+    def tables_on(self, pno) -> list[tables.Table]:
+        key = (pno, "tables")
+        if key not in self._cache:
+            turn = math.radians(-self.doc[pno].rotation)
+            upright = (round(math.cos(turn)) + 0.0, round(math.sin(turn)) + 0.0)
+            self._cache[key] = [replace(table, direction=self._reading_direction(pno, table) or upright)
+                                for table in tables.find(self, pno, upright)]
+        return self._cache[key]
+
+    def _reading_direction(self, pno, table) -> tuple | None:
+        """The way most text in a table runs, None when it has no text that runs straight."""
+        ways = Counter()
+        for row in self._read_lines(pno):
+            if any(cell.holds(*row["origin"]) for cell in table.cells):
+                ways[tuple(round(part, 2) + 0.0 for part in row["dir"])] += 1
+        straight = [way for way, _ in ways.most_common(1) if 0 in way]
+        return straight[0] if straight else None
+
+    def cells(self, pno) -> list[tables.Cell]:
+        return [cell for table in self.tables_on(pno) for cell in table.cells]
+
+    def cell_at(self, pno, point) -> tuple | None:
+        """(table, cell) under a point. In a table inside a cell that is the inner one."""
+        found = [(table, cell) for table in self.tables_on(pno) for cell in table.cells if cell.holds(*point)]
+        return min(found, key=lambda pair: pair[1].area, default=None)
+
+    def cell_text(self, pno, table, cell, style) -> celltext.CellText | None:
+        """What stands in a cell, see celltext.read."""
+        known = self._cache.setdefault((pno, "cells"), {})
+        if (cell, style) not in known:
+            is_signed = self.is_digital_signature(pno, ((cell.x0 + cell.x1) / 2, (cell.y0 + cell.y1) / 2))
+            known[cell, style] = text = None if is_signed else celltext.read(self, pno, table, cell, style)
+            for piece in text.pieces if text else ():
+                self.note_ink(pno, piece)
+        return known[cell, style]
+
+    def pieces_in(self, pno, cell, without=()) -> list[TextItem]:
+        """The lines of text in a cell, except what lies in the cells of without."""
+        def holds(x, y):
+            return cell.holds(x, y) and not any(other.holds(x, y) for other in without)
+
+        pieces = [self._piece(row, holds) for row in self._read_lines(pno)]
+        pieces += [line.within(holds) for line in self._read_in_pictures(pno)]
+        return [piece for piece in pieces if piece]
+
+    def _piece(self, row, holds) -> TextItem | None:
+        """The words of a line whose middle is where holds says yes. What is cut off goes with the letters before it."""
+        chars = [(span, char) for span in row["spans"] for char in span["chars"]]
+        words, end = [], None
+        for n, (span, char) in enumerate(chars):
+            if not char["bbox"] or not char["c"].strip():
+                end = None
+                continue
+            a, b = extent([{"chars": [char]}], *row["dir"])
+            if end is None or a - end > 0.25 * span["size"]:
+                words.append([])
+            words[-1].append(n)
+            end = b
+        own = []
+        is_own = False
+        for word in words:
+            seen = [chars[n][1]["bbox"] for n in word if chars[n][1].get("seen", True)]
+            if seen:
+                x0, y0, x1, y1 = around(seen)
+                is_own = holds((x0 + x1) / 2, (y0 + y1) / 2)
+            own += word if is_own else []
+        return self._part(row, chars, own[0], own[-1] + 1) if own else None
+
+    def set_cell(self, pno, text, paragraphs):
+        """Replace what stands in a cell with paragraphs of runs."""
+        with self.change():
+            for piece in text.pieces:
+                self._remove(pno, piece, self._snapshot())
+            lines = text.lines(self.cat, paragraphs) if any(run.text.strip() for runs in paragraphs for run in runs) else []
+            if lines:
+                with self.flat(pno) as page:
+                    for field in pagenotes.in_box(page, text.cell):
+                        pagenotes.join_to_page(page, field)
+                    write_lines(self.cat, page, [(origin, runs, 0.0) for origin, runs in lines], text.direction)
 
     def forget_text(self):
         """Read the text again next time, for instance because more fonts are known now."""
@@ -622,9 +712,10 @@ class Document:
     def _slide_glyphs(self, pno, item, shift) -> bool:
         """Move the very letters of the file, so that they keep their looks. False, and nothing changed, when that fails."""
         undamaged = self._snapshot()
+        strips = self._strips_among_others(pno, item)
         try:
             with self.flat(pno) as page:
-                moved = glyphs.move(self.doc, page, item.strips, shift)
+                moved = glyphs.move(self.doc, page, strips, shift)
         except Exception:  # MuPDF has many kinds of errors for damaged files
             moved = False
         if not moved:
@@ -693,9 +784,17 @@ class Document:
         warning, self._warning = self._warning, None
         return warning
 
+    def _strips_among_others(self, pno, item) -> list:
+        """The strips of item, which know the letters of other texts that stand almost on their baselines."""
+        own = {tuple(place) for strip in item.strips for place in strip.origins}
+        others = {tuple(char["origin"]) for row in self._read_lines(pno) for span in row["spans"] for char in span["chars"]} - own
+        return [replace(strip, foreign=[place for place in others if abs(strip.above(*place)) < 0.5 * strip.size])
+                for strip in item.strips]
+
     def _remove_glyphs(self, pno, item):
+        strips = self._strips_among_others(pno, item)
         with self.flat(pno) as page:
-            if not glyphs.drop(self.doc, page, item.strips):
+            if not glyphs.drop(self.doc, page, strips):
                 # Drawn in a way that the glyphs could not be told apart: clear the places instead.
                 redact(page, [r for s in item.strips for r in s.areas()], images=pymupdf.PDF_REDACT_IMAGE_NONE,
                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_REMOVE)
@@ -744,6 +843,7 @@ class Document:
     def _forget_items(self, pno):
         for unit in Unit:
             self._cache.pop((pno, unit), None)
+        self._cache.pop((pno, "cells"), None)
 
     def shades(self, pno) -> scans.Shades:
         """How the page looks now."""
@@ -778,11 +878,11 @@ class Document:
         item.paragraphs = [[replace(run, color=color) for run in runs] for runs in item.paragraphs]
         item.inked = True
 
-    def background(self, pno, box):
-        """The page colour (0 to 255) around box, so that covering it does not leave a patch."""
+    def background(self, pno, box, away=3):
+        """The page colour (0 to 255) so many points around box, so that covering it does not leave a patch."""
         width, height, _ = self.geometry(pno)
         x0, y0, x1, y1 = box
-        clip = (max(0, x0 - 3), max(0, y0 - 3), min(width, x1 + 3), min(height, y1 + 3))
+        clip = (max(0, x0 - away), max(0, y0 - away), min(width, x1 + away), min(height, y1 + away))
         if clip[2] - clip[0] < 1 or clip[3] - clip[1] < 1:
             return 255, 255, 255
         w, h, stride, data = self.render(pno, 1.0, clip)
@@ -991,18 +1091,34 @@ class Strip:
     start: float       # extent along the writing direction
     end: float
     origins: list      # where each character starts
+    foreign: list | None = None  # where letters of other texts close to the baseline start, if that is known
 
     def owns(self, x, y, dx, dy, size):
         """Whether a glyph at (x, y), written towards (dx, dy), belongs to this text."""
         if abs(size - self.size) > 0.03 * self.size:
             return False
         near = 0.03 * self.size
-        if any(abs(x - a) < near and abs(y - b) < near for a, b in self.origins):
+
+        def is_one_of(places):
+            return any(abs(x - a) < near and abs(y - b) < near for a, b in places)
+
+        if is_one_of(self.origins):
             return True
         # Glyphs that the file gives no text for, such as the second half of SARA AM.
         ux, uy = self.direction
-        return (abs(dx - ux) + abs(dy - uy) < 0.03 and abs(y * ux - x * uy - self.base) < 0.1 * self.size
-                and self.start - near <= x * ux + y * uy < self.end - near)
+        along, away = x * ux + y * uy, abs(self.above(x, y))
+        if abs(dx - ux) + abs(dy - uy) >= 0.03 or along < self.start - near:
+            return False
+        if away < 0.1 * self.size and along < self.end - near:
+            return True
+        # Marks that are raised, or stand behind the last letter.
+        return (self.foreign is not None and away < RAISED * self.size and along < self.end + 0.1 * self.size
+                and not is_one_of(self.foreign))
+
+    def above(self, x, y) -> float:
+        """How far a place is from the baseline."""
+        ux, uy = self.direction
+        return self.base - (y * ux - x * uy)
 
     def areas(self):
         """Thin areas through the body of the letters, so that tight neighbouring lines are left alone."""

@@ -13,7 +13,15 @@ from .writer import Run
 DPI = 300               # what the reader of letters likes best
 MOST_DOTS = 30_000_000
 LEVEL = 0.003           # a slope that small is none
+EDGE = 60               # a step in brightness, of 255, that belongs to a letter or a line
 SHADE_SCALE = 1.5       # how finely it is checked whether read letters are still there
+
+
+def is_scan(document, pno) -> bool:
+    """Whether the page is one large picture, in which text, lines and watermarks cannot be told apart."""
+    page = document.doc[pno]
+    sheet = page.rect
+    return any(abs(pymupdf.Rect(i["bbox"]) * page.rotation_matrix & sheet) > 0.7 * abs(sheet) for i in page.get_image_info())
 
 
 @dataclass
@@ -107,6 +115,11 @@ class ReadLine:
             item.rest = partial(self._item, self.words_read[n + 1:], Unit.LINE)
         return out
 
+    def within(self, holds) -> TextItem | None:
+        """The words whose middle is where holds says yes, as one item."""
+        words = [word for word in self.words_read if holds((word.box[0] + word.box[2]) / 2, (word.box[1] + word.box[3]) / 2)]
+        return self._item(words, Unit.LINE) if words else None
+
     def _item(self, words, unit) -> TextItem:
         text = words[0].text + "".join(" " * word.spaced + word.text for word in words[1:])
         boxes, runs = [word.box for word in words], [replace(self.style, text=text)]
@@ -133,6 +146,13 @@ class Shades:
         x0, x1 = max(0, x0), min(self.width, x1 + 1)
         return b"".join(self.dots[y * self.stride + 3 * x0:y * self.stride + 3 * x1]
                         for y in range(max(0, y0), min(self.height, y1 + 1)))
+
+
+    def is_plain(self, box) -> bool:
+        """Whether there is nothing in a box but its colour, which may change slowly."""
+        x0, y0, x1, y1 = (int(v * SHADE_SCALE) for v in box)
+        rows = [self.dots[y * self.stride + 3 * x0 + 1:y * self.stride + 3 * x1:3] for y in range(max(0, y0), min(self.height, y1))]
+        return not any(abs(a - b) > EDGE for row in rows for a, b in zip(row, row[1:]))
 
 
 def flat_below(words) -> list:

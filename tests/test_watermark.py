@@ -5,6 +5,7 @@ import pytest
 from pdfthai import watermark
 from pdfthai.document import Document, NotAllowed
 from pdfthai.fonts import Catalogue
+from pdfthai.scans import is_scan
 
 CAT = Catalogue()
 
@@ -127,7 +128,7 @@ def test_scan_is_recognised(tmp_path):
     d.new_page().insert_image((0, 0, 595, 842), pixmap=picture(alpha=False), keep_proportion=False)
     d.save(tmp_path / "s.pdf")
     s = Document(CAT, tmp_path / "s.pdf")
-    assert not watermark.find(s) and watermark.is_scan(s, 0)
+    assert not watermark.find(s) and is_scan(s, 0)
 
 
 def test_protected_file_is_respected(tmp_path):

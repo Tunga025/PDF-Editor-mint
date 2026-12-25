@@ -4,7 +4,7 @@ import json
 import re
 import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
@@ -14,6 +14,7 @@ from .system import SYSTEM
 from .system.base import UpdateError
 
 LARGEST = 300_000_000   # bytes; no version of the program is near this
+LONGEST_NEWS = 200      # letters
 FOLDER = "PDFEditorMint-update"
 
 
@@ -23,6 +24,10 @@ class Release:
     url: str
     sha256: str
     size: int
+    news: dict = field(default_factory=dict, compare=False)     # {language: a line or two on what is new}
+
+    def news_in(self, language) -> str:
+        return self.news.get(language) or self.news.get("en", "")
 
     @property
     def is_newer(self):
@@ -33,11 +38,18 @@ def _numbers(version):
     return tuple(int(part) for part in version.split("."))
 
 
+def _read_news(told) -> dict:
+    """What is new, if the page tells it. It is only shown, so anything odd is left out."""
+    texts = told.items() if isinstance(told, dict) else ()
+    return {language: " ".join(text.split())[:LONGEST_NEWS] for language, text in texts if isinstance(text, str)}
+
+
 def read_release(text) -> Release:
     """Read what the download page announces. Only files from our own page are accepted."""
     try:
         told = json.loads(text)
-        release = Release(str(told["version"]), str(told["url"]), str(told["sha256"]).lower(), int(told["size"]))
+        release = Release(str(told["version"]), str(told["url"]), str(told["sha256"]).lower(), int(told["size"]),
+                          _read_news(told.get("news")))
     except (ValueError, KeyError, TypeError) as error:
         raise UpdateError("the announcement cannot be read") from error
     sound = (re.fullmatch(r"\d{1,4}(\.\d{1,4}){1,3}", release.version)
