@@ -58,12 +58,16 @@ def add_python(package):
                 put(z, name, STAGE / "lib" / "std" / rel[4:])
 
 
+# PNG and BMP pictures need none. JPG and WebP are what photos of signatures are.
+PLUGINS = {"plugins/platforms/qwindows.dll", "plugins/styles/qmodernwindowsstyle.dll", "plugins/imageformats/qico.dll",
+           "plugins/imageformats/qjpeg.dll", "plugins/imageformats/qwebp.dll"}
+
+
 def wanted(name):
     if name.startswith("PySide6/"):
         rel = name[8:]
         if rel.startswith("plugins/"):
-            return rel in ("plugins/platforms/qwindows.dll", "plugins/styles/qmodernwindowsstyle.dll",
-                           "plugins/imageformats/qico.dll")
+            return rel in PLUGINS
         if "/" in rel:
             return False
         if rel in ("__init__.py", "_config.py", "_git_pyside_version.py", "pyside6.abi3.dll"):
@@ -90,6 +94,9 @@ def add_wheels(wheels):
                         put(z, name, STAGE / "licenses" / wheel.name.split("-")[0] / name.rsplit("/", 1)[-1])
                 elif ".data/" not in name and wanted(name):
                     put(z, name, STAGE / "lib" / "site" / name)
+    missing = [plugin for plugin in PLUGINS if not (STAGE / "lib" / "site" / "PySide6" / plugin).exists()]
+    if missing:
+        raise SystemExit(f"Qt no longer has {', '.join(missing)}")
 
 
 def add_app():

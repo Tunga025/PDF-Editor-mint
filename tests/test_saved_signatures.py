@@ -1,5 +1,7 @@
 """Pictures of signatures without what is around the ink, and signatures that are remembered."""
 import random
+import re
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPointF, Qt
@@ -7,6 +9,7 @@ from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPat
 from PySide6.QtWidgets import QMessageBox
 
 from pdfthai import savedsignatures
+from pdfthai.messages import PICTURE_FILTER
 from pdfthai.paper import trimmed, without_paper
 from pdfthai.signature import SignatureDialog
 from test_tools_ui import answer, five  # noqa: F401 (fixture)
@@ -150,3 +153,11 @@ def test_goes_on_when_it_cannot_be_remembered(five, monkeypatch, no_signatures_y
     answer(monkeypatch, SignatureDialog, lambda d: (d.sources.setCurrentIndex(1), d.typed.name.setText("สมชาย")))
     _sign(five)
     assert len(said) == 1 and five.view.placement
+
+
+def test_the_windows_program_can_open_every_picture_it_offers():
+    build = (Path(__file__).resolve().parent.parent / "packaging" / "windows" / "build.py").read_text("utf-8")
+    built_in = {"png", "bmp"}
+    plugin = {"jpg": "qjpeg", "jpeg": "qjpeg", "webp": "qwebp"}
+    offered = set(re.findall(r"\*\.(\w+)", PICTURE_FILTER)) - built_in
+    assert offered <= set(plugin) and all(f"imageformats/{plugin[kind]}.dll" in build for kind in offered)
