@@ -1,0 +1,34 @@
+"""Windows 10 and 11."""
+import os
+from pathlib import Path
+
+from .base import NAME, System
+
+
+class Windows(System):
+    can_choose_default_program = True
+
+    def font_folders(self):
+        folders = [Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"]
+        if os.environ.get("LOCALAPPDATA"):
+            folders.append(Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Windows" / "Fonts")
+        return folders
+
+    def log_folder(self):
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PDFThai" / "PDFThai"
+
+    def show_start_error(self, text):
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, f"เปิดโปรแกรมไม่สำเร็จ\n\n{text}", NAME, 0x10)
+        return True
+
+    def create_application(self, arguments):
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PDFThai.Editor")
+        return super().create_application(arguments)
+
+    def choose_default_program(self, window):
+        """Windows lets only the person choose; open its page for that."""
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(window, NAME, "หน้าตั้งค่าของ Windows จะเปิดขึ้น\nค้นหา .pdf ในหน้านั้น แล้วเลือก PDF ไทย")
+        os.startfile("ms-settings:defaultapps")

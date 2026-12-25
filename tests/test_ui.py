@@ -349,7 +349,7 @@ def test_print_dialog_pages(win, monkeypatch):
         d._go()
         return d.pages
     assert pages(lambda d: None) == [0, 1, 2, 3, 4, 5]
-    assert pages(lambda d: d.this.setChecked(True)) == [2]
+    assert pages(lambda d: d.scope.this.setChecked(True)) == [2]
     assert pages(lambda d: None, [1, 4]) == [1, 4]
 
     def some(text):

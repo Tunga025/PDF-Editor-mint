@@ -4,13 +4,15 @@ Four kinds are recognised: parts that the file itself names as a watermark, larg
 slanted or pale text, see-through or repeated pictures, and pale letters drawn as shapes.
 A watermark that is part of a scanned picture cannot be told apart from the page.
 """
+import math
 import re
 from dataclasses import dataclass, field
 
 import pymupdf
 
 from . import thai
-from .document import _boxes, _drop_glyphs
+from .contentfilter import filter_page, prepare, tokens
+from .document import _boxes, _drop_glyphs, whole
 
 NAMED, NOTE, TEXT, PICTURE, SHAPE = "named", "note", "text", "picture", "shape"
 _WORD = re.compile(rb"watermark", re.I)
@@ -27,43 +29,13 @@ class Mark:
 
 # -- parts named as watermarks in the page's drawing ----------------------------
 
-_TOKEN = re.compile(rb"""
-    (?P<skip>[\s\x00]+|%[^\r\n]*) |
-    (?P<open><<|\[) | (?P<close>>>|\]) |
-    (?P<hex><[0-9A-Fa-f\s]*>) |
-    (?P<string>\() |
-    (?P<name>/[^\s\x00()<>\[\]{}/%]*) |
-    (?P<word>[^\s\x00()<>\[\]{}/%]+) |
-    (?P<other>.)""", re.X | re.S)
-
-
-def _tokens(data):
-    """Yield (kind, start, end) for a content stream."""
-    pos = 0
-    while pos < len(data):
-        m = _TOKEN.match(data, pos)
-        kind, start, pos = m.lastgroup, pos, m.end()
-        if kind == "skip":
-            continue
-        if kind == "string":
-            depth = 1
-            while pos < len(data) and depth:
-                c = data[pos]
-                pos += 2 if c == 0x5C else 1
-                depth += (c == 0x28) - (c == 0x29)
-        yield kind, start, pos
-        if kind == "word" and data[start:pos] == b"ID":  # the raw bytes of an inline picture
-            end = re.compile(rb"[\s\x00]EI(?=[\s\x00]|$)").search(data, pos)
-            pos = end.end() if end else len(data)
-
-
 def _named_sections(doc, page):
     """[(start, end), ...] of the marked sections that are watermarks, in the page's contents."""
     data = page.read_contents()
     if b"BDC" not in data:
         return data, []
     found, stack, args = [], [], []
-    for kind, a, b in _tokens(data):
+    for kind, a, b in tokens(data):
         if kind != "word" or data[a:b] in (b"true", b"false", b"null") or data[a:a + 1] in b"+-.0123456789":
             args.append((a, b))
             continue
@@ -111,7 +83,7 @@ def _plain(match):
 
 
 def _balanced(data):
-    words = [data[a:b] for kind, a, b in _tokens(data) if kind == "word"]
+    words = [data[a:b] for kind, a, b in tokens(data) if kind == "word"]
     return words.count(b"q") == words.count(b"Q") and words.count(b"BT") == words.count(b"ET")
 
 
@@ -128,6 +100,7 @@ def _cut_sections(doc, page):
     doc.update_object(xref, "<<>>")
     doc.update_stream(xref, b"\n".join(out), new=True)
     page.set_contents(xref)
+    prepare(doc, page)
     page.clean_contents()  # lets go of the pictures and fonts that only the watermark used
     return True
 
@@ -147,7 +120,7 @@ def find(document, progress=lambda done: True) -> list[Mark]:
         if _named_sections(doc, page)[1]:
             _add(marks, (NAMED,), "ลายน้ำที่ระบุไว้ในไฟล์", pno, True)
     if (NAMED,) in marks:  # look for the other kinds in what is left
-        clean = pymupdf.open("pdf", doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE))
+        clean = pymupdf.open("pdf", whole(doc))
         for pno in marks[(NAMED,)].places:
             _cut_sections(clean, clean[pno])
     loose = {}
@@ -178,10 +151,10 @@ def _judge(kind, often, traits):
     if kind == PICTURE:
         if traits["whole"] and not traits["clear"]:
             return None  # a scan or a page background
-        if often and traits["over"]:
-            return True
-        return False if traits["clear"] and traits["over"] else None
-    return True if often and traits["over"] else False if traits["over"] else None
+        if not traits["over"] or not (often or traits["clear"]):
+            return None
+        return often and traits["clear"]  # a solid picture on every page may well be decoration
+    return (often and traits["slanted"]) if traits["over"] else None
 
 
 def _add(marks, key, label, pno, what):
@@ -280,7 +253,23 @@ def _look_at_shapes(page, pno, sheet, boxes, loose):
         if letters < 12 or abs(box) < 0.05 * abs(sheet) or not _central(box, sheet):
             continue
         key = SHAPE, fill, clear, *(round(v / 4) for v in box)
-        _collect(loose, key, "ตัวอักษรหรือลวดลายสีจาง", pno, [r for d in drawings for r in _pieces(d["items"])], {"over": _over(box, boxes)})
+        pieces = [r for d in drawings for r in _pieces(d["items"])]
+        traits = {"over": _over(box, boxes), "slanted": _on_a_slant(pieces)}
+        _collect(loose, key, "ตัวอักษรหรือลวดลายสีจาง", pno, pieces, traits)
+
+
+def _on_a_slant(pieces) -> bool:
+    """Whether the outlines follow each other along a slanted line, as the letters of a watermark do."""
+    if len(pieces) < 4:
+        return False
+    xs, ys = [(r.x0 + r.x1) / 2 for r in pieces], [(r.y0 + r.y1) / 2 for r in pieces]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    xx, yy = sum((x - mx) ** 2 for x in xs), sum((y - my) ** 2 for y in ys)
+    xy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    angle = 0.5 * math.atan2(2 * xy, xx - yy)
+    spread = math.hypot(xx - yy, 2 * xy)
+    along, across = (xx + yy + spread) / 2, (xx + yy - spread) / 2
+    return min(abs(math.sin(angle)), abs(math.cos(angle))) > 0.15 and across < 0.1 * along
 
 
 def _pieces(items):
@@ -350,6 +339,4 @@ def remove_from_page(doc, page, marks, pno):
     to_pdf = ~page.transformation_matrix
     pictures, shapes = ([pymupdf.Rect(r) * to_pdf for k, what in here if k == kind for r in what] for kind in (PICTURE, SHAPE))
     if pictures or shapes:
-        options = pymupdf._make_PdfFilterOptions(recurse=1, instance_forms=1, sanitize=1,
-                                                 sopts=_ShapeFilter(pictures, shapes))
-        pymupdf.mupdf.pdf_filter_page_contents(pymupdf._as_pdf_document(doc), pymupdf._as_pdf_page(page), options)
+        filter_page(doc, page, _ShapeFilter(pictures, shapes))
