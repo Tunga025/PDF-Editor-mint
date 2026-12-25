@@ -5,15 +5,18 @@ import re
 import tempfile
 import unicodedata
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 
 import pymupdf
 
-from . import highlights, pagenotes, signatures, thai
-from .contentfilter import differs_outside, filter_page, prepare, separate_annotations
+from . import erasing, glyphs, highlights, pagenotes, scans, signatures, thai
+from .contentfilter import differs_outside, prepare, separate_annotations
 from .language import tr
+from .mending import extent, mended
 from .reader import PageText, search_pattern
+from .textitem import TextItem, Unit, around
 from .writer import Run, measure, wrap, write_lines
 
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif", ".webp")
@@ -31,29 +34,6 @@ class PasswordNeeded(Exception):
 
 class NotAllowed(Exception):
     pass
-
-
-@dataclass
-class TextItem:
-    """A piece of text on a page: one line, or a paragraph of several lines."""
-    bbox: tuple                 # unrotated page coordinates
-    origin: tuple               # baseline start of the first line
-    direction: tuple
-    lines: list                 # [[Run, ...], ...]
-    strips: list                # Strip objects that tell which glyphs belong to this item
-    substituted: tuple = ()     # original font names that are not available here
-    leading: float = 0.0
-    indent: float = 0.0         # extra space before the first line of a paragraph
-    width: float = 0.0          # wrap width; 0 for a single line
-    paragraphs: list = field(default_factory=list)
-    hidden: bool = False        # invisible text over a scanned picture
-    justified: float = 0.0      # width that the lines fill, 0 when not justified
-    seen: tuple = ()            # the part of bbox that is not cut off, empty when nothing is seen
-    note: int = 0               # the xref of the form field or note that holds the text, 0 for the page itself
-
-    @property
-    def text(self) -> str:
-        return "\n".join("".join(r.text for r in line) for line in self.lines)
 
 
 def open_pdf(path, password=None) -> pymupdf.Document:
@@ -171,6 +151,8 @@ class Document:
         self._next = 1
         self._cache = {}
         self._warning = None
+        self._read = {}  # {xref of a page: lines read from its pictures}
+        self._read_whole = {}   # {page xref: how the page looked when all of it was read}
 
     # -- change tracking -------------------------------------------------
 
@@ -201,7 +183,7 @@ class Document:
             raise NotAllowed(str(self.path))
         before = self._snapshot()
         try:
-            yield
+            yield before
         except BaseException:
             self._restore(before)
             raise
@@ -255,7 +237,7 @@ class Document:
         return self.doc.page_count
 
     @contextmanager
-    def _flat(self, pno):
+    def flat(self, pno):
         """A page with its rotation switched off; all coordinates here are unrotated."""
         page = self.doc[pno]
         separate_annotations(page)
@@ -275,7 +257,7 @@ class Document:
 
     def geometry(self, pno):
         """(width, height, rotation) with width and height before rotation."""
-        with self._flat(pno) as page:
+        with self.flat(pno) as page:
             size = page.rect
         return size.width, size.height, self.doc[pno].rotation
 
@@ -284,7 +266,7 @@ class Document:
         hidden = [without.xref] if without else []
         if not highlights:
             hidden += [mark.xref for mark in self.highlights(pno)]
-        with self._flat(pno) as page, self._hidden(hidden):
+        with self.flat(pno) as page, self._hidden(hidden):
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False,
                                   clip=pymupdf.Rect(clip) if clip else None)
         return pix.width, pix.height, pix.stride, bytes(pix.samples)
@@ -303,13 +285,62 @@ class Document:
 
     # -- reading text ----------------------------------------------------
 
-    def text_items(self, pno, paragraphs=False):
-        key = (pno, paragraphs)
+    def text_items(self, pno, unit=Unit.LINE) -> list[TextItem]:
+        """What a click can choose on a page: the texts of the file, and those that were read from its pictures."""
+        key = (pno, Unit(unit))
         if key not in self._cache:
             lines = self._read_lines(pno)
-            self._cache[pno, False] = [self._item([ln]) for ln in lines]
-            self._cache[pno, True] = [self._item(g) for g in _group_paragraphs(lines)]
+            read = self._read_in_pictures(pno)
+            self._cache[pno, Unit.LINE] = [self._item([ln]) for ln in lines] + [line.item() for line in read]
+            self._cache[pno, Unit.PARAGRAPH] = [self._item(g) for g in _group_paragraphs(lines)] + [line.item() for line in read]
+            self._cache[pno, Unit.WORD] = ([word for ln in lines for word in self._words(ln)]
+                                           + [word for line in read for word in line.words()])
         return self._cache[key]
+
+    def _words(self, row) -> list[TextItem]:
+        """The words of one line of the file."""
+        chars = [(span, char) for span in row["spans"] for char in span["chars"]]
+        clusters = thai.clusters([char["c"] for _, char in chars])
+        out = []
+        for first, end in thai.words([text for text, *_ in clusters]):
+            word = self._part(row, chars, clusters[first][1], clusters[end - 1][2])
+            if word:
+                out.append(word)
+        for word, after in zip(out, out[1:]):
+            word.rest = partial(self._rest_of_line, row, chars, after)
+        return out
+
+    def _part(self, row, chars, first, end) -> TextItem | None:
+        """The characters from first to end of a line as an item of their own."""
+        spans = []
+        for span, char in chars[first:end]:
+            if not spans or spans[-1]["of"] is not span:
+                spans.append({**span, "of": span, "chars": [], "origin": char.get("origin", span["origin"])})
+            spans[-1]["chars"].append(char)
+        spans = [span for span in spans if any(char["bbox"] for char in span["chars"])]
+        runs, missing = self._runs(spans, row["ratios"])
+        if not spans or not any(run.text.strip() for run in runs):
+            return None
+        part = {**row, "spans": spans, "runs": runs, "missing": missing, "space": False, "origin": tuple(spans[0]["origin"])}
+        item = self._item([part])
+        item.unit = Unit.WORD
+        self._stop_before(item, next((char for _, char in chars[end:] if char["bbox"] and char["c"].strip()), None))
+        return item
+
+    @staticmethod
+    def _stop_before(item, following):
+        """Letters often reach a little into the next one, which must not be taken for a part of this word."""
+        if following is None or not item.strips:
+            return
+        dx, dy = item.direction
+        x, y = following["origin"]
+        last = item.strips[-1]
+        last.end = max(last.start, min(last.end, x * dx + y * dy - 0.001 + 0.03 * last.size))
+
+    def _rest_of_line(self, row, chars, after) -> TextItem:
+        """What stands in a line from the word after on."""
+        first = next(n for n, (_, char) in enumerate(chars) if char["bbox"] and tuple(char["origin"]) == tuple(after.origin))
+        return self._part(row, chars, first, len(chars))
 
     def forget_text(self):
         """Read the text again next time, for instance because more fonts are known now."""
@@ -319,7 +350,13 @@ class Document:
         return bool(self.text_items(pno))
 
     def _read_lines(self, pno):
-        with self._flat(pno) as page:
+        key = (pno, "lines")
+        if key not in self._cache:
+            self._cache[key] = self._lines_of_file(pno)
+        return self._cache[key]
+
+    def _lines_of_file(self, pno):
+        with self.flat(pno) as page:
             text = _drawn_text(page)
             rows = self._rows(text.extractRAWDICT()) + self._rows(_lines_without_width(text))
             _note_what_is_seen(rows, _drawn_text(page, pymupdf.mupdf.FZ_STEXT_CLIP | pymupdf.TEXT_ACCURATE_BBOXES))
@@ -330,6 +367,7 @@ class Document:
                             if any("ก" <= c["c"] <= "๛" or "\uf700" <= c["c"] <= "\uf71a" for c in s["chars"])}
         ratios = self._size_ratios(rows)
         for row in rows:
+            row["ratios"] = ratios
             row["runs"], row["missing"] = self._runs(row["spans"], ratios)
             row["space"] = row["spans"][-1]["chars"][-1]["c"].isspace()
             row["origin"] = tuple(row["spans"][0]["origin"])
@@ -352,7 +390,7 @@ class Document:
                         rows[-1]["spans"] += spans
                         continue
                 rows.append({"block": bno, "dir": direction, "spans": spans, "note": note})
-        return rows
+        return mended(rows)
 
     def _style(self, span):
         family, exact = self.cat.match(span["font"], _font_group(span["font"]) in self._thai_fonts,
@@ -415,7 +453,8 @@ class Document:
                         tuple(dict.fromkeys(f for r in rows for f in r["missing"])))
         size = max(r.size for r in first["runs"])
         item.note = first["note"]
-        item.seen = _around([c["bbox"] for r in rows for s in r["spans"] for c in s["chars"]
+        item.unit = Unit.PARAGRAPH if len(rows) > 1 else Unit.LINE
+        item.seen = around([c["bbox"] for r in rows for s in r["spans"] for c in s["chars"]
                              if c["bbox"] and c.get("seen", True)])
         item.leading = size * 1.4
         item.paragraphs = item.lines
@@ -447,7 +486,7 @@ class Document:
         for row in rows[:-1] or rows:
             dx, dy = row["dir"]
             inked = [{"chars": [c]} for s in row["spans"] for c in s["chars"] if c["bbox"] and c["c"].strip()]
-            a, b = _extent(inked, dx, dy)
+            a, b = extent(inked, dx, dy)
             starts.append(a)
             ends.append(b)
             spaces = sum(r.text.count(" ") for r in row["runs"])
@@ -461,15 +500,13 @@ class Document:
     def page_text(self, pno) -> PageText:
         key = (pno, "text")
         if key not in self._cache:
-            with self._flat(pno) as page:
+            with self.flat(pno) as page:
                 data = page.get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP)
             spaced = _has_spaces(data)
-            rows = []
-            for bno, block in enumerate(data["blocks"]):
-                for direction, spans in _split_cells(block.get("lines", ()), spaced):
-                    chars = [(c["c"], tuple(c["bbox"]), s["size"]) for s in spans for c in s["chars"]]
-                    if any(c[0].strip() for c in chars):
-                        rows.append((direction, bno, chars))
+            rows = [{"block": bno, "dir": direction, "spans": spans} for bno, block in enumerate(data["blocks"])
+                    for direction, spans in _split_cells(block.get("lines", ()), spaced)
+                    if any(c["c"].strip() for s in spans for c in s["chars"])]
+            rows = [(row["dir"], row["block"], _characters(row)) for row in mended(rows)]
             self._cache[key] = PageText(rows)
         return self._cache[key]
 
@@ -481,7 +518,7 @@ class Document:
         """[(rectangle, page number or None, web address or None), ...]"""
         key = (pno, "links")
         if key not in self._cache:
-            with self._flat(pno) as page:
+            with self.flat(pno) as page:
                 found = page.get_links()
             out = []
             for ln in found:
@@ -496,7 +533,7 @@ class Document:
     def signatures(self, pno) -> list[signatures.Signature]:
         key = (pno, "signatures")
         if key not in self._cache:
-            with self._flat(pno) as page:
+            with self.flat(pno) as page:
                 self._cache[key] = signatures.read(page)
         return self._cache[key]
 
@@ -507,7 +544,7 @@ class Document:
     def highlights(self, pno) -> list[highlights.Highlight]:
         key = (pno, "highlights")
         if key not in self._cache:
-            with self._flat(pno) as page:
+            with self.flat(pno) as page:
                 self._cache[key] = highlights.read(page)
         return self._cache[key]
 
@@ -534,9 +571,15 @@ class Document:
                 last = width and n == len(broken) - 1
                 lines.append((size, first, ln, 0.0 if last or not full else full - first))
                 first = 0.0
-        with self.change():
+        with self.change() as before:
+            stays = item is not None and target is None and tuple(origin) == tuple(item.origin) and len(lines) == 1
+            after, fits = self._following(pno, item, lines[0][2]) if stays and item.unit == Unit.WORD else (None, True)
             if item:
-                self._remove(pno, item)
+                self._remove(pno, item, before)
+            if after:
+                self._move_along(pno, *after)
+            if not fits and not self._warning:
+                self._warning = tr("ข้อความใหม่ยาวกว่าที่ว่างในบรรทัด ลองลดขนาดตัวอักษรหรือใช้คำที่สั้นลง")
             down, placed = 0.0, []
             for i, (size, shift, runs, fill) in enumerate(lines):
                 if i:
@@ -545,34 +588,103 @@ class Document:
                     dx, dy = direction
                     placed.append(((origin[0] + shift * dx - down * dy, origin[1] + shift * dy + down * dx), runs, fill))
             if placed:
-                with self._flat(pno if target is None else target) as page:
+                with self.flat(pno if target is None else target) as page:
                     write_lines(self.cat, page, placed, direction)
 
+    def _following(self, pno, item, runs) -> tuple:
+        """What has to give way when a word gets new runs, and whether there is room for them.
+
+        The first is (what stands behind the word in its line, how far that has to move), None when it can stay.
+        """
+        rest = item.rest() if item.rest else None
+        size = max((run.size for run in item.lines[0]), default=1)
+        step = measure(self.cat, runs) - (_length(item) if item.strips else measure(self.cat, item.lines[0]))
+        if abs(step) <= 0.12 * size:
+            return None, True
+        room = erasing.free_room(self, pno, rest or item, step) if step > 0 else step
+        return (rest, room) if rest else None, room > step - 0.12 * size
+
+    def _move_along(self, pno, rest, step):
+        """Move the rest of a line along the line."""
+        dx, dy = rest.direction
+        shift = step * dx, step * dy
+        if rest.places:
+            self._slide_picture(pno, rest, shift)
+            return
+        rest = self._joined(pno, rest) if rest.note else rest
+        if not rest.hidden and self._slide_glyphs(pno, rest, shift):
+            return
+        self._remove(pno, rest, self._snapshot())
+        origin = rest.origin[0] + shift[0], rest.origin[1] + shift[1]
+        with self.flat(pno) as page:
+            write_lines(self.cat, page, [(origin, rest.lines[0], rest.justified and _length(rest))], rest.direction)
+
+    def _slide_glyphs(self, pno, item, shift) -> bool:
+        """Move the very letters of the file, so that they keep their looks. False, and nothing changed, when that fails."""
+        undamaged = self._snapshot()
+        try:
+            with self.flat(pno) as page:
+                moved = glyphs.move(self.doc, page, item.strips, shift)
+        except Exception:  # MuPDF has many kinds of errors for damaged files
+            moved = False
+        if not moved:
+            self._restore(undamaged)
+        self._cache.clear()
+        return moved
+
     def delete_text(self, pno, item):
-        with self.change():
-            self._remove(pno, item)
+        with self.change() as before:
+            self._remove(pno, item, before)
 
     def move_text(self, pno, item, target, origin, direction):
         """Move item to another page."""
         self.set_text(pno, item, item.paragraphs, origin, direction, item.width, item.leading, item.indent, target)
 
-    def _remove(self, pno, item):
-        """Take the text of item off the page, and note when that changed anything else."""
+    def _remove(self, pno, item, undamaged):
+        """Take the text of item off the page, and note when that changed anything else.
+
+        undamaged is what the document can be put back to when the text can't be removed.
+        """
+        if item.places:
+            covers_text = any(other.is_unreadable and _overlap(other.bbox, item.bbox) for other in self.text_items(pno))
+            erasing.clear(self, pno, item.places, item.places, covers_text, self._lines_around(pno, item))
+            return
         before = self.render(pno, 1.0)
-        if item.note:
-            item = self._joined(pno, item)
-        self._remove_glyphs(pno, item)
+        try:
+            item = self._joined(pno, item) if item.note else item
+            self._remove_glyphs(pno, item)
+            gone = not self._is_still_there(pno, item)
+        except Exception:  # MuPDF has many kinds of errors for damaged files
+            self._restore(undamaged)
+            gone = False
+        if not gone:
+            erasing.cover(self, pno, [item.seen or item.bbox])
+            self._warning = tr("ลบข้อความเดิมออกจากไฟล์ไม่ได้ จึงปิดทับไว้ ข้อความเดิมอาจยังค้นหาหรือคัดลอกได้")
+            return
         areas = [pymupdf.Rect(r) for s in item.strips for r in s.areas()] + [pymupdf.Rect(item.bbox)]
         box = (min(r.x0 for r in areas) - 3, min(r.y0 for r in areas) - 3, max(r.x1 for r in areas) + 3, max(r.y1 for r in areas) + 3)
         if differs_outside(before, self.render(pno, 1.0), box):
             self._warning = tr("ส่วนอื่นของหน้านี้อาจเปลี่ยนไปด้วย ตรวจดูก่อนบันทึก")
 
+    def _is_still_there(self, pno, item) -> bool:
+        """Whether letters of item can still be read in the page's drawing."""
+        wanted = {(round(x), round(y)) for strip in item.strips for x, y in strip.origins}
+        with self.flat(pno) as page:
+            data = _drawn_text(page).extractRAWDICT()
+        dx, dy = item.direction
+        left = {_place(char) for block in data["blocks"] for line in block.get("lines", ())
+                if abs(line["dir"][0] - dx) + abs(line["dir"][1] - dy) < 0.03
+                for span in line["spans"] if any(abs(span["size"] - strip.size) < 0.03 * strip.size for strip in item.strips)
+                for char in span["chars"] if char["c"].strip()}
+        return len(wanted & left) > 0.4 * len(wanted)
+
     def _joined(self, pno, item):
         """Make the note that holds item part of the page. Answers the item as it is there."""
-        with self._flat(pno) as page:
-            pagenotes.join_to_page(page, item.note)
+        with self.flat(pno) as page:
+            for note in pagenotes.with_what_lies_below(page, item.note):
+                pagenotes.join_to_page(page, note)
         self._cache.clear()
-        same = [other for other in self.text_items(pno, len(item.lines) > 1) if not other.note and other.text == item.text]
+        same = [other for other in self.text_items(pno, item.unit) if not other.note and other.text == item.text]
         near = min(same, key=lambda other: math.dist(other.origin, item.origin), default=item)
         return near if math.dist(near.origin, item.origin) < 20 else item
 
@@ -582,17 +694,89 @@ class Document:
         return warning
 
     def _remove_glyphs(self, pno, item):
-        with self._flat(pno) as page:
-            if not _drop_glyphs(self.doc, page, item.strips):
+        with self.flat(pno) as page:
+            if not glyphs.drop(self.doc, page, item.strips):
                 # Drawn in a way that the glyphs could not be told apart: clear the places instead.
-                _redact(page, [r for s in item.strips for r in s.areas()], images=pymupdf.PDF_REDACT_IMAGE_NONE,
-                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+                redact(page, [r for s in item.strips for r in s.areas()], images=pymupdf.PDF_REDACT_IMAGE_NONE,
+                       graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_REMOVE)
         if item.hidden:
             # The letters that are seen belong to a scanned picture, so clear them there too.
-            color = [v / 255 for v in self.background(pno, item.bbox)]
-            with self._flat(pno) as page:
-                _redact(page, [item.bbox], color, images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
-                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_NONE)
+            erasing.clear(self, pno, [item.bbox], [])
+
+    # -- letters in pictures ---------------------------------------------
+
+    def picture_to_read(self, pno) -> scans.Sheet:
+        """A picture of a page as it is shown, without the texts that can be edited already.
+
+        What was read before is forgotten, since the picture has it too.
+        """
+        self._read.pop(self.doc.page_xref(pno), None)
+        self._forget_items(pno)
+        known = [item.bbox for item in self.text_items(pno) if item.strips and not item.is_unreadable]
+        return scans.take_picture(self.doc[pno], known)
+
+    def add_read(self, pno, line, shades=None):
+        """Remember a line, a scans.ReadLine, that was read from a picture. The file does not change.
+
+        shades is how the page looked when the picture was taken, if that was not just now.
+        """
+        self._read.setdefault(self.doc.page_xref(pno), []).append(line.noted(shades or self.shades(pno)))
+        self._forget_items(pno)
+
+    def note_read(self, pno, shades):
+        """The whole page has been read, as it was in shades."""
+        self._read_whole[self.doc.page_xref(pno)] = shades.dots
+
+    def is_read(self, pno) -> bool:
+        """Whether the page has been read as it is now."""
+        return self._read_whole.get(self.doc.page_xref(pno)) == self.shades(pno).dots
+
+    def forget_read(self):
+        """Read pictures again when they are needed, for instance in another language."""
+        self._read.clear()
+        self._read_whole.clear()
+        self._cache.clear()
+
+    def is_blank(self, pno) -> bool:
+        dots = self.shades(pno).dots
+        return max(dots) - min(dots) < 60
+
+    def _forget_items(self, pno):
+        for unit in Unit:
+            self._cache.pop((pno, unit), None)
+
+    def shades(self, pno) -> scans.Shades:
+        """How the page looks now."""
+        key = (pno, "shades")
+        if key not in self._cache:
+            self._cache[key] = scans.Shades(self, pno)
+        return self._cache[key]
+
+    def _read_in_pictures(self, pno) -> list:
+        """The lines read from the pictures of a page, without the words that are not there any more."""
+        lines = [line.still_seen(self.shades(pno)) for line in self._read.get(self.doc.page_xref(pno), ())]
+        return [line for line in lines if line]
+
+    def _lines_around(self, pno, item) -> list:
+        """What ReadLine.place tells, of the read line that item is part of and then of the other ones."""
+        lines = [(line.has(item), line.place()) for line in self._read_in_pictures(pno)]
+        flat = [stretch for own, (*_, stretches) in lines if own for stretch in stretches]
+        return [(item.origin, item.direction, item.lines[0][0].size, flat), *(place for own, place in lines if not own)]
+
+    def _slide_picture(self, pno, rest, shift):
+        """Move a part of a picture that has letters."""
+        erasing.slide(self, pno, rest.places, shift, self._lines_around(pno, rest))
+        self._cache.clear()
+        self.add_read(pno, rest.read(shift))
+
+    def note_ink(self, pno, item):
+        """Give text that stands for letters in a picture the colour that these have."""
+        if not item.hidden or item.inked:
+            return
+        color = erasing.ink_color(self, pno, item.bbox)
+        item.lines = [[replace(run, color=color) for run in line] for line in item.lines]
+        item.paragraphs = [[replace(run, color=color) for run in runs] for runs in item.paragraphs]
+        item.inked = True
 
     def background(self, pno, box):
         """The page colour (0 to 255) around box, so that covering it does not leave a patch."""
@@ -610,14 +794,9 @@ class Document:
             count[c] = count.get(c, 0) + 1
         return tuple(max(count, key=count.get))
 
-    def why_not_text(self, pno, point) -> str:
-        """Why nothing can be edited at a point where something is seen. Empty when nothing is seen."""
-        with self._flat(pno) as page:
-            if any(pymupdf.Point(point) in pymupdf.Rect(box) for box in pagenotes.digital_signatures(page)):
-                return tr("ตรงนี้เป็นลายเซ็นดิจิทัล จึงแก้ไขข้อความไม่ได้")
-        if self.has_ink(pno, point):
-            return tr("ตรงนี้เป็นรูปภาพหรือลายเส้น ไม่ใช่ตัวอักษร จึงแก้ไขไม่ได้ แต่ เพิ่มข้อความ ได้")
-        return ""
+    def is_digital_signature(self, pno, point) -> bool:
+        with self.flat(pno) as page:
+            return any(pymupdf.Point(point) in pymupdf.Rect(box) for box in pagenotes.digital_signatures(page))
 
     def has_ink(self, pno, point) -> bool:
         """Whether something is drawn close around a point."""
@@ -631,22 +810,22 @@ class Document:
         """Highlight places, {page number: boxes}, in a colour of (red, green, blue)."""
         with self.change():
             for pno, boxes in places.items():
-                with self._flat(pno) as page:
+                with self.flat(pno) as page:
                     highlights.add(page, boxes, color)
 
     def clear_highlight(self, places):
         """Take highlights off places, {page number: boxes}."""
         with self.change():
             for pno, boxes in places.items():
-                with self._flat(pno) as page:
+                with self.flat(pno) as page:
                     highlights.clear(page, boxes)
 
     def recolor_highlight(self, pno, highlight, color):
-        with self.change(), self._flat(pno) as page:
+        with self.change(), self.flat(pno) as page:
             highlights.recolor(page, highlight.xref, color)
 
     def remove_highlight(self, pno, highlight):
-        with self.change(), self._flat(pno) as page:
+        with self.change(), self.flat(pno) as page:
             highlights.remove(page, highlight.xref)
 
     def add_watermark(self, stamp, pages, behind=False):
@@ -655,27 +834,27 @@ class Document:
         with self.change(), Stamper(stamp, behind) as stamper:
             for pno in pages:
                 rotation = self.doc[pno].rotation
-                with self._flat(pno) as page:
+                with self.flat(pno) as page:
                     stamper.apply(page, rotation)
 
     def add_signature(self, pno, box, picture, rotation=0):
         """Put picture (the bytes of a PNG) into box, turned counter-clockwise by rotation."""
-        with self.change(), self._flat(pno) as page:
+        with self.change(), self.flat(pno) as page:
             signatures.put(page, box, picture, rotation)
 
     def move_signature(self, pno, signature, box):
-        with self.change(), self._flat(pno) as page:
+        with self.change(), self.flat(pno) as page:
             signatures.move(page, signature, box)
 
     def move_signature_to_page(self, pno, signature, new_pno, box, picture, rotation=0):
         with self.change():
-            with self._flat(pno) as page:
+            with self.flat(pno) as page:
                 signatures.remove(page, signature)
-            with self._flat(new_pno) as page:
+            with self.flat(new_pno) as page:
                 signatures.put(page, box, picture, rotation)
 
     def remove_signature(self, pno, signature):
-        with self.change(), self._flat(pno) as page:
+        with self.change(), self.flat(pno) as page:
             signatures.remove(page, signature)
 
     def remove_watermarks(self, marks, pages):
@@ -684,7 +863,7 @@ class Document:
         with self.change():
             for pno in pages:
                 if any(pno in m.places for m in marks):
-                    with self._flat(pno) as page:
+                    with self.flat(pno) as page:
                         remove_from_page(self.doc, page, marks, pno)
 
     # -- pages -----------------------------------------------------------
@@ -779,15 +958,16 @@ def _normalize_runs(runs):
     return out
 
 
-def _extent(spans, dx, dy):
-    """Start and end of spans along the writing direction."""
-    ends = []
-    for s in spans:
-        for c in s["chars"]:
-            if c["bbox"]:
-                x0, y0, x1, y1 = c["bbox"]
-                ends += [x * dx + y * dy for x in (x0, x1) for y in (y0, y1)]
-    return min(ends), max(ends)
+def _characters(row) -> list:
+    """[(character, box, size), …] of a row. A space that is not in the file gets the box between its neighbours."""
+    chars = [(char["c"], char["bbox"], span["size"]) for span in row["spans"] for char in span["chars"]]
+    out = []
+    for n, (char, box, size) in enumerate(chars):
+        if box is None:
+            before, after = chars[n - 1][1], chars[n + 1][1]
+            box = around([(before[2], before[1], before[2], before[3]), (after[0], after[1], after[0], after[3])])
+        out.append((char, tuple(box), size))
+    return out
 
 
 def _gap(row, span):
@@ -798,7 +978,7 @@ def _gap(row, span):
     drop = (span["origin"][0] - last["origin"][0]) * -dy + (span["origin"][1] - last["origin"][1]) * dx
     if abs(drop) > 0.15 * size or abs(abs(dx) + abs(dy) - 1) > 0.01:
         return None
-    gap = _extent([span], dx, dy)[0] - _extent(row["spans"], dx, dy)[1]
+    gap = extent([span], dx, dy)[0] - extent(row["spans"], dx, dy)[1]
     return gap if -0.3 * size < gap < CELL_GAP * size else None
 
 
@@ -835,24 +1015,6 @@ class Strip:
         t = 0.04 * self.size
         middles = [(x + (dy * 0.25 + dx * 0.1) * self.size, y + (dy * 0.1 - dx * 0.25) * self.size) for x, y in self.origins]
         return [(x - t, y - t, x + t, y + t) for x, y in middles]
-
-
-class _GlyphFilter(pymupdf.mupdf.PdfSanitizeFilterOptions2):
-    """Leaves out the glyphs of some strips while MuPDF writes the page's drawing anew."""
-
-    def __init__(self, strips, to_page):
-        super().__init__()
-        self.use_virtual_text_filter()
-        self.strips, self.to_page, self.dropped = strips, to_page, 0
-
-    def text_filter(self, _ctx, _ucs, _count, trm, ctm, *_):
-        m = (pymupdf.Matrix(trm.a, trm.b, trm.c, trm.d, trm.e, trm.f)
-             * pymupdf.Matrix(ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f) * self.to_page)
-        size, along = abs(m.a * m.d - m.b * m.c) ** 0.5, (m.a * m.a + m.b * m.b) ** 0.5
-        if not along or not any(s.owns(m.e, m.f, m.a / along, m.b / along, size) for s in self.strips):
-            return 0
-        self.dropped += 1
-        return 1
 
 
 def _drawn_text(page, options=0) -> pymupdf.TextPage:
@@ -908,24 +1070,16 @@ def _note_what_is_seen(rows, unclipped):
                 c["seen"] = not c["bbox"] or _place(c) in seen
 
 
-def _around(boxes) -> tuple:
-    """The box around all boxes."""
-    if not boxes:
-        return ()
-    return min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)
+def _overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
-def _drop_glyphs(doc, page, strips) -> bool:
-    """Remove exactly the glyphs of strips. False when they were not found.
-
-    Unlike redaction this spares other text that crosses them, such as a watermark.
-    """
-    chosen = _GlyphFilter(strips, page.transformation_matrix)
-    filter_page(doc, page, chosen)
-    return chosen.dropped >= 0.4 * sum(len(s.origins) for s in strips)
+def _length(item) -> float:
+    """How long a line is, measured along the writing direction."""
+    return max(strip.end for strip in item.strips) - min(strip.start for strip in item.strips)
 
 
-def _redact(page, areas, fill=False, **what):
+def redact(page, areas, fill=False, **what):
     """Apply redactions but keep the links, which MuPDF would remove as well."""
     prepare(page.parent, page)
     links = page.get_links()
@@ -942,7 +1096,7 @@ def _redact(page, areas, fill=False, **what):
 
 def _is_too_thin(char, size, dx, dy) -> bool:
     """Whether the file gives a letter no width. Marks that stand on another letter never have any."""
-    a, b = _extent([{"chars": [char]}], dx, dy)
+    a, b = extent([{"chars": [char]}], dx, dy)
     return b - a < 0.05 * size and unicodedata.category(char["c"][:1] or " ")[0] in "LN"
 
 
@@ -960,7 +1114,7 @@ def _boxes(row):
                 r |= pymupdf.Point(r.x0 + LETTER * s["size"] * dx, r.y0 + LETTER * s["size"] * dy)
             full = r if full is None else pymupdf.Rect(min(full.x0, r.x0), min(full.y0, r.y0),
                                                        max(full.x1, r.x1), max(full.y1, r.y1))
-        a, b = _extent([{"chars": chars}], dx, dy)
+        a, b = extent([{"chars": chars}], dx, dy)
         places = dict.fromkeys(tuple(c["origin"]) for c in chars if c["c"].strip() and not c.get("synthetic"))
         strips.append(Strip((dx, dy), s["size"], s["origin"][1] * dx - s["origin"][0] * dy, a, b, list(places)))
     return full, strips
@@ -972,7 +1126,7 @@ def _thai(ch):
 
 def _font_group(name):
     # Some programs scatter one typeface over many small, nameless Type 3 fonts.
-    return "Type3" if name.startswith("Type3") else name
+    return "Type3" if name.startswith("Type3") else name.split("+")[-1]
 
 
 def _widen_sara_am(spans, dx, dy):
@@ -985,12 +1139,12 @@ def _widen_sara_am(spans, dx, dy):
     for i, (c, size) in enumerate(chars):
         if c["c"] != "ำ":
             continue
-        a, b = _extent([{"chars": [c]}], dx, dy)
+        a, b = extent([{"chars": [c]}], dx, dy)
         if b - a > 0.2 * size:
             continue
         grow = 0.45 * size
         if i + 1 < len(chars):
-            gap = _extent([{"chars": [chars[i + 1][0]]}], dx, dy)[0] - b
+            gap = extent([{"chars": [chars[i + 1][0]]}], dx, dy)[0] - b
             if 0.2 * size < gap < 0.8 * size:
                 grow = gap
         x0, y0, x1, y1 = c["bbox"]
@@ -1017,7 +1171,7 @@ def _split_cells(lines, spaced=True):
         for s in line["spans"]:
             part = None
             for c in s["chars"]:
-                a, b = _extent([{"chars": [c]}], dx, dy)
+                a, b = extent([{"chars": [c]}], dx, dy)
                 blank = not c["c"].strip()
                 if blank and c.get("synthetic") and end is not None:
                     if spaced and b - a > CELL_GAP * s["size"] or b - a > 0.9 * s["size"]:
@@ -1049,7 +1203,7 @@ def _group_paragraphs(rows):
     groups = []
     for row in rows:
         dx, dy = row["dir"]
-        row["start"], row["end"] = _extent(row["spans"], dx, dy)
+        row["start"], row["end"] = extent(row["spans"], dx, dy)
         row["down"] = -row["origin"][0] * dy + row["origin"][1] * dx
         row["size"] = max(r.size for r in row["runs"])
         row["bold"] = all(r.bold for r in row["runs"])

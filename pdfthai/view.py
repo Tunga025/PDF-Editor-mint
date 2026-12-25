@@ -2,7 +2,7 @@
 import math
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySequence, QPainter, QPen, QPixmap,
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QGuiApplication, QImage, QKeySequence, QPainter, QPen, QPixmap,
                            QTextBlockFormat, QTextCharFormat, QTextCursor, QTransform)
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
                                QGraphicsTextItem, QGraphicsView)
@@ -12,9 +12,12 @@ from .messages import undo_hint
 from .placement import Placement
 from .signature import png_bytes
 from .system import SYSTEM
+from .textitem import Unit
 from .watermark import is_scan
 from .writer import Run, measure, missing_glyphs
 
+WORD_EDGE = 1.5   # the frame around a word being typed, in points; lines have LINE_EDGE
+LINE_EDGE = 4
 NEAR = 4   # how far beside a text a click still means it, in points
 READING_ZOOM = 1.25  # a good size for reading
 GAP = 18
@@ -69,8 +72,9 @@ class Editor(QGraphicsTextItem):
     finished = Signal(bool)
     moved = Signal()
 
-    def __init__(self, cat, paragraphs, style, origin, direction, width, leading, indent, background):
+    def __init__(self, cat, paragraphs, style, origin, direction, width, leading, indent, background, edge=LINE_EDGE):
         super().__init__()
+        self.edge = edge
         self.cat, self.origin, self.direction, self.wrap = cat, origin, direction, width
         self.leading, self.indent, self.background = leading, indent, background
         self._done = False
@@ -156,7 +160,7 @@ class Editor(QGraphicsTextItem):
         self.setFocus()
 
     def boundingRect(self):
-        return super().boundingRect().adjusted(-4 * FINE, -2 * FINE, 4 * FINE, 2 * FINE)
+        return super().boundingRect().adjusted(-self.edge * FINE, -self.edge * FINE / 2, self.edge * FINE, self.edge * FINE / 2)
 
     def paint(self, painter, option, widget=None):
         r = self.boundingRect()
@@ -178,7 +182,6 @@ class Editor(QGraphicsTextItem):
         cursor.insertText(text.replace("\r\n", "\n"), cursor.charFormat())
 
     def keyPressEvent(self, event):
-        from PySide6.QtGui import QGuiApplication
         if event.key() == Qt.Key.Key_Escape:
             self.finish(False)
         elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
@@ -278,14 +281,19 @@ class PageItem(QGraphicsObject):
 
     def text_at(self, pos):
         if self.items is None:
-            self.items = self.view.document.text_items(self.number, self.view.paragraphs)
+            self.items = self.view.document.text_items(self.number, self.view.unit)
         hits = [i for i in self.items if QRectF(*_xywh(i.bbox)).adjusted(-1, 0, 1, 0).contains(pos)]
         # A long text in a narrow table cell runs on unseen below the next cell.
         hits = [i for i in hits if i.seen and QRectF(*_xywh(i.seen)).adjusted(-1, 0, 1, 0).contains(pos)] or hits
         if not hits:  # some files give their letters less room than these are drawn in
             hits = [i for i in self.items if QRectF(*_xywh(i.bbox)).adjusted(-NEAR, -NEAR, NEAR, NEAR).contains(pos)]
         # Tight Thai lines overlap: take the one whose middle is nearest.
-        return min(hits, key=lambda i: _distance(i, pos), default=None)
+        best = min(hits, key=lambda i: _distance(i, pos), default=None)
+        # Later text is drawn over earlier text, so it is the one that is seen.
+        return next((i for i in reversed(hits) if _lies_on(i, best)), best)
+
+    def text_near(self, x, y):
+        return self.text_at(QPointF(x, y))
 
     def hoverMoveEvent(self, event):
         if self.view.can_lift() and self.signature_at(event.pos()):
@@ -316,8 +324,24 @@ class PageItem(QGraphicsObject):
         self.update()
 
 
+def _is_typing(event) -> bool:
+    """Whether a key writes something. AltGr counts as Ctrl and Alt together."""
+    modifiers, keys = event.modifiers(), Qt.KeyboardModifier
+    held = [bool(modifiers & key) for key in (keys.ControlModifier, keys.AltModifier)]
+    text = event.text()
+    return held[0] == held[1] and not modifiers & keys.MetaModifier and text.isprintable() and bool(text.strip())
+
+
 def _xywh(b):
     return b[0], b[1], b[2] - b[0], b[3] - b[1]
+
+
+def _lies_on(item, other) -> bool:
+    """Whether two texts of about the same size take the same place."""
+    across = 1 if abs(item.direction[0]) > 0.5 else 0
+    a, b = ((text.bbox[across], text.bbox[across + 2]) for text in (item, other))
+    small, large = sorted((a[1] - a[0], b[1] - b[0]))
+    return item.direction == other.direction and small > 0.6 * large and min(a[1], b[1]) - max(a[0], b[0]) > 0.6 * small
 
 
 def _distance(item, pos):
@@ -339,11 +363,12 @@ class PdfView(QGraphicsView):
     copyWanted = Signal()
     searchChanged = Signal(bool)
     placingChanged = Signal(bool)
+    unknownClicked = Signal(int, float, float)  # page number and place of something drawn that the file does not call text
 
     def __init__(self, catalogue):
         super().__init__()
         self.cat, self.document, self.pages = catalogue, None, []
-        self.mode, self.paragraphs, self.selection, self.editor = READ, False, None, None
+        self.mode, self.unit, self.selection, self.editor = READ, Unit.WORD, None, None
         self.chosen = None              # selected text: ((page, position), (page, position))
         self.hits, self.hit = [], -1    # search results: (page, from, to)
         self._query, self._todo, self._reading = "", [], None
@@ -535,9 +560,10 @@ class PdfView(QGraphicsView):
             p.hover = None
         self.select(None)
 
-    def set_paragraphs(self, on):
+    def set_unit(self, unit):
+        """Choose words, lines or paragraphs from now on."""
         self.commit()
-        self.paragraphs = on
+        self.unit = unit
         self.forget_text()
 
     def forget_text(self):
@@ -547,7 +573,10 @@ class PdfView(QGraphicsView):
         self.select(None)
 
     def select(self, selection):
+        if selection:
+            self.document.note_ink(*selection)
         self.selection = selection
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, bool(selection or self.editor))
         for p in self.pages:
             p.update()
         self.selectionChanged.emit()
@@ -605,12 +634,21 @@ class PdfView(QGraphicsView):
             self._drag = (page, here, band)
         else:
             found = page.text_at(here)
-            self._again = bool(found and self.selection and self.selection[1] is found)
+            self._again = bool(found and self.selection and self.selection[0] == page.number and found.is_same(self.selection[1]))
             self.select((page.number, found) if found else None)
             if found:
                 self._drag = (page, here, None)
-            elif reason := self.document.why_not_text(page.number, (here.x(), here.y())):
-                self.edited.emit(reason)
+            self._ask_about(page, found, here)
+
+    def _ask_about(self, page, found, here):
+        """After a click on something that is not text for the file, find out what it is."""
+        point = here.x(), here.y()
+        if found and not found.is_unreadable:
+            return
+        if not found and self.document.is_digital_signature(page.number, point):
+            self.edited.emit(tr("ตรงนี้เป็นลายเซ็นดิจิทัล จึงแก้ไขข้อความไม่ได้"))
+        elif found or self.document.has_ink(page.number, point):
+            self.unknownClicked.emit(page.number, *point)
 
     def mouseMoveEvent(self, event):
         if self.placement:
@@ -732,6 +770,10 @@ class PdfView(QGraphicsView):
             self.delete_selection()
         elif self.selection and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2):
             self.edit_selection()
+        elif self.selection and event.matches(QKeySequence.StandardKey.Paste):
+            self.replace_selection(QGuiApplication.clipboard().text())
+        elif self.selection and _is_typing(event):
+            self.replace_selection(event.text())
         elif event.key() == Qt.Key.Key_Escape:
             if not self.chosen and not self.selection:
                 event.ignore()  # the window leaves full screen
@@ -751,6 +793,12 @@ class PdfView(QGraphicsView):
             bar.setValue(bar.value() + (-1 if back else 1) * int(self.viewport().height() * 0.9))
         else:
             super().keyPressEvent(event)
+
+    def inputMethodEvent(self, event):
+        """Languages such as Chinese are typed through a window of the system, which sends the text this way."""
+        if self.selection and not self.editor and (event.commitString() or event.preeditString()):
+            self.replace_selection("")
+        super().inputMethodEvent(event)
 
     # -- reading: selecting and copying ----------------------------------
 
@@ -940,7 +988,7 @@ class PdfView(QGraphicsView):
         paras = [[replace(r, **change) for r in p] for p in item.paragraphs]
         if self._run(lambda: self._rewrite(number, item, paras, item.origin), tr("เปลี่ยนรูปแบบแล้ว")):
             page = self.pages[number]
-            items = self.document.text_items(number, self.paragraphs)
+            items = self.document.text_items(number, self.unit)
             page.items = items
             near = min(items, default=None, key=lambda i: math.dist(i.origin, item.origin))
             self.select((number, near) if near else None)
@@ -955,6 +1003,17 @@ class PdfView(QGraphicsView):
                           item.width, item.leading if len(item.lines) > 1 else 0, item.indent,
                           self._background(page, item.bbox))
 
+    def replace_selection(self, text):
+        """Start typing in the place of the selected text, in its style."""
+        if not text.strip() and text:
+            return
+        number, item = self.selection
+        page, style = self.pages[number], item.lines[0][0]
+        self._open_editor(page, item, [], style, item.origin, item.direction, item.width,
+                          item.leading if len(item.lines) > 1 else 0, item.indent, self._background(page, item.bbox))
+        self.editor.initial = None  # whatever is typed now is a change
+        self.editor.insert_plain(text)
+
     def start_new(self, page, pos):
         a = math.radians(-page.rotation_)
         direction = (round(math.cos(a)) + 0.0, round(math.sin(a)) + 0.0)
@@ -962,7 +1021,8 @@ class PdfView(QGraphicsView):
                           QColor(255, 255, 255, 215))
 
     def _open_editor(self, page, item, paragraphs, style, origin, direction, width, leading, indent, background):
-        self.editor = Editor(self.cat, paragraphs, style, origin, direction, width, leading, indent, background)
+        self.editor = Editor(self.cat, paragraphs, style, origin, direction, width, leading, indent, background,
+                             WORD_EDGE if item and item.unit == Unit.WORD else LINE_EDGE)
         self.editor.page, self.editor.item = page, item
         self.editor.setParentItem(page)
         self.editor.finished.connect(self._editor_done)

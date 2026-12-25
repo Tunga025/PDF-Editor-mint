@@ -49,3 +49,13 @@ def remember_file(path, page):
     path = str(Path(path).resolve())
     rows = [[path, page]] + [r for r in recent_files() if r[0] != path]
     QSettings().setValue("recent", json.dumps(rows[:50]))
+
+
+def reading_languages(usual) -> list[str]:
+    """The languages to look for when letters are read from pictures."""
+    saved = str(QSettings().value("reading languages", ""))
+    return saved.split("+") if saved else list(usual)
+
+
+def remember_reading_languages(codes):
+    QSettings().setValue("reading languages", "+".join(codes))

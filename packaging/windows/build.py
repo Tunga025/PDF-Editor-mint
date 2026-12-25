@@ -17,7 +17,7 @@ from pdfthai import LABEL, NAME, VERSION  # noqa: E402
 WORK = ROOT / "build"
 STAGE = WORK / "stage"
 PYTHON = "3.13.17"
-WHEELS = ["pymupdf==2.3", "PySide6-Essentials==6.12.1", "shiboken6==6.12.1", "uharfbuzz==0.57.0", "fonttools==4.69.1"]
+WHEELS = ["pymupdf==1.28.2", "PySide6-Essentials==6.12.1", "shiboken6==6.12.1", "uharfbuzz==0.57.0", "fonttools==4.69.1"]
 QT = ("Core", "Gui", "Network", "Widgets", "Svg", "PrintSupport")
 STDLIB_SKIP = ("test/", "idlelib/", "tkinter/", "turtledemo/", "ensurepip/", "lib2to3/", "site-packages/", "venv/", "pydoc_data/")
 DLL_SKIP = ("tcl", "tk", "_tkinter", "_test", "_ctypes_test", "xxlimited", "sqlite", "_sqlite")
@@ -58,12 +58,16 @@ def add_python(package):
                 put(z, name, STAGE / "lib" / "std" / rel[4:])
 
 
+# PNG and BMP pictures need none. JPG and WebP are what photos of signatures are.
+PLUGINS = {"plugins/platforms/qwindows.dll", "plugins/styles/qmodernwindowsstyle.dll", "plugins/imageformats/qico.dll",
+           "plugins/imageformats/qjpeg.dll", "plugins/imageformats/qwebp.dll"}
+
+
 def wanted(name):
     if name.startswith("PySide6/"):
         rel = name[8:]
         if rel.startswith("plugins/"):
-            return rel in ("plugins/platforms/qwindows.dll", "plugins/styles/qmodernwindowsstyle.dll",
-                           "plugins/imageformats/qico.dll")
+            return rel in PLUGINS
         if "/" in rel:
             return False
         if rel in ("__init__.py", "_config.py", "_git_pyside_version.py", "pyside6.abi3.dll"):
@@ -90,6 +94,9 @@ def add_wheels(wheels):
                         put(z, name, STAGE / "licenses" / wheel.name.split("-")[0] / name.rsplit("/", 1)[-1])
                 elif ".data/" not in name and wanted(name):
                     put(z, name, STAGE / "lib" / "site" / name)
+    missing = [plugin for plugin in PLUGINS if not (STAGE / "lib" / "site" / "PySide6" / plugin).exists()]
+    if missing:
+        raise SystemExit(f"Qt no longer has {', '.join(missing)}")
 
 
 def add_app():

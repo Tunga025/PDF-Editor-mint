@@ -17,9 +17,16 @@ def report(error):
 
 
 try:
-    from pdfthai.app import main
-    code = main()
+    if sys.argv[1:2] == ["--read-letters"]:  # a second process of a window that is open already
+        from pdfthai.letters import main
+        code = main(sys.argv[2:])
+    else:
+        from pdfthai.app import main
+        code = main()
 except Exception as problem:
-    report(problem)
+    if sys.argv[1:2] == ["--read-letters"]:
+        print(repr(problem), file=sys.stderr)
+    else:
+        report(problem)
     code = 1
 sys.exit(code)

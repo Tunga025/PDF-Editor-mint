@@ -10,6 +10,7 @@ from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
+from pdfthai.textitem import Unit
 from pdfthai import app as ui
 from pdfthai.document import Document
 from pdfthai.fonts import Catalogue
@@ -31,6 +32,7 @@ def qt(tmp_path_factory):
 def win(qt, tmp_path):
     w = ui.MainWindow(Catalogue(), load_fonts=False)
     w.show()
+    w.format_bar.show_unit(Unit.LINE)
     d = Document(w.cat)
     d.set_text(0, None, [[Run("ที่นี่มีน้ำ")]], (60, 100))
     d.set_text(0, None, [[Run("บรรทัดสอง")]], (60, 160))
@@ -187,7 +189,7 @@ def test_merge_dialog(win, tmp_path, monkeypatch):
 def test_paragraph_mode(win):
     win.load(str(DATA / "libreoffice.pdf"))
     win.a_select.trigger()
-    win.unit.setCurrentIndex(1)
+    win.unit.setCurrentIndex(2)
     body = next(i for i in win.document.text_items(0, True) if len(i.lines) == 3)
     win.view.select((0, body))
     win.view.edit_selection()

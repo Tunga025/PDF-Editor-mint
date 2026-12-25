@@ -229,7 +229,7 @@ def test_highlights_are_left_out_but_signatures_stay(document):
     buffer.open(QBuffer.OpenModeFlag.WriteOnly)
     ink.save(buffer, "PNG")
     document.add_highlight({0: [(100, 300, 300, 330)]}, (1, 0.9, 0.2))
-    with document._flat(0) as page:
+    with document.flat(0) as page:
         from pdfthai import signatures
         signatures.put(page, (100, 500, 220, 560), bytes(buffer.data()), 0)
     before, dirty = document.doc.tobytes(), document.dirty

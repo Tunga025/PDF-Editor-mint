@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pdfthai import thai
 from pdfthai.document import Document, NotAllowed, PasswordNeeded, merge, parse_ranges
+from pdfthai.textitem import Unit
 from pdfthai.fonts import Catalogue
 from pdfthai.writer import Run, measure, wrap
 
@@ -91,7 +92,7 @@ def test_paragraph_reflow():
     d = Document(CAT)
     text = "โปรแกรมนี้แก้ไขข้อความภาษาไทยได้เต็มรูปแบบและรวมไฟล์หลายไฟล์เข้าด้วยกันได้อย่างรวดเร็ว"
     d.set_text(0, None, [[Run(text)]], (50, 100), width=200)
-    [item] = d.text_items(0, paragraphs=True)
+    [item] = d.text_items(0, unit=Unit.PARAGRAPH)
     assert len(item.lines) > 2
     assert all(measure(CAT, ln) <= 200.5 for ln in item.lines)
     assert "".join("".join(r.text for r in p) for p in item.paragraphs) == text
@@ -191,7 +192,7 @@ def test_paragraph_indent_and_table_cells():
     d.set_text(0, None, [[Run(body)], [Run(body)]], (50, 100), width=300, indent=40)
     d.set_text(0, None, [[Run("กล้อง")]], (50, 500))
     d.set_text(0, None, [[Run("2")]], (50 + measure(CAT, [Run("กล้อง")]) + 8, 500))
-    paras = d.text_items(0, paragraphs=True)
+    paras = d.text_items(0, unit=Unit.PARAGRAPH)
     assert [i.text for i in paras[-2:]] == ["กล้อง", "2"]
     assert paras[0].indent == pytest.approx(40, abs=0.2)
     assert paras[0].paragraphs[0][0].text == body

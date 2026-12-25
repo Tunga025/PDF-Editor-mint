@@ -8,11 +8,12 @@ from .fontbox import FontBox
 from .fonts import DEFAULT_FAMILY
 from .language import tr
 from .system import SYSTEM
+from .textitem import Unit
 
 
 class FormatBar(FittingToolBar):
     styleWanted = Signal(dict)      # the parts of the style that the person changed
-    unitWanted = Signal(bool)       # True to choose whole paragraphs, False to choose lines
+    unitWanted = Signal(object)     # the Unit that a click chooses
 
     def __init__(self, families, sample, delete_action):
         super().__init__(tr("รูปแบบ"))
@@ -35,9 +36,13 @@ class FormatBar(FittingToolBar):
 
     def _build_unit(self):
         self.unit = QComboBox()
-        self.unit.addItems([tr("เลือกทีละบรรทัด"), tr("เลือกทั้งย่อหน้า")])
+        for unit, words in ((Unit.WORD, tr("เลือกทีละคำ")), (Unit.LINE, tr("เลือกทีละบรรทัด")), (Unit.PARAGRAPH, tr("เลือกทั้งย่อหน้า"))):
+            self.unit.addItem(words, unit)
         self.unit.setToolTip(tr("ทั้งย่อหน้า: ข้อความจะขึ้นบรรทัดใหม่ให้เองเมื่อแก้ไข"))
-        self.unit.currentIndexChanged.connect(lambda index: self.unitWanted.emit(index == 1))
+        self.unit.currentIndexChanged.connect(lambda index: self.unitWanted.emit(Unit(self.unit.itemData(index))))
+
+    def show_unit(self, unit):
+        self.unit.setCurrentIndex(next(n for n in range(self.unit.count()) if self.unit.itemData(n) == unit))
 
     def _build_font(self, families, sample):
         self.family = FontBox(families, sample)
@@ -92,7 +97,7 @@ class FormatBar(FittingToolBar):
         self.fit()
 
     def fit(self):
-        """While typing, finishing and cancelling come before choosing lines or paragraphs."""
+        """While typing, finishing and cancelling come before how much a click chooses."""
         self._unit_action.setVisible(True)
         super().fit()
         typing = self._done_action.isVisible()

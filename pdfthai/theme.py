@@ -74,6 +74,10 @@ QListWidget#pages, QTreeWidget#contents { background: PANEL; border: 0; outline:
 QListWidget#pages::item { border: 2px solid transparent; border-radius: 4px; padding: 6px; margin: 2px 6px; color: SOFT; }
 QListWidget#pages::item:hover { background: #e5ebe8; }
 QListWidget#pages::item:selected { background: WASH; border-color: BLUE; color: BLUE; }
+QListWidget#signatures { background: white; border: 1px solid LINE; border-radius: 6px; padding: 6px; }
+QListWidget#signatures::item { border: 2px solid transparent; border-radius: 4px; padding: 4px; }
+QListWidget#signatures::item:hover { background: #f0f4f2; }
+QListWidget#signatures::item:selected { background: WASH; border-color: BLUE; }
 QTreeWidget#contents::item { padding: 5px 3px; }
 QTreeWidget#contents::item:hover { background: #e5ebe8; }
 QTreeWidget#contents::item:selected { background: WASH; color: BLUE; }

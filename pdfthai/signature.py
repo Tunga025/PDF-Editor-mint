@@ -1,111 +1,29 @@
 """Making a signature: drawn with the mouse or a pen, typed, or taken from a picture."""
 from abc import abstractmethod
 
-from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QImageReader, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPointF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
+from . import savedsignatures
 from .language import tr
-from .messages import PICTURE_FILTER
+from .messages import NAME, PICTURE_FILTER, show_error
+from .paper import trimmed, without_paper
+from .savedsignatures import png_bytes  # noqa: F401 (others take it from here)
 from .settings import last_folder, remember_folder
 from .tooldialog import ToolDialog
 
 INKS = (("น้ำเงิน", "#1f3a93"), ("ดำ", "#111111"))
 SHARPNESS = 4           # picture dots for each dot on the screen
 LARGEST_PICTURE = 1600  # dots along the longer side
-PAPER_MAP = 240         # dots along the longer side of the small picture that shows only the paper
-THICKEST_LINE = 9       # dots in that small picture; half the width of ink that is told from a shadow
-
-
-def png_bytes(image: QImage) -> bytes:
-    buffer = QBuffer()
-    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    image.save(buffer, "PNG")
-    return bytes(buffer.data())
-
-
-def trimmed(image: QImage) -> QImage | None:
-    """The image without its empty edges, or None when nothing is drawn on it."""
-    image = image.convertToFormat(QImage.Format.Format_ARGB32)
-    stride, data = image.bytesPerLine(), bytes(image.constBits())
-    rows = [data[y * stride + 3:(y + 1) * stride:4] for y in range(image.height())]  # how solid each dot is
-    used = [y for y, row in enumerate(rows) if any(row)]
-    if not used:
-        return None
-    left = min(len(rows[y]) - len(rows[y].lstrip(b"\0")) for y in used)
-    right = max(len(rows[y].rstrip(b"\0")) for y in used)
-    return image.copy(QRect(left, used[0], right - left, used[-1] - used[0] + 1))
-
-
-def _spread(gray: bytes, width: int, height: int, reach: int, pick) -> bytes:
-    """Give every dot the lightest (pick is max) or darkest (min) shade within reach of it."""
-    def along(data, length):
-        lines = (data[at:at + length] for at in range(0, len(data), length))
-        return b"".join(bytes(pick(line[max(0, x - reach):x + reach + 1]) for x in range(length)) for line in lines)
-
-    def turned(data, length):
-        return b"".join(data[x::length] for x in range(length))
-
-    across = along(gray, width)
-    return turned(along(turned(across, width), height), height)
-
-
-def _bare_paper(gray: QImage) -> QImage:
-    """The paper as it would look without the ink, shadows included.
-
-    Lines of ink are thin: when the light dots grow they cover the ink, and when the dark
-    ones grow back by as much, the shadows stand where they were and the ink is gone.
-    """
-    small = gray.scaled(PAPER_MAP, PAPER_MAP, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    small = small.convertToFormat(QImage.Format.Format_Grayscale8)
-    width, height, stride = small.width(), small.height(), small.bytesPerLine()
-    data = bytes(small.constBits())
-    shades = b"".join(data[y * stride:y * stride + width] for y in range(height))
-    lightest = sorted(shades)[len(shades) * 7 // 10]
-    paper = _spread(_spread(shades, width, height, THICKEST_LINE, max), width, height, THICKEST_LINE, min)
-    paper = bytes(max(shade, lightest * 2 // 5) for shade in paper)  # a large blot of ink is not a shadow
-    picture = QImage(paper, width, height, width, QImage.Format.Format_Grayscale8)
-    return picture.scaled(gray.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-
-
-def _evenly_lit(image: QImage) -> QImage:
-    """The picture in grey with the light of the paper divided out, so that all of the paper is white."""
-    even = QImage(image.size(), QImage.Format.Format_RGB32)
-    even.fill(Qt.GlobalColor.white)
-    painter = QPainter(even)
-    painter.drawImage(0, 0, image)
-    painter.end()
-    gray = even.convertToFormat(QImage.Format.Format_Grayscale8)
-    light = _bare_paper(gray).convertToFormat(QImage.Format.Format_RGB32)
-    light.invertPixels()
-    even = gray.convertToFormat(QImage.Format.Format_RGB32)
-    painter = QPainter(even)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_ColorDodge)  # divides by the inverse
-    painter.drawImage(0, 0, light)
-    painter.end()
-    return even.convertToFormat(QImage.Format.Format_Grayscale8)
-
-
-# How solid to draw each shade: from ink to nothing well below white, so that edges stay smooth.
-_SOLID = bytes(min(255, max(0, (200 - shade) * 255 // 90)) for shade in range(256))
-
-
-def without_paper(image: QImage) -> QImage:
-    """Turn the light paper of a photographed or scanned signature see-through."""
-    image = image.convertToFormat(QImage.Format.Format_ARGB32)
-    even = _evenly_lit(image)
-    solid, solid_stride = bytes(even.constBits()).translate(_SOLID), even.bytesPerLine()
-    data, stride, width = bytearray(image.constBits()), image.bytesPerLine(), image.width()
-    for y in range(image.height()):
-        dots = slice(y * stride + 3, y * stride + 4 * width, 4)
-        data[dots] = bytes(map(min, data[dots], solid[y * solid_stride:y * solid_stride + width]))
-    return QImage(bytes(data), width, image.height(), stride, QImage.Format.Format_ARGB32).copy()
 
 
 class SignatureSource(QWidget):
     """One way to make a signature. Each way answers picture() in its own manner."""
     changed = Signal()
+    has_ink = True          # whether the colour of the ink can be chosen
+    is_new = True           # whether it can still be remembered
 
     def __init__(self):
         super().__init__()
@@ -238,7 +156,6 @@ class TypedSignature(SignatureSource):
         if picture is None:
             self._sample.clear()
             return
-        from PySide6.QtGui import QPixmap
         ratio = self.devicePixelRatioF()
         room = self._sample.size() * ratio
         shown = QPixmap.fromImage(picture.scaled(room.boundedTo(picture.size() * (0.4 * ratio)), Qt.AspectRatioMode.KeepAspectRatio,
@@ -265,7 +182,15 @@ class TypedSignature(SignatureSource):
         return trimmed(image)
 
 
+def _pictures_to_open() -> str:
+    """The filter for choosing a file. Photos of an iPhone are HEIC, which only some systems can open."""
+    pictures = tr(PICTURE_FILTER)
+    return pictures.replace(")", " *.heic)") if b"heic" in QImageReader.supportedImageFormats() else pictures
+
+
 class PictureSignature(SignatureSource):
+    has_ink = False
+
     def __init__(self):
         super().__init__()
         self._original = None
@@ -301,7 +226,7 @@ class PictureSignature(SignatureSource):
         event.acceptProposedAction()
 
     def _choose(self):
-        path, _ = QFileDialog.getOpenFileName(self, tr("เลือกรูปลายเซ็น"), last_folder(), tr(PICTURE_FILTER))
+        path, _ = QFileDialog.getOpenFileName(self, tr("เลือกรูปลายเซ็น"), last_folder(), _pictures_to_open())
         if path:
             self.load(path)
 
@@ -324,15 +249,83 @@ class PictureSignature(SignatureSource):
     def _show(self, *_):
         picture = self.picture()
         if picture is not None:
-            from PySide6.QtGui import QPixmap
             self._sample.setPixmap(QPixmap.fromImage(picture.scaled(
                 330, 120, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
+        elif self._original is not None:
+            self._sample.setText(tr("ไม่พบลายเซ็นในรูปนี้\nลองเซ็นด้วยปากกาสีเข้มขึ้น แล้วถ่ายใหม่"))
         self.changed.emit()
 
     def picture(self):
         if self._original is None:
             return None
         return trimmed(without_paper(self._original) if self.clear_paper.isChecked() else self._original)
+
+
+class RememberedSignature(SignatureSource):
+    """One of the signatures from earlier times."""
+    has_ink, is_new = False, False
+    SHOWN = QSize(164, 70)
+
+    def __init__(self):
+        super().__init__()
+        self.list = QListWidget()
+        self.list.setObjectName("signatures")
+        self.list.setAccessibleName(tr("ลายเซ็นที่จำไว้"))
+        self.list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.list.setMovement(QListWidget.Movement.Static)
+        self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.list.setIconSize(self.SHOWN)
+        self.list.setGridSize(self.SHOWN + QSize(18, 18))
+        self.list.setMinimumHeight(120)
+        remove = QPushButton(tr("ลบลายเซ็นนี้"))
+        remove.setAutoDefault(False)
+        remove.clicked.connect(self._remove)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(remove)
+        column = QVBoxLayout(self)
+        column.addWidget(self.list, 1)
+        column.addLayout(row)
+        self._signatures = savedsignatures.every_one()
+        for number, signature in enumerate(self._signatures, 1):
+            item = QListWidgetItem(QIcon(self._shown(signature.image)), "")
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, tr("ลายเซ็นที่ {}", number))
+            self.list.addItem(item)
+        self.list.setCurrentRow(0)
+        self.list.currentRowChanged.connect(lambda _: self.changed.emit())
+
+    def _shown(self, image) -> QPixmap:
+        """The signature in the middle of a picture that is as large for all of them."""
+        ratio = self.devicePixelRatioF()
+        ink = image.scaled(self.SHOWN * ratio, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        picture = QPixmap(self.SHOWN * ratio)
+        picture.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(picture)
+        painter.drawImage((picture.width() - ink.width()) // 2, (picture.height() - ink.height()) // 2, ink)
+        painter.end()
+        picture.setDevicePixelRatio(ratio)
+        return picture
+
+    def is_empty(self) -> bool:
+        return not self._signatures
+
+    def picture(self):
+        row = self.list.currentRow()
+        return self._signatures[row].image if row >= 0 else None
+
+    def _remove(self):
+        row = self.list.currentRow()
+        question = tr("ลบลายเซ็นนี้ออกจากที่จำไว้ไหม\nลายเซ็นที่วางในเอกสารแล้วยังอยู่เหมือนเดิม")
+        if row < 0 or QMessageBox.question(self, NAME, question) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            savedsignatures.forget(self._signatures[row])
+        except OSError as error:
+            show_error(self, tr("ลบลายเซ็นที่จำไว้ไม่ได้"), error)
+            return
+        del self._signatures[row]
+        self.list.takeItem(row)
+        self.changed.emit()
 
 
 class SignatureDialog(ToolDialog):
@@ -342,18 +335,44 @@ class SignatureDialog(ToolDialog):
                             "แล้วกด เลือกตำแหน่ง เพื่อวางบนหน้าเอกสาร"))
         self.sources = QTabWidget()
         self.drawn, self.typed, self.from_picture = DrawnSignature(), TypedSignature(), PictureSignature()
+        self.remembered = RememberedSignature()
         self.sources.addTab(self.drawn, tr("วาด"))
         self.sources.addTab(self.typed, tr("พิมพ์ชื่อ"))
         self.sources.addTab(self.from_picture, tr("ใช้รูปลายเซ็นของฉัน"))
+        if not self.remembered.is_empty():
+            self.sources.addTab(self.remembered, tr("ลายเซ็นที่จำไว้"))
         self.ink = QComboBox()
         self.ink.setMinimumHeight(30)
         for title, color in INKS:
             self.ink.addItem(tr(title), color)
         self.ink.currentIndexChanged.connect(self._ink_changed)
-        self.sources.currentChanged.connect(lambda _: self.ink.setEnabled(self.current() is not self.from_picture))
+        self.remember = QCheckBox(tr("จำลายเซ็นนี้ไว้ใช้ครั้งต่อไป (เก็บในเครื่องนี้เท่านั้น)"))
+        self.remember.setChecked(True)
+        self.sources.currentChanged.connect(self._source_changed)
         self.form.addRow(self.sources)
         self.form.addRow(tr("สีหมึก"), self.ink)
+        self.form.addRow(self.remember)
         self.add_note(tr("เป็นรูปลายเซ็นบนหน้าเอกสาร ไม่ใช่ลายเซ็นดิจิทัลแบบมีใบรับรอง"))
+        if not self.remembered.is_empty():
+            self.sources.setCurrentWidget(self.remembered)
+
+    def _source_changed(self):
+        """Show only the choices that count for this way."""
+        for choice, counts in ((self.ink, self.current().has_ink), (self.remember, self.current().is_new)):
+            choice.setEnabled(counts)
+            self.form.setRowVisible(choice, counts)
+
+    def accept(self):
+        super().accept()
+        if self.result() and (self.remember.isChecked() or not self.current().is_new):
+            self._keep(self.picture())
+
+    def _keep(self, picture):
+        """Remember a signature, and put one that was remembered already first."""
+        try:
+            savedsignatures.remember(picture)
+        except OSError as error:
+            show_error(self.parent(), tr("จำลายเซ็นไว้ไม่ได้ แต่ยังวางในเอกสารได้"), error)
 
     def _ink_changed(self):
         for source in (self.drawn, self.typed):

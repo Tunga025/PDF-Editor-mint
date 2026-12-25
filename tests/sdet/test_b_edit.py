@@ -161,7 +161,7 @@ def test_042(two):
 def test_043(win):
     win.load(str(DATA / "libreoffice.pdf"))
     win.a_select.trigger()
-    win.unit.setCurrentIndex(1)
+    win.unit.setCurrentIndex(2)
     body = next(i for i in win.document.text_items(0, True) if len(i.lines) == 3)
     old = "".join(r.text for r in body.paragraphs[0])
     win.view.select((0, body))

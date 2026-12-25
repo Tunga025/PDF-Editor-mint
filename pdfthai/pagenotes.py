@@ -7,6 +7,7 @@ import pymupdf
 from . import signatures
 from .contentfilter import own_resources
 
+_MARKUP = (pymupdf.PDF_ANNOT_HIGHLIGHT, pymupdf.PDF_ANNOT_UNDERLINE, pymupdf.PDF_ANNOT_SQUIGGLY, pymupdf.PDF_ANNOT_STRIKE_OUT)
 _NEVER_SHOWN = pymupdf.PDF_ANNOT_IS_HIDDEN | pymupdf.PDF_ANNOT_IS_NO_VIEW
 
 
@@ -21,12 +22,38 @@ def with_text(page):
 def _all(page):
     """Notes and fields. A digital signature is left out: changing its text would make it a false one."""
     yield from page.annots()
-    yield from (field._annot for field in page.widgets() if field.field_type != pymupdf.PDF_WIDGET_TYPE_SIGNATURE)
+    yield from (field._annot for field in _fields(page) if field.field_type != pymupdf.PDF_WIDGET_TYPE_SIGNATURE)
+
+
+def _fields(page):
+    """The form fields, without those that are too damaged to be read."""
+    for xref in [xref for xref, kind, _ in page.annot_xrefs() if kind == pymupdf.PDF_ANNOT_WIDGET]:
+        try:
+            field = page.load_widget(xref)
+        except Exception:  # MuPDF has many kinds of errors for damaged files
+            continue
+        if field:
+            yield field
 
 
 def digital_signatures(page) -> list:
     """The places of digital signatures."""
-    return [tuple(field.rect) for field in page.widgets(types=[pymupdf.PDF_WIDGET_TYPE_SIGNATURE])]
+    return [tuple(field.rect) for field in _fields(page) if field.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE]
+
+
+def with_what_lies_below(page, xref) -> list:
+    """The note itself and before it, in the order of drawing, the notes and fields that it covers.
+
+    Once the note is part of the page, one of these would hide it if it stayed above the page.
+    """
+    boxes = {note.xref: note.rect for note in _all(page) if not note.flags & _NEVER_SHOWN and not signatures.is_ours(note)
+             and note.type[0] not in _MARKUP}
+    drawn = [other for other, *_ in page.annot_xrefs()]
+    out = [xref]
+    for other in reversed(drawn[:drawn.index(xref)] if xref in drawn else []):
+        if other in boxes and any(boxes[other].intersects(boxes.get(above, page.rect)) for above in out):
+            out.insert(0, other)
+    return out
 
 
 def join_to_page(page, xref):
@@ -116,7 +143,7 @@ def _name_on_page(page, drawing) -> str:
 
 
 def _field(page, xref):
-    return next((field for field in page.widgets() if field.xref == xref), None)
+    return next((field for field in _fields(page) if field.xref == xref), None)
 
 
 def _note(page, xref):
