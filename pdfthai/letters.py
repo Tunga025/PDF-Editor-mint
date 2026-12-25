@@ -28,6 +28,7 @@ STEEPEST = 4.0          # degrees that a page may lie crooked
 STRAIGHT = 0.12         # degrees that do not matter
 PAPER = 255
 THAI = "tha"
+ROOMS = 4, 2            # points of paper around a line, the best first
 LONGEST_MISTAKE = 12    # letters
 _THAI_LETTER = re.compile("[\u0e01-\u0e4e]")
 _MISTAKEN = re.compile("[|\u0e50-\u0e59].*[\u0e01-\u0e4e]|[\u0e01-\u0e4e].*[|\u0e50-\u0e59]")
@@ -342,18 +343,29 @@ def _stripes(picture, box) -> list[Box]:
         if joined and joined[-1][1] > a:  # taken in already by the marks above it
             continue
         up = a - above[1] if above and _is_mark(b - a, a - above[1], line) else math.inf
-        down = below[0] - b if below and _is_mark(b - a, below[0] - b, below) else math.inf
+        body = _letters_below(found, n)
+        down = below[0] - b if below and _is_mark(b - a, below[0] - b, body) else math.inf
         if min(up, down) < math.inf and _is_full_line(picture, Box(box.x0, a, box.x1, b)):
             up = down = math.inf
         if down < up:
-            joined.append([a, below[1]])
-            line = below
+            joined.append([a, body[1]])
+            line = body
         elif up < math.inf:
             above[1] = b
         else:
             joined.append([a, b])
             line = a, b
     return [Box(box.x0, a, box.x1, b) for a, b in joined]
+
+
+def _letters_below(stripes, n) -> tuple | None:
+    """The stripe that follows, or the one after it when there are only marks in between, as below a tone mark."""
+    following = stripes[n + 1:n + 3]
+    if len(following) == 2:
+        (first, end), (start, last) = following
+        if _is_mark(end - first, start - end, (start, last)):
+            return start, last
+    return following[0] if following else None
 
 
 def _is_mark(high, gap, line) -> bool:
@@ -366,7 +378,7 @@ def _is_full_line(picture, box) -> bool:
     """Whether a low stripe holds small letters side by side. Marks stand apart, with room for letters between them."""
     inked = _stretches(picture.columns(box), 1, box.x0)
     wide = inked[-1][1] - inked[0][0]
-    return wide > 5 * (box.y1 - box.y0) and sum(b - a for a, b in inked) > 0.6 * wide
+    return len(inked) > 3 and wide > 5 * (box.y1 - box.y0) and sum(b - a for a, b in inked) > 0.6 * wide
 
 
 def _side_by_side(picture, box) -> list[Box]:
@@ -492,8 +504,15 @@ def _baseline(picture, box) -> int:
 # -- reading one line -------------------------------------------------------------
 
 def _recognise(picture, box, languages) -> list:
-    """The characters in reading order. Tesseract tells their places only roughly, so these are left out."""
-    room = picture.points(4)
+    """The characters in reading order. Tesseract tells their places only roughly, so these are left out.
+
+    How much paper is around a line decides now and then whether Tesseract sees it at all.
+    """
+    tries = (_recognise_within(picture, box, languages, picture.points(room)) for room in ROOMS)
+    return next(filter(None, tries), [])
+
+
+def _recognise_within(picture, box, languages, room) -> list:
     wide, high = box.x1 - box.x0 + 2 * room, box.y1 - box.y0 + 2 * room
     side, dots = bytes([PAPER]) * room, picture.cut(box)
     inner = box.x1 - box.x0

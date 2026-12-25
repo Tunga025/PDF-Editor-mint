@@ -533,3 +533,15 @@ def test_a_stamp_over_the_lines_does_not_hide_them(cat, tmp_path):
         out.save(tmp_path / "scan.pdf")
     read = "".join(i.text for i in with_letters_read(cat, tmp_path / "scan.pdf").text_items(0)).replace(" ", "")
     assert "ได้รับเงิน" in read and "นางสาวมาลี" in read
+
+
+def test_tone_marks_right_below_a_ruled_line_are_read(cat, tmp_path):
+    d = Document(cat)
+    d.set_text(0, None, [[Run("รวมทั้งสิ้น", "Sarabun", 12.5, bold=True)]], (380, 120))
+    with d.flat(0) as page:
+        page.draw_line((60, 104.6), (540, 104.6), width=0.7)
+    with pymupdf.open() as out:
+        page = out.new_page(width=d.doc[0].rect.width, height=d.doc[0].rect.height)
+        page.insert_image(page.rect, pixmap=d.doc[0].get_pixmap(dpi=300))
+        out.save(tmp_path / "scan.pdf")
+    assert [i.text for i in with_letters_read(cat, tmp_path / "scan.pdf").text_items(0)] == ["รวมทั้งสิ้น"]
