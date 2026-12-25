@@ -3,6 +3,7 @@
 A PDF knows no tables, only lines and coloured areas. Every edge of these is a wall here, and a cell is a room that
 walls close off on all sides. Coordinates are those of the page before it is turned.
 """
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -22,6 +23,7 @@ CORNER = 1.2        # points that may be missing where two walls meet
 AWAY = 3            # points
 SMALLEST = 6        # points; the sides of a cell
 APART = 5           # points between neighbours in tables that have a gap between their cells
+STRIPS = 60             # into how many the part of a page with boxes is cut
 MOST_ROOMS = 400_000    # more walls than this belong to a drawing, such as a map
 SCAN_SCALE = 2          # dots per point
 LONGEST_LETTER = 24     # points
@@ -65,6 +67,26 @@ class Cell(NamedTuple):
         across = sorted(x * dx + y * dy for x, y in ((self.x0, self.y0), (self.x1, self.y1)))
         down = sorted(y * dx - x * dy for x, y in ((self.x0, self.y0), (self.x1, self.y1)))
         return across[0], down[0], across[1], down[1]
+
+
+class Strips:
+    """Boxes sorted into level strips of the page, to find those near a place without looking at all of them."""
+
+    def __init__(self, boxes):
+        self.first = min((box[1] for box in boxes), default=0)
+        last = max((box[3] for box in boxes), default=0)
+        self.high = max(1, (last - self.first) / STRIPS)
+        self.strips = defaultdict(list)
+        for number, box in enumerate(boxes):
+            for strip in self._across(box[1], box[3]):
+                self.strips[strip].append(number)
+
+    def _across(self, top, bottom) -> range:
+        return range(math.floor((top - self.first) / self.high), math.floor((bottom - self.first) / self.high) + 1)
+
+    def near(self, box, away=0) -> list:
+        """The numbers of the boxes that may touch this one, in order."""
+        return sorted({number for strip in self._across(box[1] - away, box[3] + away) for number in self.strips.get(strip, ())})
 
 
 @dataclass
@@ -197,9 +219,16 @@ def _walls_around(boxes) -> tuple:
 def _without_marks(areas, rows) -> list:
     """The areas without those that mark text, as a highlighter does. In a cell there is some space beside the text."""
     texts = [(row["dir"], [char["bbox"] for span in row["spans"] for char in span["chars"] if char["bbox"]]) for row in rows]
-    texts = [(direction, boxes, _around(boxes)) for direction, boxes in texts if boxes]
-    return [area for area in areas if not any(area.intersects(whole) and _marks(area, direction, boxes)
-                                              for direction, boxes, whole in texts)]
+    texts = [(direction, boxes, tuple(_around(boxes))) for direction, boxes in texts if boxes]
+
+    strips = Strips([whole for *_, whole in texts])
+
+    def is_mark(area):
+        x0, y0, x1, y1 = area
+        return any(a < x1 and x0 < c and b < y1 and y0 < d and _marks(area, direction, boxes)
+                   for direction, boxes, (a, b, c, d) in map(texts.__getitem__, strips.near(area)))
+
+    return [area for area in areas if not is_mark(area)]
 
 
 def _around(boxes) -> pymupdf.Rect:
@@ -208,7 +237,8 @@ def _around(boxes) -> pymupdf.Rect:
 
 def _marks(area, direction, boxes) -> bool:
     """Whether the letters of a line that lie on an area start and end where it does."""
-    inside = [box for box in boxes if area.contains(pymupdf.Point((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))]
+    x0, y0, x1, y1 = area
+    inside = [box for box in boxes if x0 <= (box[0] + box[2]) / 2 <= x1 and y0 <= (box[1] + box[3]) / 2 <= y1]
     if not inside:
         return False
     start, _, end, _ = Cell(*area).along(direction)
@@ -328,15 +358,17 @@ def _rooms(closed_above, closed_left, wide, high):
 
 def _neighbours(cells) -> list[list[Cell]]:
     """Cells that touch, as lists. One that stands alone is a frame and no table."""
-    left, tables = set(cells), []
-    around = {cell: min((other for other in cells if cell.lies_in(other)), key=lambda other: other.area, default=None)
+    strips = Strips(cells)
+    near = {cell: [cells[number] for number in strips.near(cell, APART)] for cell in cells}
+    around = {cell: min((other for other in near[cell] if cell.lies_in(other)), key=lambda other: other.area, default=None)
               for cell in cells}
+    left, tables = set(cells), []
     while left:
         table = [left.pop()]
         for cell in table:
-            near = [other for other in left if around[cell] == around[other] and _touch(cell, other)]
-            left.difference_update(near)
-            table += near
+            beside = [other for other in near[cell] if other in left and around[cell] == around[other] and _touch(cell, other)]
+            left.difference_update(beside)
+            table += beside
         if len(table) > 1:
             tables.append(sorted(table))
     return tables
