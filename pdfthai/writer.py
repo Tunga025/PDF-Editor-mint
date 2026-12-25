@@ -241,7 +241,8 @@ def _add_shifted(font, codes) -> dict:
             font.setGlyphOrder(order)
             glyf.glyphOrder = order
             glyf.glyphs[name] = copy
-            metrics[name] = metrics[order[gid]]
+            width, left = metrics[order[gid]]
+            metrics[name] = width, left + shift[0]  # some readers place the outline by its left edge
         places[code] = made[gid, shift]
     return places
 

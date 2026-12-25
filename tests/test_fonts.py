@@ -20,7 +20,7 @@ WORDS = "กขน้ำที่ Ab"
 
 def test_every_font_in_the_program_writes_thai_and_may_be_given_away():
     cat = Catalogue()
-    assert len(cat.faces) == 47 and all(face.thai for group in cat.faces.values() for face in group)
+    assert len(cat.faces) == 46 and all(face.thai for group in cat.faces.values() for face in group)
     for face in (face for group in cat.faces.values() for face in group):
         maker = Path(face.source).name.split("-")[0]
         assert (BUNDLED / f"OFL-{maker}.txt").exists() or maker.removesuffix(".ttf") in (BUNDLED / "COPYRIGHT-TLWG.txt").read_text("utf-8"), maker
@@ -112,3 +112,19 @@ def test_the_list_of_fonts_draws_every_font(win):  # noqa: F811
         box.view().scrollTo(box.model().index(row, 0))
         assert not box.view().viewport().grab().isNull()
     box.hidePopup()
+
+
+def ink(cat, family, text):
+    """Where the drawn letters start and end, in points."""
+    document = Document(cat)
+    document.set_text(0, None, [[Run(text, family, 40)]], (60, 100))
+    picture = document.doc[0].get_pixmap(clip=(20, 30, 200, 130), dpi=144, colorspace="gray")
+    dark = [i % picture.stride for i, shade in enumerate(picture.samples) if shade < 128]
+    return min(dark) / 2, max(dark) / 2
+
+
+@pytest.mark.parametrize("family", Catalogue().families())
+def test_vowels_and_tones_stand_on_their_letter(family):
+    cat = Catalogue()
+    plain, topped = ink(cat, family, "ปป"), ink(cat, family, "ปู่ปี้")
+    assert abs(plain[0] - topped[0]) < 5 and abs(plain[1] - topped[1]) < 12, (plain, topped)  # script letters have long tails
