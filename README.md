@@ -1,10 +1,11 @@
 # PDF ไทย
 
-เวอร์ชัน 1.1.0 Demo (รุ่นทดลอง)
+| ระบบ | เวอร์ชัน | ดาวน์โหลด |
+|---|---|---|
+| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.1.0 Demo | [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.1.0-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.1.0-demo.zip) |
+| **สำหรับ macOS** 12 ขึ้นไป ทั้งชิป Intel และชิป M | 1.2.0 Demo | [หน้าดาวน์โหลดสำหรับ macOS](https://github.com/Tunga025/PDF-Editor-mint/tree/download-macos) |
 
-**ดาวน์โหลดตัวติดตั้ง:** [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.1.0-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.1.0-demo.zip)
-
-โปรแกรมอ่านและแก้ไข PDF ภาษาไทยและอังกฤษสำหรับ Windows 10 (รุ่น 1809 ขึ้นไป) และ Windows 11 แบบ 64 บิต ทำงานในเครื่องทั้งหมด ไม่ส่งไฟล์ขึ้นอินเทอร์เน็ต
+โปรแกรมอ่านและแก้ไข PDF ภาษาไทยและอังกฤษ ทำงานในเครื่องทั้งหมด ไม่ส่งไฟล์ขึ้นอินเทอร์เน็ต
 
 ## ทำอะไรได้บ้าง
 
@@ -15,7 +16,7 @@
 - **ลบพื้นที่** ลากกรอบเพื่อลบทุกอย่างในกรอบ ใช้กับไฟล์สแกนได้
 - **รวมไฟล์** PDF และรูปภาพ จัดลำดับและเลือกหน้าของแต่ละไฟล์ได้
 - **จัดการหน้า** ย้าย หมุน ลบ แทรก และแยกหน้าเป็นไฟล์ใหม่
-- เลิกทำและทำซ้ำ (Ctrl+Z / Ctrl+Y)
+- เลิกทำและทำซ้ำ (Ctrl+Z / Ctrl+Y บน Mac ใช้ ⌘Z / ⌘Y)
 
 สระและวรรณยุกต์ไทยวางตำแหน่งถูกต้อง (น้ำ ผู้ใหญ่ ป่า ฝั่ง กตัญญู) และข้อความที่บันทึกยังค้นหาและคัดลอกได้
 
@@ -50,6 +51,9 @@ python packaging/build.py PDFThai-Setup.exe
 | `pdfthai/fonts.py` | รายการฟอนต์ในโปรแกรมและในเครื่อง |
 | `pdfthai/view.py`, `pdfthai/app.py` | หน้าจอโปรแกรม |
 | `packaging/` | ตัวติดตั้ง |
+
+รุ่น macOS สร้างบนเครื่อง Mac ด้วย `python packaging/build_mac.py PDFThai-mac.dmg` และ GitHub Actions
+(`.github/workflows/mac.yml`) สร้างและทดสอบให้ทุกครั้งที่ push ทั้งบนเครื่อง Intel และชิป M
 
 ## สัญญาอนุญาต
 
