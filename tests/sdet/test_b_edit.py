@@ -1,4 +1,3 @@
-import sys
 import subprocess
 
 import pymupdf
@@ -261,9 +260,7 @@ def base14(page):
 @case(50, G, "แก้ข้อความในไฟล์ที่ใช้ Helvetica / Times / Courier แบบไม่ฝังฟอนต์", "ฟอนต์ หนา เอียง และขนาดยังเหมือนเดิม")
 def test_050(cat, raw):
     d = Document(cat, raw("b.pdf", base14))
-    # Linux has fonts of the same measurements; a Mac has the very fonts the file names.
-    sans, serif, mono = ("Helvetica", "Times", "Courier") if sys.platform == "darwin" else ("Sans", "Serif", "Mono")
-    want = [(sans, 0, 0), (sans, 1, 0), (sans, 0, 1), (serif, 0, 0), (serif, 1, 0), (serif, 0, 1), (mono, 0, 0)]
+    want = [("Sans", 0, 0), ("Sans", 1, 0), ("Sans", 0, 1), ("Serif", 0, 0), ("Serif", 1, 0), ("Serif", 0, 1), ("Mono", 0, 0)]
     for i, (fam, b, it) in enumerate(want):
         x = item(d, f"number {i}")
         r = x.lines[0][0]

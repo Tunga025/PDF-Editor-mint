@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent
 from PySide6.QtGui import QFileOpenEvent, QKeySequence
 
 from pdfthai import app as ui
+from pdfthai import mainwindow
 from pdfthai.fonts import Catalogue
 from pdfthai.system.base import System
 from pdfthai.system.macos import MacOS
@@ -32,7 +33,7 @@ def test_windows_keeps_its_shortcuts():
 
 @pytest.fixture
 def mac_window(qt, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(ui, "SYSTEM", MacOS())
+    monkeypatch.setattr(mainwindow, "SYSTEM", MacOS())
     window = ui.MainWindow(Catalogue(), load_fonts=False)
     yield window
     window.close()
@@ -40,7 +41,7 @@ def mac_window(qt, monkeypatch):  # noqa: F811
 
 def test_mac_menus_hold_every_command_once_and_no_shortcut_twice(mac_window):
     menus = [a.menu() for a in mac_window.menuBar().actions()]
-    assert [m.title() for m in menus] == ["ไฟล์", "แก้ไข", "มุมมอง", "หน้า"]
+    assert [m.title() for m in menus] == ["ไฟล์", "แก้ไข", "มุมมอง", "หน้า", "เครื่องมือ"]
     actions = [a for m in menus for a in m.actions() if not a.isSeparator()]
     assert len(actions) == len(set(map(id, actions)))
     assert set(map(id, mac_window.edit_actions)) <= set(map(id, actions))

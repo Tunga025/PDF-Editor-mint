@@ -118,6 +118,19 @@ QWidget#start { background: #ffffff; }
 QLabel#heading { font-size: 13pt; font-weight: 600; }
 QLabel#sheet { background: DESK; border-radius: 6px; }
 QFrame#drop { background: PANEL; border: 2px dashed #b4bbd6; border-radius: 14px; }
+QScrollArea#startarea { background: #ffffff; border: 0; }
+QToolButton#tile { background: #ffffff; border: 1px solid LINE; border-radius: 10px; padding: 10px 4px 8px 4px; }
+QToolButton#tile:hover { background: #f1f3fc; border-color: #a9b3e6; }
+QToolButton#tile:pressed { background: WASH; }
+QToolButton#tile:focus { border-color: BLUE; }
+QTabBar::tab { background: transparent; color: SOFT; border: 0; border-bottom: 2px solid transparent; padding: 7px 16px; }
+QTabBar::tab:selected { color: BLUE; border-bottom-color: BLUE; font-weight: 500; }
+QTabBar::tab:focus { color: DEEP; }
+QTabWidget::pane { border: 0; border-top: 1px solid LINE; padding-top: 10px; }
+QSlider::groove:horizontal { background: #dfe2ee; height: 4px; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: BLUE; height: 4px; border-radius: 2px; }
+QSlider::handle:horizontal { background: BLUE; width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; }
+QSlider::handle:horizontal:focus { background: DEEP; border: 2px solid #b9c4f4; width: 12px; height: 12px; }
 QPushButton#row { background: transparent; border: 1px solid transparent; text-align: left; padding: 7px 10px; }
 QPushButton#row:hover { background: #eff1f8; }
 QPushButton#row:focus { border-color: BLUE; }

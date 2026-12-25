@@ -7,6 +7,9 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySeq
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
                                QGraphicsTextItem, QGraphicsView)
 
+from .messages import UNDO_HINT
+from .placement import Placement
+from .signature import png_bytes
 from .system import SYSTEM
 from .writer import Run, measure, missing_glyphs
 
@@ -309,6 +312,7 @@ class PdfView(QGraphicsView):
     modeWanted = Signal(str)
     copyWanted = Signal()
     searchChanged = Signal(bool)
+    placingChanged = Signal(bool)
 
     def __init__(self, catalogue):
         super().__init__()
@@ -318,6 +322,7 @@ class PdfView(QGraphicsView):
         self.hits, self.hit = [], -1    # search results: (page, from, to)
         self._query, self._todo, self._reading = "", [], None
         self.new_style = Run("")
+        self.placement = None           # a picture that is waiting to be put on a page
         self.zoom, self._current = 1.0, 0
         self._queue, self._drag = [], None
         self._timer = QTimer(self, singleShot=True, interval=0)
@@ -338,6 +343,7 @@ class PdfView(QGraphicsView):
     def show_document(self, document, keep_place=False):
         place = self.verticalScrollBar().value()
         self.editor = self.selection = self._drag = self.chosen = self._reading = None
+        self._end_placing()
         self._queue.clear()
         old = {p.number: p for p in self.pages} if keep_place else {}
         self.scene().clear() if not old else None
@@ -452,6 +458,10 @@ class PdfView(QGraphicsView):
     def set_paragraphs(self, on):
         self.commit()
         self.paragraphs = on
+        self.forget_text()
+
+    def forget_text(self):
+        """Look for the texts of every page again."""
         for p in self.pages:
             p.items = p.hover = None
         self.select(None)
@@ -475,6 +485,11 @@ class PdfView(QGraphicsView):
             if typing_new:
                 return
         page = self._page_at(pos)
+        if self.placement:
+            if page and page is not self.placement.page:
+                self.placement.move_to_page(page, page.mapFromScene(pos))
+                return
+            return super().mousePressEvent(event)
         if event.button() != Qt.MouseButton.LeftButton or not page:
             self.select(None)
             return super().mousePressEvent(event)
@@ -502,6 +517,8 @@ class PdfView(QGraphicsView):
                 self._drag = (page, here, None)
 
     def mouseMoveEvent(self, event):
+        if self.placement:
+            return super().mouseMoveEvent(event)
         if self._reading:
             start, link, pressed = self._reading
             if (event.position() - pressed).manhattanLength() < 4:
@@ -541,6 +558,8 @@ class PdfView(QGraphicsView):
         ghost.setPos(step)
 
     def mouseReleaseEvent(self, event):
+        if self.placement:
+            return super().mouseReleaseEvent(event)
         if self._reading:
             link, self._reading = self._reading[1], None
             if link and link[2]:
@@ -579,7 +598,7 @@ class PdfView(QGraphicsView):
             self._run(lambda: self._rewrite(page.number, item, item.paragraphs, o), "ย้ายข้อความแล้ว")
 
     def mouseDoubleClickEvent(self, event):
-        if self.editor:
+        if self.editor or self.placement:
             return super().mouseDoubleClickEvent(event)
         if self.mode == READ:
             page = self._page_at(self.mapToScene(event.position().toPoint()))
@@ -596,7 +615,11 @@ class PdfView(QGraphicsView):
     def keyPressEvent(self, event):
         if self.editor:
             return super().keyPressEvent(event)
-        if self.mode == READ and event.matches(QKeySequence.StandardKey.Copy):
+        if self.placement and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.commit()
+        elif self.placement and event.key() == Qt.Key.Key_Escape:
+            self.cancel()
+        elif self.mode == READ and event.matches(QKeySequence.StandardKey.Copy):
             self.copyWanted.emit()
         elif self.mode == READ and event.matches(QKeySequence.StandardKey.SelectAll):
             self.choose_all()
@@ -726,7 +749,8 @@ class PdfView(QGraphicsView):
             self.failed.emit(str(error))
             return False
         self.show_document(self.document, True)
-        self.edited.emit(message)
+        warning = self.document.take_warning()
+        self.edited.emit(f"{warning} {UNDO_HINT}" if warning else message)
         return True
 
     def _rewrite(self, number, item, paragraphs, origin):
@@ -777,13 +801,41 @@ class PdfView(QGraphicsView):
         self.selectionChanged.emit()
 
     def commit(self):
-        """Put what has been typed into the PDF."""
+        """Put what has been typed, or the picture that is being placed, into the PDF."""
         if self.editor:
             self.editor.finish(True)
+        elif self.placement:
+            self._drop_picture()
 
     def cancel(self):
         if self.editor:
             self.editor.finish(False)
+        self._end_placing()
+
+    # -- placing a picture -----------------------------------------------
+
+    def start_placing(self, image, done_message):
+        """Let image float over the page in view until the person puts it down."""
+        self.commit()
+        page = self.pages[self._current]
+        width = min(0.3 * page.shown_size()[0], 0.3 * page.shown_size()[1] * image.width() / image.height())
+        self.placement = Placement(page, image, width)
+        self._placed_message = done_message
+        seen = self.mapToScene(self.viewport().rect()).boundingRect() & page.mapRectToScene(QRectF(0, 0, page.w, page.h))
+        self.placement.center_on(page.mapFromScene(seen.center()))
+        self.setFocus()
+        self.placingChanged.emit(True)
+
+    def _end_placing(self):
+        if self.placement:
+            placement, self.placement = self.placement, None
+            self.scene().removeItem(placement)
+            self.placingChanged.emit(False)
+
+    def _drop_picture(self):
+        page, rect, image = self.placement.page, self.placement.page_rect(), self.placement.image
+        self._end_placing()
+        self._run(lambda: self.document.place_picture(page.number, rect, png_bytes(image), page.rotation_), self._placed_message)
 
     def _editor_done(self, keep):
         ed, self.editor = self.editor, None
