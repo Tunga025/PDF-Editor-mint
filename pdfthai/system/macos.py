@@ -1,0 +1,53 @@
+"""macOS 12 or later, on Intel and Apple silicon."""
+import subprocess
+import sys
+from pathlib import Path
+
+from .base import NAME, System
+
+_ALERT = ('on run argv', 'display alert "เปิดโปรแกรมไม่สำเร็จ" message (item 1 of argv)', 'end run')
+
+
+class MacOS(System):
+    name = "macOS"
+    undo_key = "⌘Z"
+    finish_key = "⌘↩"
+    pixels_per_point = 4 / 3  # a Mac shows a point as 1 pixel; the design was made for 4/3
+    can_choose_default_program = True
+    # Qt calls the Command key Ctrl and the Control key Meta. Cmd+M and the F keys belong to macOS.
+    shortcuts = {
+        "merge": "Ctrl+Shift+M", "next": "Ctrl+G", "previous": "Ctrl+Shift+G", "full screen": "Meta+Ctrl+F",
+        "read": "Ctrl+1", "select": "Ctrl+2", "text": "Ctrl+3", "erase": "Ctrl+4",
+    }
+
+    def font_folders(self):
+        return [Path("/System/Library/Fonts"), Path("/Library/Fonts"), Path.home() / "Library" / "Fonts"]
+
+    def log_folder(self):
+        return Path.home() / "Library" / "Application Support" / "PDFThai" / "PDFThai"
+
+    def show_start_error(self, text):
+        if not getattr(sys, "frozen", False):  # started from a terminal, which shows the error itself
+            return False
+        script = [part for line in _ALERT for part in ("-e", line)]
+        return subprocess.run(["osascript", *script, text], check=False).returncode == 0
+
+    def shortcut_text(self, sequence):
+        return sequence.toString(sequence.SequenceFormat.NativeText)
+
+    def create_application(self, arguments):
+        from .macos_window import MacApplication
+        return MacApplication(arguments)
+
+    def connect_window(self, application, window):
+        application.connect_window(window)
+
+    def build_menu_bar(self, window):
+        from .macos_window import build_menu_bar
+        build_menu_bar(window)
+
+    def choose_default_program(self, window):
+        """macOS lets only the person choose, in Finder."""
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(window, NAME, "ใน Finder คลิกขวาที่ไฟล์ PDF แล้วเลือก รับข้อมูล (Get Info)\n"
+                                "ที่หัวข้อ เปิดด้วย (Open with) เลือก PDF ไทย แล้วกด เปลี่ยนทั้งหมด (Change All)")

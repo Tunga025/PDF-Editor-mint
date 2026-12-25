@@ -19,8 +19,8 @@ VIAddVersionKey /LANG=1054 "FileDescription" "ตัวติดตั้ง ${A
 VIAddVersionKey /LANG=1054 "FileVersion" "${LABEL}"
 VIAddVersionKey /LANG=1054 "LegalCopyright" ""
 
-!define MUI_ICON "../data/icon.ico"
-!define MUI_UNICON "../data/icon.ico"
+!define MUI_ICON "../../data/icon.ico"
+!define MUI_UNICON "../../data/icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\PDFThai.exe"
 !insertmacro MUI_PAGE_DIRECTORY

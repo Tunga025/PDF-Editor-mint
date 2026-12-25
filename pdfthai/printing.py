@@ -2,10 +2,11 @@
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage, QPageLayout, QPainter, QTransform
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrinterInfo
-from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton,
-                               QRadioButton, QSpinBox, QVBoxLayout)
+from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QMessageBox, QPushButton,
+                               QSpinBox, QVBoxLayout)
 
-from .document import parse_ranges
+from .pagescope import PageScope
+from .system import SYSTEM
 
 MAX_DPI = 300
 
@@ -64,16 +65,8 @@ class PrintDialog(QDialog):
         self.device.setMinimumWidth(320)
         self.copies = QSpinBox()
         self.copies.setRange(1, 999)
-        self.every = QRadioButton(f"ทุกหน้า ({count} หน้า)")
-        self.this = QRadioButton(f"หน้าที่กำลังดู (หน้า {current + 1})")
-        self.marked = QRadioButton(f"หน้าที่เลือกไว้ ({len(chosen)} หน้า)")
-        self.marked.setVisible(len(chosen) > 1)
-        self.some = QRadioButton("ระบุหน้า")
-        self.ranges = QLineEdit()
-        self.ranges.setPlaceholderText("เช่น 1-3, 5")
-        self.ranges.textEdited.connect(lambda: self.some.setChecked(True))
-        self.some.toggled.connect(lambda on: on and self.ranges.setFocus())
-        (self.marked if len(chosen) > 1 else self.every).setChecked(True)
+        self.scope = PageScope(count, current, chosen)
+        self.some, self.ranges = self.scope.some, self.scope.ranges
         self.sides = QComboBox()
         for text, value in (("ตามที่เครื่องพิมพ์ตั้งไว้", None), ("หน้าเดียว", QPrinter.DuplexMode.DuplexNone),
                             ("สองหน้า พลิกด้านยาว", QPrinter.DuplexMode.DuplexLongSide),
@@ -83,23 +76,16 @@ class PrintDialog(QDialog):
         for text, value in (("ตามที่เครื่องพิมพ์ตั้งไว้", None), ("สี", QPrinter.ColorMode.Color),
                             ("ขาวดำ", QPrinter.ColorMode.GrayScale)):
             self.tint.addItem(text, value)
-        for w in (self.device, self.copies, self.ranges, self.sides, self.tint):
+        for w in (self.device, self.copies, self.sides, self.tint):
             w.setMinimumHeight(30)
-        some = QHBoxLayout()
-        some.addWidget(self.some)
-        some.addWidget(self.ranges, 1)
-        pages = QVBoxLayout()
-        for w in (self.every, self.this, self.marked):
-            pages.addWidget(w)
-        pages.addLayout(some)
         form = QFormLayout()
         form.setVerticalSpacing(12)
         form.addRow("เครื่องพิมพ์", self.device)
-        form.addRow("หน้า", pages)
+        form.addRow("หน้า", self.scope)
         form.addRow("จำนวนชุด", self.copies)
         form.addRow("พิมพ์ด้าน", self.sides)
         form.addRow("สี", self.tint)
-        more, stop, go = QPushButton("หน้าต่างพิมพ์ของ Windows…"), QPushButton("ยกเลิก"), QPushButton("พิมพ์")
+        more, stop, go = QPushButton(f"หน้าต่างพิมพ์ของ {SYSTEM.name}…"), QPushButton("ยกเลิก"), QPushButton("พิมพ์")
         more.setToolTip("สำหรับตัวเลือกเฉพาะของเครื่องพิมพ์ เช่น ถาดกระดาษ")
         go.setDefault(True)
         more.clicked.connect(self._native)
@@ -126,19 +112,10 @@ class PrintDialog(QDialog):
         return printer
 
     def _go(self):
-        if self.every.isChecked():
-            pages = list(range(self.count))
-        elif self.this.isChecked():
-            pages = [self.current]
-        elif self.marked.isChecked():
-            pages = list(self.chosen)
-        else:
-            try:
-                pages = parse_ranges(self.ranges.text() or "?", self.count)
-            except ValueError:
-                QMessageBox.warning(self, "พิมพ์", f"เลขหน้าไม่ถูกต้อง เอกสารนี้มี {self.count} หน้า พิมพ์ได้ เช่น 1-3, 5")
-                return
-        self.printer, self.pages = self._make(), pages
+        if self.scope.problem():
+            QMessageBox.warning(self, "พิมพ์", self.scope.problem())
+            return
+        self.printer, self.pages = self._make(), self.scope.pages()
         self.accept()
 
     def _native(self):

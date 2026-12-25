@@ -1,0 +1,31 @@
+"""What the program remembers between runs: the last folder and the files that were opened."""
+import json
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, QStandardPaths
+
+
+def last_folder():
+    saved = QSettings().value("folder", "")
+    if saved and Path(saved).is_dir():
+        return saved
+    return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+
+
+def remember_folder(path):
+    QSettings().setValue("folder", str(Path(path).parent))
+
+
+def recent_files():
+    """[[path, page], ...], the latest first."""
+    try:
+        rows = json.loads(QSettings().value("recent", "[]"))
+        return [[str(p), int(n)] for p, n in rows]
+    except (TypeError, ValueError):
+        return []
+
+
+def remember_file(path, page):
+    path = str(Path(path).resolve())
+    rows = [[path, page]] + [r for r in recent_files() if r[0] != path]
+    QSettings().setValue("recent", json.dumps(rows[:50]))
