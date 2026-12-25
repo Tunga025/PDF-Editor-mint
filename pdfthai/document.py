@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pymupdf
 
-from . import erasing, highlights, pagenotes, scans, signatures, thai
-from .contentfilter import differs_outside, filter_page, prepare, separate_annotations
+from . import erasing, glyphs, highlights, pagenotes, scans, signatures, thai
+from .contentfilter import differs_outside, prepare, separate_annotations
 from .language import tr
 from .mending import extent, mended
 from .reader import PageText, search_pattern
@@ -576,7 +576,7 @@ class Document:
             after, fits = self._following(pno, item, lines[0][2]) if stays and item.unit == Unit.WORD else (None, True)
             if item:
                 self._remove(pno, item, before)
-            if after and not self._warning:
+            if after:
                 self._move_along(pno, *after)
             if not fits and not self._warning:
                 self._warning = tr("ข้อความใหม่ยาวกว่าที่ว่างในบรรทัด ลองลดขนาดตัวอักษรหรือใช้คำที่สั้นลง")
@@ -611,10 +611,26 @@ class Document:
         if rest.places:
             self._slide_picture(pno, rest, shift)
             return
+        rest = self._joined(pno, rest) if rest.note else rest
+        if not rest.hidden and self._slide_glyphs(pno, rest, shift):
+            return
         self._remove(pno, rest, self._snapshot())
         origin = rest.origin[0] + shift[0], rest.origin[1] + shift[1]
         with self.flat(pno) as page:
             write_lines(self.cat, page, [(origin, rest.lines[0], rest.justified and _length(rest))], rest.direction)
+
+    def _slide_glyphs(self, pno, item, shift) -> bool:
+        """Move the very letters of the file, so that they keep their looks. False, and nothing changed, when that fails."""
+        undamaged = self._snapshot()
+        try:
+            with self.flat(pno) as page:
+                moved = glyphs.move(self.doc, page, item.strips, shift)
+        except Exception:  # MuPDF has many kinds of errors for damaged files
+            moved = False
+        if not moved:
+            self._restore(undamaged)
+        self._cache.clear()
+        return moved
 
     def delete_text(self, pno, item):
         with self.change() as before:
@@ -631,7 +647,7 @@ class Document:
         """
         if item.places:
             covers_text = any(other.is_unreadable and _overlap(other.bbox, item.bbox) for other in self.text_items(pno))
-            erasing.clear(self, pno, item.places, item.places, covers_text)
+            erasing.clear(self, pno, item.places, item.places, covers_text, self._lines_around(pno, item))
             return
         before = self.render(pno, 1.0)
         try:
@@ -679,7 +695,7 @@ class Document:
 
     def _remove_glyphs(self, pno, item):
         with self.flat(pno) as page:
-            if not _drop_glyphs(self.doc, page, item.strips):
+            if not glyphs.drop(self.doc, page, item.strips):
                 # Drawn in a way that the glyphs could not be told apart: clear the places instead.
                 redact(page, [r for s in item.strips for r in s.areas()], images=pymupdf.PDF_REDACT_IMAGE_NONE,
                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_REMOVE)
@@ -741,9 +757,14 @@ class Document:
         lines = [line.still_seen(self.shades(pno)) for line in self._read.get(self.doc.page_xref(pno), ())]
         return [line for line in lines if line]
 
+    def _lines_around(self, pno, item) -> list:
+        """(origin, direction, size) of the read line that item is part of and then of the other ones."""
+        others = [line for line in self._read_in_pictures(pno) if not line.has(item)]
+        return [(item.origin, item.direction, item.lines[0][0].size), *(line.place() for line in others)]
+
     def _slide_picture(self, pno, rest, shift):
         """Move a part of a picture that has letters."""
-        erasing.slide(self, pno, rest.places, shift)
+        erasing.slide(self, pno, rest.places, shift, self._lines_around(pno, rest))
         self._cache.clear()
         self.add_read(pno, rest.read(shift))
 
@@ -995,24 +1016,6 @@ class Strip:
         return [(x - t, y - t, x + t, y + t) for x, y in middles]
 
 
-class _GlyphFilter(pymupdf.mupdf.PdfSanitizeFilterOptions2):
-    """Leaves out the glyphs of some strips while MuPDF writes the page's drawing anew."""
-
-    def __init__(self, strips, to_page):
-        super().__init__()
-        self.use_virtual_text_filter()
-        self.strips, self.to_page, self.dropped = strips, to_page, 0
-
-    def text_filter(self, _ctx, _ucs, _count, trm, ctm, *_):
-        m = (pymupdf.Matrix(trm.a, trm.b, trm.c, trm.d, trm.e, trm.f)
-             * pymupdf.Matrix(ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f) * self.to_page)
-        size, along = abs(m.a * m.d - m.b * m.c) ** 0.5, (m.a * m.a + m.b * m.b) ** 0.5
-        if not along or not any(s.owns(m.e, m.f, m.a / along, m.b / along, size) for s in self.strips):
-            return 0
-        self.dropped += 1
-        return 1
-
-
 def _drawn_text(page, options=0) -> pymupdf.TextPage:
     """The text of the page's drawing, also what runs off the paper."""
     mupdf = pymupdf.mupdf
@@ -1073,16 +1076,6 @@ def _overlap(a, b) -> bool:
 def _length(item) -> float:
     """How long a line is, measured along the writing direction."""
     return max(strip.end for strip in item.strips) - min(strip.start for strip in item.strips)
-
-
-def _drop_glyphs(doc, page, strips) -> bool:
-    """Remove exactly the glyphs of strips. False when they were not found.
-
-    Unlike redaction this spares other text that crosses them, such as a watermark.
-    """
-    chosen = _GlyphFilter(strips, page.transformation_matrix)
-    filter_page(doc, page, chosen)
-    return chosen.dropped >= 0.4 * sum(len(s.origins) for s in strips)
 
 
 def redact(page, areas, fill=False, **what):

@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 
 import pymupdf
 
-from . import thai
+from . import glyphs, thai
 from .contentfilter import filter_page, prepare, tokens
-from .document import _boxes, _drop_glyphs, whole
+from .document import _boxes, whole
 from .language import tr
 
 NAMED, NOTE, TEXT, PICTURE, SHAPE = "named", "note", "text", "picture", "shape"
@@ -336,7 +336,7 @@ def remove_from_page(doc, page, marks, pno):
         _cut_sections(doc, page)
     strips = [s for k, what in here if k == TEXT for s in what]
     if strips:
-        _drop_glyphs(doc, page, strips)
+        glyphs.drop(doc, page, strips)
     to_pdf = ~page.transformation_matrix
     pictures, shapes = ([pymupdf.Rect(r) * to_pdf for k, what in here if k == kind for r in what] for kind in (PICTURE, SHAPE))
     if pictures or shapes:

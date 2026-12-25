@@ -1,9 +1,10 @@
 """Writing the drawing of a page anew without some of its parts.
 
-MuPDF's filter does the work. It has three gaps that would damage the rest of the
+MuPDF's filter does the work. It has four gaps that would damage the rest of the
 page, and all are closed here before it runs: it takes a form without resources
-of its own for an empty one, it forgets the line width of outlined letters, and it
-loses the colours of pictures that lie in the drawing itself with their own palette.
+of its own for an empty one, it forgets the line width of outlined letters and where
+lines of text start, and it loses the colours of pictures that lie in the
+drawing itself with their own palette.
 """
 import re
 
@@ -19,7 +20,9 @@ _TOKEN = re.compile(rb"""
     (?P<other>.)""", re.X | re.S)
 _OUTLINED = re.compile(rb"\b[1256]\s+Tr\b")
 _WIDTH = re.compile(rb"\d*\.?\d+")
+_TEXT = re.compile(rb"\bBT\b")
 _PALETTE = re.compile(rb"/(?:CS|ColorSpace)\s*\[")
+_OPERANDS = {b"T*": 0, b"'": 1, b'"': 3}    # of the operators that start a new line of text
 _SHORT_NAMES = {b"/I": b"/Indexed", b"/G": b"/DeviceGray", b"/RGB": b"/DeviceRGB", b"/CMYK": b"/DeviceCMYK"}
 _ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}
 
@@ -58,6 +61,8 @@ def prepare(doc, page):
         return
     _lend_resources(doc, resources, set())
     _keep_line_widths(doc, page, resources)
+    _place_page_lines(doc, page)
+    _place_form_lines(doc, resources, set())
     _name_page_palettes(doc, page, resources)
     _name_form_palettes(doc, resources, set())
 
@@ -125,6 +130,66 @@ def _keep_line_widths(doc, page, resources):
         return
     _add_resources(doc, resources, "ExtGState", {name: f"<</LW {width}>>" for width, name in widths.items()})
     _set_drawing(doc, page, b"".join(out) + data[pos:])
+
+
+def _place_page_lines(doc, page):
+    data = _drawing(page)
+    if _TEXT.search(data):
+        _set_drawing(doc, page, _with_places(data))
+
+
+def _place_form_lines(doc, resources, seen):
+    for form in _forms(doc, resources):
+        if form in seen:
+            continue
+        seen.add(form)
+        data = doc.xref_stream(form) or b""
+        if _TEXT.search(data):
+            doc.update_stream(form, _with_places(data))
+        kind, value = doc.xref_get_key(form, "Resources")
+        if kind == "xref":
+            _place_form_lines(doc, int(value.split()[0]), seen)
+
+
+def _with_places(data) -> bytes:
+    """The drawing with the start of every line of text spelled out.
+
+    MuPDF forgets the leading, and moves text by the width of what was dropped from the text object before.
+    """
+    out, pos, leading, kept, before = [], 0, 0.0, [], [(0, 0)] * 3
+    for kind, a, b in tokens(data):
+        word = data[a:b] if kind == "word" else b""
+        if word in (b"TL", b"TD"):
+            given = _number(data[slice(*before[-1])])
+            leading = given if word == b"TL" else -given
+        elif word == b"q":
+            kept.append(leading)
+        elif word == b"Q" and kept:
+            leading = kept.pop()
+        elif word == b"BT":
+            out.append(data[pos:b] + b" 1 0 0 1 0 0 Tm")
+            pos = b
+        elif word in _OPERANDS:
+            count = _OPERANDS[word]
+            out.append(data[pos:before[-count][0] if count else a])
+            out.append(_new_line(leading, [data[slice(*place)] for place in before[3 - count:]]))
+            pos = b
+        before = [*before[1:], (a, b)]
+    return b"".join(out) + data[pos:]
+
+
+def _new_line(leading, operands) -> bytes:
+    """What T*, ' and " do, in single steps. The operands are the last of: space between words, between letters, text."""
+    *spaces, text = operands or [b""]
+    settings = [value + name for value, name in zip(spaces, (b" Tw ", b" Tc "))]
+    return b"".join([*settings, f"0 {-leading:.6f} Td ".encode(), text + b" Tj" if text else b""])
+
+
+def _number(text) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
 
 
 def _drawing(page) -> bytes:

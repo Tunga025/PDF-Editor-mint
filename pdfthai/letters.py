@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import languagefile, ruling, thai
+from . import inkparts, languagefile, ruling, thai
 from .alignment import Alignment
 from .lookalike import Lookalikes
 from .ruling import DARK, Box
@@ -45,6 +45,16 @@ class Picture:
     dpi: float
     dark: bytes = b""
     rules: list = field(default_factory=list)   # the ruled lines that were taken out
+
+    def without(self, pieces) -> "Picture":
+        """The same picture without some pieces of ink and their soft edges."""
+        if not pieces:
+            return self
+        dots, dark = bytearray(self.dots), bytearray(self.dark)
+        for y, first, end in (run for piece in pieces for run in piece.runs):
+            start, stop = y * self.width + max(0, first - 1), y * self.width + min(self.width, end + 1)
+            dots[start:stop] = dark[start:stop] = b"\xff" * (stop - start)
+        return Picture(bytes(dots), self.width, self.height, self.dpi, bytes(dark))
 
     def points(self, size) -> int:
         """How many dots a length in points has."""
@@ -97,7 +107,8 @@ def read(picture, languages, near):
     lines = find_lines(straight)
     looks = Lookalikes()
     lines.sort(key=lambda found: _distance(back.box(found[0]), near))
-    for box, page in lines:
+    for box, source, others in lines:
+        page = source.without(others)
         words = _second_look(page, _words(page, box, _recognise(page, box, languages)), languages)
         if words:
             base = _baseline(page, box)
@@ -169,7 +180,10 @@ class _Back:
 # -- finding the lines -----------------------------------------------------------
 
 def find_lines(picture) -> list:
-    """[(box, picture that it lies in), …]. Letters lighter than what is around them are in a second picture, a negative."""
+    """[(box, picture that it lies in, ink in that box that belongs to other lines), …]
+
+    Letters lighter than what is around them are in a second picture, a negative.
+    """
     _darken(picture)
     lines, filled = _cut_up(picture, Box(0, 0, picture.width, picture.height))
     if filled:
@@ -197,7 +211,8 @@ def _light_on_dark(negative, box) -> list:
     _clear_outside(part)
     lines, _ = _cut_up(part, Box(0, 0, part.width, part.height))
     moved = _Moved(part, box)
-    return [(Box(b.x0 + box.x0, b.y0 + box.y0, b.x1 + box.x0, b.y1 + box.y0), moved.picture(negative)) for b, _ in lines]
+    return [(Box(b.x0 + box.x0, b.y0 + box.y0, b.x1 + box.x0, b.y1 + box.y0), moved.picture(negative),
+             [piece.moved(box.x0, box.y0) for piece in others]) for b, _, others in lines]
 
 
 def _clear_outside(part):
@@ -231,18 +246,18 @@ class _Moved:
 
 
 def _cut_up(picture, whole):
-    """Cut an area along its empty rows and columns into lines. Answers (lines, areas filled with ink)."""
+    """Cut an area along its empty rows and columns into lines. Answers (lines as find_lines does, areas filled with ink)."""
     lines, filled, todo = [], [], [whole]
     while todo:
         box = todo.pop()
         parts = _cells(picture, box) or _stripes(picture, box)
         if len(parts) == 1:
             parts = _side_by_side(picture, parts[0])
-        if len(parts) > 1:
+        if len(parts) > 1 or parts and _take_out_stamp(picture, parts[0]):
             todo += parts
         elif parts:
             _sort_in(picture, parts[0], lines, filled)
-    return [(line, picture) for line in lines], filled
+    return [(line, picture, others) for line, others in _with_own_marks(picture, lines)], filled
 
 
 def _cells(picture, box) -> list[Box]:
@@ -265,11 +280,44 @@ def _shared(a, b, start, end) -> float:
 def _sort_in(picture, box, lines, filled):
     """Decide what an area without gaps is."""
     wide, high = box.x1 - box.x0, box.y1 - box.y0
-    share = sum(row.count(DARK) for row in picture.rows(box)) / max(1, wide * high)
-    if share > 0.5 and wide > picture.points(20) and high > picture.points(8):
+    if _share_of_ink(picture, box) > 0.5 and wide > picture.points(20) and high > picture.points(8):
         filled.append(box)
     elif picture.points(3) < high < picture.points(90) and wide > picture.points(1.5):
         lines += _rows_of_text(picture, box)
+
+
+def _take_out_stamp(picture, box) -> bool:
+    """Remove a frame that lies over lines of text, and large letters in it. Whether there was one.
+
+    It would hide the gaps between the lines. Letters that touch the frame are lost with it, the others can be read.
+    """
+    large = picture.points(30)
+    if min(box.y1 - box.y0, box.x1 - box.x0) < large or _share_of_ink(picture, box) > 0.25:
+        return False
+    pieces = inkparts.parts(picture.dark, picture.width, box)
+    frames = [piece for piece in pieces if min(piece.box.y1 - piece.box.y0, piece.box.x1 - piece.box.x0) > large and piece.share() < 0.25]
+    if not frames:
+        return False
+    heights = sorted(piece.box.y1 - piece.box.y0 for piece in pieces if piece.box.y1 - piece.box.y0 > picture.points(3))
+    usual = heights[len(heights) // 2]
+    letters = [piece for piece in pieces if 2 * usual < piece.box.y1 - piece.box.y0 <= large]
+    around = [_with_room_for_marks(piece.box) for piece in letters]
+    cleared = picture.without([*frames, *(piece for piece in pieces if any(_holds(box, piece.box) for box in around))])
+    picture.dots, picture.dark = cleared.dots, cleared.dark
+    return True
+
+
+def _with_room_for_marks(box) -> Box:
+    side, above = (box.x1 - box.x0) // 2, box.y1 - box.y0
+    return Box(box.x0 - side, box.y0 - above, box.x1 + side, box.y1 + above // 4)
+
+
+def _holds(outer, inner) -> bool:
+    return outer.x0 <= inner.x0 and inner.x1 <= outer.x1 and outer.y0 <= inner.y0 and inner.y1 <= outer.y1
+
+
+def _share_of_ink(picture, box) -> float:
+    return sum(row.count(DARK) for row in picture.rows(box)) / max(1, (box.x1 - box.x0) * (box.y1 - box.y0))
 
 
 def _stretches(slices, least_gap, start) -> list:
@@ -331,9 +379,7 @@ def _side_by_side(picture, box) -> list[Box]:
 def _rows_of_text(picture, box) -> list[Box]:
     """Lines so close together that no row between them is empty are cut where there is the least ink."""
     counts = [row.count(DARK) for row in picture.rows(box)]
-    full = max(counts)
-    crests = _stretches((DARK if n > 0.45 * full else b"" for n in counts), max(2, picture.points(1.5)), 0)
-    crests = [c for c in crests if c[1] - c[0] >= picture.points(1.5)]
+    crests = _crests(picture, counts)
     if len(crests) < 2 or len(counts) < 1.7 * picture.points(9):
         return [box]
     cuts, tallest = [0], max(b - a for a, b in crests)
@@ -342,6 +388,97 @@ def _rows_of_text(picture, box) -> list[Box]:
             cuts.append(min(range(end, start), key=counts.__getitem__))
     cuts.append(len(counts))
     return [Box(box.x0, box.y0 + a, box.x1, box.y0 + b) for a, b in zip(cuts, cuts[1:])]
+
+
+def _crests(picture, counts) -> list:
+    """The rows of small letters, which have the most ink."""
+    full = max(counts, default=0)
+    crests = _stretches((DARK if n > 0.45 * full else b"" for n in counts), max(2, picture.points(1.5)), 0)
+    return [c for c in crests if c[1] - c[0] >= picture.points(1.5)]
+
+
+# -- marks between two lines ------------------------------------------------------
+
+def _with_own_marks(picture, lines) -> list:
+    """[(line, ink in its box that belongs to other lines), …]. Lines were cut at straight rows, but marks above a line
+    may stand as high as those below the line before."""
+    rows = [_small_letters(picture, line) for line in lines]
+    out, left = [], set(range(len(lines)))
+    while left:
+        group = _close_by(picture, lines, rows, left)
+        left -= set(group)
+        out += _share_marks(picture, [lines[n] for n in group], [rows[n] for n in group]) if len(group) > 1 else [(lines[group[0]], [])]
+    return out
+
+
+def _small_letters(picture, line) -> tuple:
+    """(first, end) of the rows of small letters."""
+    counts = [row.count(DARK) for row in picture.rows(line)]
+    first, end = max(_crests(picture, counts), key=lambda crest: sum(counts[slice(*crest)]), default=(0, len(counts)))
+    return line.y0 + first, line.y0 + end
+
+
+def _close_by(picture, lines, rows, left) -> list[int]:
+    """The numbers of a line and all that lie close above or below it or each other."""
+    group, todo = [], [min(left)]
+    seen = set(todo)
+    while todo:
+        n = todo.pop()
+        group.append(n)
+        near = [k for k in left - seen if _are_close(picture, lines[n], rows[n], lines[k], rows[k])]
+        seen.update(near)
+        todo += near
+    return group
+
+
+def _are_close(picture, line, row, other, other_row) -> bool:
+    if min(line.x1, other.x1) <= max(line.x0, other.x0):
+        return False
+    (_, above), (below, _) = sorted((row, other_row))
+    size = 2 * max(row[1] - row[0], other_row[1] - other_row[0], picture.points(3))
+    return below - above < 1.3 * size and not any(
+        above <= rule.y0 <= below and rule.x0 < min(line.x1, other.x1) and rule.x1 > max(line.x0, other.x0) for rule in picture.rules)
+
+
+def _share_marks(picture, lines, rows) -> list:
+    """Give each line of a group its own ink."""
+    area = Box(min(b.x0 for b in lines), min(b.y0 for b in lines), max(b.x1 for b in lines), max(b.y1 for b in lines))
+    usual = sorted(end - first for first, end in rows)[len(rows) // 2]  # a line of dots has nothing but its baseline
+    kept = [n for n, line in enumerate(lines) if not _is_loose(line, lines, usual)]
+    lines, rows = [lines[n] for n in kept], [(min(rows[n][0], rows[n][1] - usual), rows[n][1], 2 * usual) for n in kept]
+    pieces = inkparts.parts(picture.dark, picture.width, area)
+    for line in lines:
+        pieces = [half for piece in pieces for half in (piece.cut(line.y0) if _joins_lines(piece, line.y0, rows) else [piece])]
+    own = [[] for _ in lines]
+    for piece, n in zip(pieces, inkparts.share(pieces, rows, lambda n, box: box.x0 < lines[n].x1 and lines[n].x0 < box.x1)):
+        own[n].append(piece)
+    return [(_around(mine), _reaching_into(_around(mine), own, n)) for n, mine in enumerate(own) if mine]
+
+
+def _is_loose(line, lines, usual) -> bool:
+    """Whether this is only a row of marks that was cut off from the line that it almost touches."""
+    return line.y1 - line.y0 < 0.6 * usual and any(
+        other.y1 - other.y0 > usual and min(abs(other.y0 - line.y1), abs(line.y0 - other.y1)) < 0.1 * usual for other in lines)
+
+
+def _around(pieces) -> Box:
+    boxes = [piece.box for piece in pieces]
+    return Box(min(b.x0 for b in boxes), min(b.y0 for b in boxes), max(b.x1 for b in boxes), max(b.y1 for b in boxes))
+
+
+def _reaching_into(box, own, n) -> list:
+    """The pieces of other lines that lie partly in a box."""
+    return [piece for k, pieces in enumerate(own) if k != n for piece in pieces if _overlap(piece.box, box)]
+
+
+def _overlap(a, b) -> bool:
+    return a.x0 < b.x1 and b.x0 < a.x1 and a.y0 < b.y1 and b.y0 < a.y1
+
+
+def _joins_lines(piece, row, rows) -> bool:
+    """Whether a piece of ink reaches from the letters above a row to those below it."""
+    top, bottom = piece.runs[0][0], piece.runs[-1][0]
+    return top < row <= bottom and any(top < end <= row for _, end, _ in rows) and any(row <= first <= bottom for first, _, _ in rows)
 
 
 def _baseline(picture, box) -> int:

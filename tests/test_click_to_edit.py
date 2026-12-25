@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pymupdf
@@ -391,10 +392,15 @@ def read_as_scan(path, folder, dpi):
         dots = doc[0].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY, alpha=False)
     picture = folder / "page"
     picture.write_bytes(json.dumps({"width": dots.width, "height": dots.height, "dpi": dpi}).encode() + b"\n" + bytes(dots.samples))
+    return ["".join(word[0] for word in line["words"]) for line in read_picture(picture)]
+
+
+def read_picture(picture) -> list:
+    """What the second process says about a picture."""
     files = "|".join(str(languages.file_of(code)) for code in ("tha", "eng"))
     program = Path(__file__).resolve().parent.parent / "main.py"
     done = subprocess.run([sys.executable, program, letters.FLAG, picture, files, "0", "0"], capture_output=True, check=True)
-    return ["".join(word[0] for word in json.loads(line)["words"]) for line in done.stdout.splitlines()]
+    return [json.loads(line) for line in done.stdout.splitlines()]
 
 
 @pytest.mark.parametrize("dpi", [200, 300])
@@ -409,3 +415,121 @@ def test_no_line_is_lost_below_a_heading(tmp_path, dpi):
                                          ("เจ้าหน้าที่", "เจ้าหน้าที่"), ("ลูกค้าประจำ", "ลูกค้าประจำ"), ("ข้างหน้าบ้าน", "ข้างหน้าบ้าน")])
 def test_sara_am_is_put_back(read, right):
     assert thai.with_sara_am(read) == right
+
+
+def crowded_scan(cat, path):
+    """A scan with lines so close together that marks of one reach into the rows of the next, and a word underlined."""
+    d = Document(cat)
+    for n, text in enumerate(("ผู้จัดการชุมชนดูแลปูกุ้ง", "กิจกรรม ที่ชื่อนี้มีปี่", "ผู้ซื้อที่ดินที่นี่ชื่อปิ่น")):
+        d.set_text(0, None, [[Run(text, "Sarabun", 16)]], (60, 100 + 24 * n))
+    d.set_text(0, None, [[Run("งาน underlined", "Sarabun", 16)]], (60, 220))
+    with d.flat(0) as page:
+        page.draw_line((90, 223), (163, 223), width=0.8)
+    with pymupdf.open() as out:
+        page = out.new_page(width=d.doc[0].rect.width, height=d.doc[0].rect.height)
+        page.insert_image(page.rect, pixmap=d.doc[0].get_pixmap(dpi=200))
+        out.save(path)
+    return path
+
+
+def with_letters_read(cat, path):
+    """The document after its first page has been read, without the window."""
+    document = Document(cat, str(path))
+    sheet = document.picture_to_read(0)
+    picture = path.with_name("page")
+    picture.write_bytes(sheet.as_file())
+    for line in read_picture(picture):
+        document.add_read(0, sheet.line(line))
+    return document
+
+
+def ink_between(document, top, bottom, left=0, right=595):
+    width, height, stride, dots = document.render(0, 2, (left, top, right, bottom))
+    return [dots[y * stride:y * stride + 3 * width] for y in range(height)]
+
+
+def replaced(document, start, new):
+    item = next(i for i in document.text_items(0, Unit.WORD) if i.text.startswith(start))
+    document.set_text(0, item, [[replace(item.lines[0][0], text=new)]], item.origin, item.direction)
+
+
+@pytest.fixture
+def cat():
+    return Catalogue()
+
+
+def test_lines_close_by_keep_their_marks(cat, tmp_path):
+    """Moving the rest of a line used to cut through the lines above and below."""
+    document = with_letters_read(cat, crowded_scan(cat, tmp_path / "scan.pdf"))
+    before = ink_between(document, 85, 99.5) + ink_between(document, 128, 145)
+    replaced(document, "กิจ", "งาน")
+    after = ink_between(document, 85, 99.5) + ink_between(document, 128, 145)
+    changed = sum(abs(a - b) > 90 for old, now in zip(before, after) for a, b in zip(old, now))
+    assert changed < 60
+
+
+def test_an_underline_goes_with_its_words(cat, tmp_path):
+    document = with_letters_read(cat, crowded_scan(cat, tmp_path / "scan.pdf"))
+    replaced(document, "งาน", "งานประชุม")
+    assert not any(min(row) < 128 for row in ink_between(document, 222.5, 223.5, 87, 100))
+    assert all(min(row) < 128 for row in ink_between(document, 222.9, 223.1, 200, 210))
+
+
+def test_letters_that_no_font_has_take_no_time(cat):
+    """Every search opened all font files again."""
+    start = time.monotonic()
+    for number in range(200):
+        assert cat.face_with(chr(0xF0000 + number)) is None
+    assert time.monotonic() - start < 1
+
+
+def test_a_longer_word_moves_the_letters_of_the_file(cat, tmp_path):
+    """The rest of the line used to stay under a longer word, or came back in another font."""
+    path = tmp_path / "a.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_font("F1", fontfile=str(cat.faces["Kanit"][0].path))
+        page.insert_text((60, 100), "Annual report summary", fontname="F1", fontsize=16)
+        doc.save(path)
+    document = Document(cat, str(path))
+    replaced(document, "report", "statement of")
+    words = {i.text.strip(): i for i in document.text_items(0, Unit.WORD)}
+    assert words["summary"].bbox[0] > words["of"].bbox[2] - 1
+    spans = [span for block in document.doc[0].get_text("dict")["blocks"] for line in block["lines"] for span in line["spans"]]
+    assert "Kanit" in next(span["font"] for span in spans if "summary" in span["text"])
+
+
+@pytest.mark.parametrize("drawing, dropped, left", [
+    ("14 TL 60 700 Td (one) Tj (two) ' (six) '", "one", {"two": 156, "six": 170}),
+    ("60 700 Td (one) Tj ET BT 1 0 0 1 60 600 Tm [(t) 5 (wo)] TJ", "one", {"two": 242}),
+    ("60 700 Td (one) Tj 9 TL 0 -20 TD T* (two) Tj", "one", {"two": 182})])
+def test_other_lines_stay_when_text_goes(cat, tmp_path, drawing, dropped, left):
+    """MuPDF's filter lost the distance between lines, and moved what comes after a text object that it emptied."""
+    path = tmp_path / "a.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_font("helv")
+        xref = doc.get_new_xref()
+        doc.update_object(xref, "<<>>")
+        doc.update_stream(xref, f"BT /helv 12 Tf {drawing} ET".encode(), new=True)
+        page.set_contents(xref)
+        doc.save(path)
+    document = Document(cat, str(path))
+    document.delete_text(0, next(i for i in document.text_items(0, Unit.WORD) if i.text == dropped))
+    assert {i.text: round(i.origin[1]) for i in document.text_items(0, Unit.WORD)} == left
+    assert all(abs(i.origin[0] - 60) < 0.1 for i in document.text_items(0, Unit.WORD))
+
+
+def test_a_stamp_over_the_lines_does_not_hide_them(cat, tmp_path):
+    d = Document(cat)
+    for n, text in enumerate(("ได้รับเงินจำนวน 45,500.00 บาทถ้วน", "ผู้รับเงิน นางสาวมาลี มีสุข ตำแหน่ง เจ้าหน้าที่")):
+        d.set_text(0, None, [[Run(text, "Sarabun", 12)]], (60, 120 + 28 * n))
+    with d.flat(0) as page:
+        turned = pymupdf.Point(320, 140), pymupdf.Matrix(1, 1).prerotate(14)
+        page.draw_rect((240, 115, 420, 165), color=(0.86, 0.2, 0.2), width=3, morph=turned)
+    with pymupdf.open() as out:
+        page = out.new_page(width=d.doc[0].rect.width, height=d.doc[0].rect.height)
+        page.insert_image(page.rect, pixmap=d.doc[0].get_pixmap(dpi=200))
+        out.save(tmp_path / "scan.pdf")
+    read = "".join(i.text for i in with_letters_read(cat, tmp_path / "scan.pdf").text_items(0)).replace(" ", "")
+    assert "ได้รับเงิน" in read and "นางสาวมาลี" in read

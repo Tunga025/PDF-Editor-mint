@@ -90,6 +90,13 @@ class ReadLine:
             return self
         return replace(self, words_read=left) if left else None
 
+    def has(self, item) -> bool:
+        return any(word.box in item.places for word in self.words_read)
+
+    def place(self) -> tuple:
+        """(origin, direction, size)"""
+        return self.words_read[0].origin, self.direction, self.style.size
+
     def item(self) -> TextItem:
         return self._item(self.words_read, Unit.LINE)
 

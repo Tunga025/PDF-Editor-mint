@@ -60,7 +60,13 @@ class Face:
         return 0 if self.weight else self.number
 
     def has(self, letter) -> bool:
-        return ord(letter) in coverage(self.path, self.index)
+        return ord(letter) in _letters(self.source, self.number)
+
+
+@lru_cache(maxsize=None)
+def _letters(source: str, number: int) -> hb.Set:
+    """The letters that a font can draw. They are kept for every font, as a search asks all fonts again and again."""
+    return hb.Face(hb.Blob.from_file_path(source), number).unicodes
 
 
 @lru_cache(maxsize=None)
@@ -131,9 +137,10 @@ _WORLDWIDE = ("Tahoma", "Segoe UI", "Arial", "Segoe UI Symbol", "Segoe UI Emoji"
               "Thonburi", "Arial Unicode MS", "Apple Symbols", "PingFang SC", "Hiragino Sans GB", "Apple SD Gothic Neo",
               "Hiragino Sans", "Geeza Pro", "Arial Hebrew", "Kohinoor Devanagari", "Kohinoor Bangla", "Khmer Sangam MN",
               "Lao Sangam MN", "Myanmar Sangam MN", "Tamil Sangam MN", "Kefa", "Kailasa")
-LONGEST_SEARCH = 1.5    # seconds
+LONGEST_SEARCH = 1.5    # seconds; every font is opened only once, so the next search gets further
 
 
+@lru_cache(maxsize=4096)
 def _key(name: str) -> str:
     return re.sub(r"[^a-z0-9\u0e00-\u0e7f]", "", name.lower())
 
@@ -198,7 +205,7 @@ class Catalogue:
         return self.face(self._found[key], bold, italic) if self._found[key] else None
 
     def _family_with(self, letter) -> str | None:
-        """Look into the fonts made for many languages first. Opening all others takes long, so there is a limit."""
+        """Look into the fonts made for many languages first. Opening all others can take long, so there is a limit."""
         end = time.monotonic() + LONGEST_SEARCH
         likely = [family for family in _WORLDWIDE if family in self.faces]
         likely += [family for family in self.faces if family.startswith("Noto ")]

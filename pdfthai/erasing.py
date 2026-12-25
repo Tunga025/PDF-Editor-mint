@@ -3,33 +3,99 @@ import math
 
 import pymupdf
 
-from . import ruling
+from . import inkparts, ruling
 
 AROUND = 32         # points looked at around the letters, enough to tell a ruled line from a letter
 LONGEST = 20        # points; no straight stroke of a letter is longer, except in headlines
 THICKEST = 3        # points
 CLEAR = 1.5         # points left free before something else on the page
 EDGE = 0.45         # points; letters in pictures have soft edges
-ABOVE = 0.9         # points of soft edge above and below, where no letter of the same line is near
+ABOVE = 0.9         # points of soft edge above and below, if no letter of another line is that near
+PAPER_LIKE = 24     # differences from the colour of the paper up to this are none
+FULL_INK = 90       # from this difference on a dot is all ink
+LOW = 0.35          # how far below the letters an underline lies, as a part of their height
 FINE = 4            # dots for each point
 MOST_DOTS = 6_000_000
 
 
-def clear(document, pno, boxes, read, text_too=False):
+def clear(document, pno, boxes, read, text_too=False, lines=()):
     """Remove the letters in boxes from the pictures and shapes of a page, and with text_too also from its text.
 
-    read are the boxes that lie close around their ink.
+    read are the boxes that lie close around their ink. lines are the lines of text there, the one with the boxes
+    first, each as (origin, direction, size): what belongs to the others stays.
     """
-    areas = [_with_edge(box) if box in read else box for box in boxes]
     colored = {}
-    for area, rules in _with_rules(document, pno, areas):
+    for area, keep in _what_to_keep(document, pno, boxes, read, lines):
         color = tuple(v / 255 for v in document.background(pno, area))
-        colored.setdefault(color, []).extend(_outside(area, rules))
+        colored.setdefault(color, []).extend(_outside(area, keep))
     from .document import redact
     for color, parts in colored.items():
         with document.flat(pno) as page:
             redact(page, parts, color, images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
                    graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED, text=pymupdf.PDF_REDACT_TEXT_REMOVE if text_too else pymupdf.PDF_REDACT_TEXT_NONE)
+
+
+def _what_to_keep(document, pno, boxes, read, lines) -> list:
+    """[(area, the parts of it that have to stay), …] for letters inside boxes, and for the line drawn under them."""
+    areas = [_with_edge(document, pno, box) if box in read else box for box in boxes]
+    ruled = list(_with_rules(document, pno, areas))
+    under = {rule for _, rules in ruled for rule in rules if _is_underline(rule, _union(boxes))} if read else set()
+    out = [(area, [rule for rule in rules if rule not in under] + _ink_of_others(document, pno, area, lines))
+           for area, rules in ruled]
+    return out + [(rule, []) for rule in _whole_underlines(document, pno, boxes)] if read else out
+
+
+def _whole_underlines(document, pno, boxes) -> list:
+    x0, y0, x1, y1 = _union(boxes)
+    low = x0 - CLEAR, y0, x1 + CLEAR, y1 + LOW * (y1 - y0)
+    return [rule for _, rules in _with_rules(document, pno, [low]) for rule in rules if _is_underline(rule, (x0, y0, x1, y1))
+            and rule[0] > low[0] + 0.1 and rule[2] < low[2] - 0.1]
+
+
+def _is_underline(rule, letters) -> bool:
+    """Whether a ruled line belongs to the letters above it: those of tables are wider."""
+    x0, y0, x1, y1 = letters
+    flat = rule[2] - rule[0] > rule[3] - rule[1]
+    return flat and x0 - CLEAR < rule[0] and rule[2] < x1 + CLEAR and (y0 + y1) / 2 < rule[1] < y1 + LOW * (y1 - y0)
+
+
+def _ink_of_others(document, pno, area, lines) -> list:
+    """The places in an area that hold marks of the lines above and below."""
+    cores = [_core(line, (area[0] + area[2]) / 2) for line in lines]
+    near = [core for core in cores[1:] if _is_other_row(core, cores[0])
+            and core[0] - inkparts.OVER * core[2] < area[3] and core[1] + inkparts.UNDER * core[2] > area[1]]
+    if not near:
+        return []
+    wide, high, _ = document.geometry(pno)
+    seen = (max(0, area[0] - cores[0][2]), max(0, min(area[1], *(core[0] for core in near))),
+            min(wide, area[2] + cores[0][2]), min(high, max(area[3], *(core[1] for core in near))))
+    scale = _scale(seen, FINE)
+    width, height, stride, dots = document.render(pno, scale, seen, highlights=False)
+    grey = b"".join(dots[y * stride + 1:y * stride + 3 * width:3] for y in range(height))
+    dark = ruling.ink(grey, ruling.dark_level(grey))
+    left, top = math.floor(seen[0] * scale), math.floor(seen[1] * scale)
+    pieces = inkparts.parts(dark, width, ruling.Box(0, 0, width, height))
+    rows = [(first * scale - top, end * scale - top, size * scale) for first, end, size in (cores[0], *near)]
+    owners = inkparts.share(pieces, rows)
+    return [_in_points(ruling.Box(a, y, b, y + 1), left, top, scale)
+            for piece, owner in zip(pieces, owners) if owner and _overlap(_in_points(piece.box, left, top, scale), area)
+            for y, a, b in piece.runs]
+
+
+def _overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _is_other_row(core, own) -> bool:
+    """A line may have been read in several pieces, which stand beside each other."""
+    return abs(core[1] - own[1]) > 0.5 * min(core[2], own[2])
+
+
+def _core(line, x) -> tuple:
+    """(top, bottom, size) of the small letters of a line at a place along it."""
+    (x0, y0), (dx, dy), size = line
+    base = y0 + (x - x0) * dy / dx if abs(dx) > 0.9 else math.inf
+    return base - 0.5 * size, base, size
 
 
 def cover(document, pno, boxes):
@@ -42,16 +108,40 @@ def cover(document, pno, boxes):
                 page.draw_rect(pymupdf.Rect(part), color=None, fill=color)
 
 
-def slide(document, pno, boxes, shift):
-    """Move the part of a picture inside boxes."""
-    area = _with_edge(_union(boxes))
-    scale = _scale(area, FINE)
-    width, height, _, dots = document.render(pno, scale, area, highlights=False)
-    x0, y0 = math.floor(area[0] * scale) / scale, math.floor(area[1] * scale) / scale
-    place = pymupdf.Rect(x0, y0, x0 + width / scale, y0 + height / scale) + (*shift, *shift)
-    clear(document, pno, boxes, boxes)
+def slide(document, pno, boxes, shift, lines=()):
+    """Move the letters inside boxes, which lie in pictures. Only their ink moves, so nothing near them is covered."""
+    parts = _with_gaps(boxes)
+    pieces = [_cut_out(document, pno, area, keep) for area, keep in _what_to_keep(document, pno, parts, parts, lines)]
+    clear(document, pno, parts, parts, lines=lines)
     with document.flat(pno) as page:
-        page.insert_image(place, pixmap=pymupdf.Pixmap(pymupdf.csRGB, width, height, dots, False), keep_proportion=False)
+        for place, ink, mask in pieces:
+            page.insert_image(place + (*shift, *shift), stream=ink, mask=mask, keep_proportion=False)
+
+
+def _with_gaps(boxes) -> list:
+    """The boxes of words side by side, and what lies between them, where there may be ink that wasn't read."""
+    gaps = [(a[2], max(a[1], b[1]), b[0], min(a[3], b[3])) for a, b in zip(boxes, boxes[1:])]
+    return [*boxes, *(gap for gap in gaps if gap[2] - gap[0] > 2 * EDGE and gap[3] - gap[1] > 2 * ABOVE)]
+
+
+def _cut_out(document, pno, area, keep) -> tuple:
+    """(place, picture of an area, mask that leaves out the paper and what has to stay where it is)"""
+    scale = _scale(area, FINE)
+    width, height, stride, dots = document.render(pno, scale, area, highlights=False)
+    paper = document.background(pno, area)
+    far = [bytes(min(255, max(0, abs(value - part) - PAPER_LIKE) * 255 // (FULL_INK - PAPER_LIKE)) for value in range(256)) for part in paper]
+    rows = [dots[y * stride:y * stride + 3 * width] for y in range(height)]
+    mask = bytearray(b"".join(bytes(map(max, *(row[n::3].translate(far[n]) for n in range(3)))) for row in rows))
+    left, top = math.floor(area[0] * scale), math.floor(area[1] * scale)
+    for box in keep:
+        part = _in_dots(box, left, top, scale)
+        first, last = min(width, max(0, part.x0)), min(width, max(0, part.x1))
+        for y in range(max(0, part.y0), min(height, part.y1)):
+            mask[y * width + first:y * width + last] = bytes(last - first)
+    x0, y0 = left / scale, top / scale
+    ink = pymupdf.Pixmap(pymupdf.csRGB, width, height, b"".join(rows), False)
+    return (pymupdf.Rect(x0, y0, x0 + width / scale, y0 + height / scale), ink.tobytes("png"),
+            pymupdf.Pixmap(pymupdf.csGRAY, width, height, bytes(mask), False).tobytes("png"))
 
 
 def free_room(document, pno, item, wanted) -> float:
@@ -103,8 +193,23 @@ def _wider(box, by) -> tuple:
     return box[0] - by, box[1] - by, box[2] + by, box[3] + by
 
 
-def _with_edge(box) -> tuple:
-    return box[0] - EDGE, box[1] - ABOVE, box[2] + EDGE, box[3] + ABOVE
+def _with_edge(document, pno, box) -> tuple:
+    """A box around ink with the soft edges of its letters, but without the ink of the lines above and below."""
+    wide, high, _ = document.geometry(pno)
+    x0, y0, x1, y1 = box[0] - EDGE, box[1], box[2] + EDGE, box[3]
+    seen = max(0, x0), max(0, y0 - ABOVE), min(wide, x1), min(high, y1 + ABOVE)
+    if seen[2] - seen[0] < 0.5 or seen[3] - seen[1] < 0.5:
+        return x0, y0, x1, y1
+    scale = _scale(seen, 2 * FINE)
+    width, height, stride, dots = document.render(pno, scale, seen, highlights=False)
+    darkest = [min(dots[y * stride + 1:y * stride + 3 * width:3]) for y in range(height)]
+    first, last = min(height, round((y0 - seen[1]) * scale)), max(0, round((y1 - seen[1]) * scale))
+    return x0, y0 - _fading(darkest[:first][::-1]) / scale, x1, y1 + _fading(darkest[last:]) / scale
+
+
+def _fading(rows) -> int:
+    """How many rows, away from the letters, only get lighter. When it gets darker again, another line begins."""
+    return next((n for n, (row, after) in enumerate(zip(rows, rows[1:]), 1) if after < row - PAPER_LIKE), len(rows))
 
 
 def _union(boxes) -> tuple:

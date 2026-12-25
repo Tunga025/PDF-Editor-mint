@@ -48,7 +48,7 @@
 ## สำหรับผู้พัฒนา
 
 ```
-pip install pymupdf==2.3 PySide6-Essentials==6.12.1 uharfbuzz==0.57.0 fonttools==4.69.1 pytest
+pip install pymupdf==1.28.2 PySide6-Essentials==6.12.1 uharfbuzz==0.57.0 fonttools==4.69.1 pytest
 python main.py                 # เปิดโปรแกรม
 python -m pytest tests         # ทดสอบ
 ```
