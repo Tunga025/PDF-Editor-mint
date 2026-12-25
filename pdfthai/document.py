@@ -9,6 +9,7 @@ from pathlib import Path
 import pymupdf
 
 from . import thai
+from .reader import PageText, search_pattern
 from .writer import Run, measure, wrap, write_lines
 
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif", ".webp")
@@ -40,6 +41,7 @@ class TextItem:
     indent: float = 0.0         # extra space before the first line of a paragraph
     width: float = 0.0          # wrap width; 0 for a single line
     paragraphs: list = field(default_factory=list)
+    justified: float = 0.0      # width that the lines fill, 0 when not justified
 
     @property
     def text(self) -> str:
@@ -56,6 +58,15 @@ def open_pdf(path, password=None) -> pymupdf.Document:
     if doc.needs_pass and not (password and doc.authenticate(password)):
         doc.close()
         raise PasswordNeeded(path.name)
+    return doc
+
+
+def open_source(path, password=None):
+    """Open a file whose pages are going to be copied into another one."""
+    doc = open_pdf(path, password)
+    if not doc.permissions & (pymupdf.PDF_PERM_MODIFY | pymupdf.PDF_PERM_ASSEMBLE):
+        doc.close()
+        raise NotAllowed(str(path))
     return doc
 
 
@@ -83,7 +94,7 @@ def merge(sources, target):
     """Join [(path, ranges text, password), ...] into the PDF file target."""
     out, toc = pymupdf.open(), []
     for path, ranges, password in sources:
-        with open_pdf(path, password) as src:
+        with open_source(path, password) as src:
             pages = parse_ranges(ranges, src.page_count)
             start = out.page_count
             if pages == list(range(src.page_count)):
@@ -122,10 +133,11 @@ class Document:
         self.cat = catalogue
         self.path = Path(path) if path else None
         self.doc = open_pdf(path, password) if path else pymupdf.open()
-        if self.doc.is_encrypted or not self.doc.permissions & pymupdf.PDF_PERM_MODIFY:
-            self.doc.close()
-            raise NotAllowed(str(path))
-        self.was_encrypted = bool(self.doc.metadata and self.doc.metadata.get("encryption"))
+        # What the owner of a protected file allows; such files still open for reading.
+        allowed = self.doc.permissions
+        self.can_edit = bool(allowed & pymupdf.PDF_PERM_MODIFY)
+        self.can_copy = bool(allowed & pymupdf.PDF_PERM_COPY)
+        self.can_print = bool(allowed & pymupdf.PDF_PERM_PRINT)
         if not path:
             self.doc.new_page(width=595.28, height=841.89)
         elif self.path.suffix.lower() in IMAGE_TYPES:
@@ -160,6 +172,8 @@ class Document:
 
     @contextmanager
     def change(self):
+        if not self.can_edit:
+            raise NotAllowed(str(self.path))
         before = self._snapshot()
         try:
             yield
@@ -184,6 +198,8 @@ class Document:
             self._restore(self._redo.pop())
 
     def save(self, path=None):
+        if not self.can_edit:
+            raise NotAllowed(str(self.path))
         save_atomically(self.doc, path or self.path)
         self.path = Path(path or self.path)
         self._saved = self._stamp
@@ -234,11 +250,11 @@ class Document:
 
     def _read_lines(self, pno):
         with self._flat(pno) as page:
-            flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_PRESERVE_LIGATURES
-            data = page.get_text("rawdict", flags=flags, clip=pymupdf.INFINITE_RECT())
+            data = page.get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE, clip=pymupdf.INFINITE_RECT())
+        spaced = _has_spaces(data)
         rows = []
         for bno, block in enumerate(data["blocks"]):
-            for direction, spans in _split_cells(block.get("lines", ())):
+            for direction, spans in _split_cells(block.get("lines", ()), spaced):
                 if not any(c["c"].strip() for s in spans for c in s["chars"]):
                     continue
                 if rows and rows[-1]["block"] == bno and rows[-1]["dir"] == direction:
@@ -249,6 +265,9 @@ class Document:
                         rows[-1]["spans"] += spans
                         continue
                 rows.append({"block": bno, "dir": direction, "spans": spans})
+        # Fonts that write Thai on this page; the others get a Latin replacement.
+        self._thai_fonts = {_font_group(s["font"]) for r in rows for s in r["spans"]
+                            if any("\u0e01" <= c["c"] <= "\u0e5b" or "\uf700" <= c["c"] <= "\uf71a" for c in s["chars"])}
         ratios = self._size_ratios(rows)
         for row in rows:
             row["runs"], row["missing"] = self._runs(row["spans"], ratios)
@@ -257,7 +276,8 @@ class Document:
         return [r for r in rows if any(x.text.strip() for x in r["runs"])]
 
     def _style(self, span):
-        family, exact = self.cat.match(span["font"])
+        family, exact = self.cat.match(span["font"], _font_group(span["font"]) in self._thai_fonts,
+                                       bool(span["flags"] & 4), bool(span["flags"] & 8))
         name = span["font"].lower()
         bold = bool(span["flags"] & 16) or "bold" in name
         italic = bool(span["flags"] & 2) or "italic" in name or "oblique" in name
@@ -317,6 +337,7 @@ class Document:
         size = max(r.size for r in first["runs"])
         item.leading = size * 1.4
         item.paragraphs = item.lines
+        item.justified = self._justified(rows)
         if len(rows) > 1:
             along = [r["origin"][0] * dx + r["origin"][1] * dy for r in rows]
             down = [-r["origin"][0] * dy + r["origin"][1] * dx for r in rows]
@@ -330,11 +351,67 @@ class Document:
             joined = list(rows[0]["runs"])
             for prev, row in zip(rows, rows[1:]):
                 a, b = joined[-1].text[-1:], row["runs"][0].text[:1]
-                if not a.isspace() and (prev["space"] or a.isascii() or b.isascii()):
+                if a and b and not a.isspace() and a != "-" and (prev["space"] or not (_thai(a) and _thai(b))):
                     joined[-1] = replace(joined[-1], text=joined[-1].text + " ")
                 joined += row["runs"]
             item.paragraphs = [_join_same(joined)]
         return item
+
+    def _justified(self, rows):
+        """The width that the lines were spread to fill, or 0."""
+        ends, starts, spread = [], [], False
+        for row in rows[:-1] or rows:
+            dx, dy = row["dir"]
+            inked = [{"chars": [c]} for s in row["spans"] for c in s["chars"] if c["bbox"] and c["c"].strip()]
+            a, b = _extent(inked, dx, dy)
+            starts.append(a)
+            ends.append(b)
+            spaces = sum(r.text.count(" ") for r in row["runs"])
+            spread |= spaces > 0 and b - a - measure(self.cat, row["runs"]) > 1.5
+        if not spread or max(ends) - min(ends) > 1.5:
+            return 0.0
+        return max(ends) - min(starts)
+
+    # -- reading ---------------------------------------------------------
+
+    def page_text(self, pno) -> PageText:
+        key = (pno, "text")
+        if key not in self._cache:
+            with self._flat(pno) as page:
+                data = page.get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP)
+            spaced = _has_spaces(data)
+            rows = []
+            for bno, block in enumerate(data["blocks"]):
+                for direction, spans in _split_cells(block.get("lines", ()), spaced):
+                    chars = [(c["c"], tuple(c["bbox"]), s["size"]) for s in spans for c in s["chars"]]
+                    if any(c[0].strip() for c in chars):
+                        rows.append((direction, bno, chars))
+            self._cache[key] = PageText(rows)
+        return self._cache[key]
+
+    def find(self, pno, query):
+        pattern = search_pattern(query)
+        return self.page_text(pno).find(pattern) if pattern else []
+
+    def links(self, pno):
+        """[(rectangle, page number or None, web address or None), ...]"""
+        key = (pno, "links")
+        if key not in self._cache:
+            with self._flat(pno) as page:
+                found = page.get_links()
+            out = []
+            for ln in found:
+                to, uri = ln.get("page", -1), ln.get("uri")
+                if uri and uri.lower().startswith(("http://", "https://", "mailto:")):
+                    out.append((tuple(ln["from"]), None, uri))
+                elif isinstance(to, int) and 0 <= to < self.page_count and not uri and not ln.get("file"):
+                    out.append((tuple(ln["from"]), to, None))
+            self._cache[key] = out
+        return self._cache[key]
+
+    def contents(self):
+        """[(level, title, page number), ...]"""
+        return [(lvl, title, page - 1) for lvl, title, page, *_ in self.doc.get_toc() if 1 <= page <= self.page_count]
 
     # -- editing text ----------------------------------------------------
 
@@ -342,23 +419,26 @@ class Document:
                  indent=0.0):
         """Replace item (or add new text when item is None) with paragraphs of runs."""
         lines = []
+        full = item.justified if item else 0.0
         for i, runs in enumerate(paragraphs):
             runs = [r for r in runs if r.text]
             size = max((r.size for r in runs), default=16.0)
             first = indent if i == 0 else 0.0
-            for ln in wrap(self.cat, runs, width, first) if width and runs else [runs]:
-                lines.append((size, first, ln))
+            broken = wrap(self.cat, runs, width, first) if width and runs else [runs]
+            for n, ln in enumerate(broken):
+                last = width and n == len(broken) - 1
+                lines.append((size, first, ln, 0.0 if last or not full else full - first))
                 first = 0.0
         with self.change():
             if item:
                 self._remove(pno, item.strips)
             down, placed = 0.0, []
-            for i, (size, shift, runs) in enumerate(lines):
+            for i, (size, shift, runs, fill) in enumerate(lines):
                 if i:
                     down += leading or size * 1.4
                 if any(r.text.strip() for r in runs):
                     dx, dy = direction
-                    placed.append(((origin[0] + shift * dx - down * dy, origin[1] + shift * dy + down * dx), runs))
+                    placed.append(((origin[0] + shift * dx - down * dy, origin[1] + shift * dy + down * dx), runs, fill))
             if placed:
                 with self._flat(pno) as page:
                     write_lines(self.cat, page, placed, direction)
@@ -415,13 +495,15 @@ class Document:
             self.doc.new_page(at, width=w, height=h).set_rotation(rotation)
 
     def insert_file(self, path, at, password=None):
-        with open_pdf(path, password) as src:
+        with open_source(path, password) as src:
             count = src.page_count
             with self.change():
                 self.doc.insert_pdf(src, start_at=at)
         return count
 
     def extract_pages(self, pages, target):
+        if not self.can_edit:
+            raise NotAllowed(str(self.path))
         out = pymupdf.open()
         for p in pages:
             out.insert_pdf(self.doc, from_page=p, to_page=p)
@@ -511,6 +593,10 @@ def _boxes(row):
     return full, strips
 
 
+def _thai(ch):
+    return "\u0e01" <= ch <= "\u0e5b"
+
+
 def _font_group(name):
     # Some programs scatter one typeface over many small, nameless Type 3 fonts.
     return "Type3" if name.startswith("Type3") else name
@@ -539,7 +625,17 @@ def _widen_sara_am(spans, dx, dy):
         c["bbox"] = (x0 + min(gx, 0), y0 + min(gy, 0), x1 + max(gx, 0), y1 + max(gy, 0))
 
 
-def _split_cells(lines):
+def _has_spaces(data):
+    """Whether the file contains real space characters.
+
+    Some programs (TeX, for one) only move to the next word. MuPDF fills in spaces
+    there, but also between table cells, so those mean words only in such files.
+    """
+    return any(c["c"] == " " and not c.get("synthetic") for b in data["blocks"] for ln in b.get("lines", ())
+               for s in ln["spans"] for c in s["chars"])
+
+
+def _split_cells(lines, spaced=True):
     """Yield (direction, spans), cutting where a gap without a space marks a new cell."""
     for line in lines:
         dx, dy = (round(v, 4) for v in line["dir"])
@@ -550,6 +646,9 @@ def _split_cells(lines):
             for c in s["chars"]:
                 a, b = _extent([{"chars": [c]}], dx, dy)
                 blank = not c["c"].strip()
+                if blank and c.get("synthetic") and end is not None:
+                    if spaced and b - a > CELL_GAP * s["size"] or b - a > 0.9 * s["size"]:
+                        continue  # leaves the gap, which starts a new cell below
                 if end is not None and not blank and a - end > CELL_GAP * s["size"]:
                     yield (dx, dy), spans
                     spans, part = [], None

@@ -3,7 +3,7 @@ from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-INK, ACCENT = "#28374a", "#c8452f"
+INK, ACCENT = "#39415f", "#2b3fae"
 
 _PATHS = {
     "open": '<path d="M3 19V5h6l2 3h9v3"/><path d="M3 19l3-8h16l-3 8z"/>',
@@ -19,6 +19,17 @@ _PATHS = {
     "blank": '<path d="M5 3h9l5 5v13H5z"/><path class="a" d="M12 11v6M9 14h6"/>',
     "insert": '<path d="M5 3h9l5 5v13H5z"/><path class="a" d="M12 10v7M9 14l3 3 3-3"/>',
     "extract": '<path d="M5 3h9l5 5v13H5z"/><path class="a" d="M12 17v-7M9 13l3-3 3 3"/>',
+    "read": '<path d="M12 6c-2-1.700-5-2-8-2v14c3 0 6 .3 8 2 2-1.700 5-2 8-2V4c-3 0-6 .3-8 2z"/><path class="a" d="M12 6v14"/>',
+    "print": '<path d="M7 9V3h10v6"/><path d="M7 17H4V9h16v8h-3"/><path class="a" d="M7 14h10v7H7z"/>',
+    "find": '<circle cx="10.500" cy="10.500" r="6.500"/><path class="a" d="M15.500 15.500L21 21"/>',
+    "full": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+    "file": '<path d="M5 3h9l5 5v13H5z"/><path class="a" d="M14 3v5h5"/>',
+    "pages": '<path d="M8 3h7l5 5v9H8z"/><path class="a" d="M4 7v14h11"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "minus": '<path d="M5 12h14"/>',
+    "wide": '<path d="M4 4v16M20 4v16"/><path class="a" d="M7.500 12h9M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
+    "whole": '<path d="M6 3h12v18H6z"/><path class="a" d="M12 7v10M9.500 9.500L12 7l2.500 2.500M9.500 14.500L12 17l2.500-2.500"/>',
+    "close": '<path d="M6 6l12 12M18 6L6 18"/>',
     "up": '<path d="M12 19V5M6 11l6-6 6 6"/>',
     "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
 }
@@ -26,7 +37,10 @@ _PATHS = {
 
 def icon(name: str) -> QIcon:
     result = QIcon()
-    for mode, ink, accent in ((QIcon.Mode.Normal, INK, ACCENT), (QIcon.Mode.Disabled, "#b4bcc6", "#b4bcc6")):
+    looks = [(QIcon.Mode.Normal, QIcon.State.Off, INK, ACCENT), (QIcon.Mode.Disabled, QIcon.State.Off, "#b5bacb", "#b5bacb")]
+    if name in ("read", "select", "text", "erase"):  # white on the filled button of the tool in use
+        looks += [(mode, QIcon.State.On, "#ffffff", "#ffffff") for mode in (QIcon.Mode.Normal, QIcon.Mode.Active)]
+    for mode, state, ink, accent in looks:
         body = _PATHS[name].replace('class="a"', f'stroke="{accent}"')
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{ink}" '
                f'stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round">{body}</svg>')
@@ -37,5 +51,5 @@ def icon(name: str) -> QIcon:
             painter = QPainter(pix)
             renderer.render(painter)
             painter.end()
-            result.addPixmap(pix, mode)
+            result.addPixmap(pix, mode, state)
     return result

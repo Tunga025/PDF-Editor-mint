@@ -1,4 +1,5 @@
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import pymupdf
@@ -156,8 +157,15 @@ def test_passwords(tmp_path):
     with pytest.raises(PasswordNeeded):
         Document(CAT, tmp_path / "p.pdf")
     assert Document(CAT, tmp_path / "p.pdf", "u").page_count == 1
+    locked = Document(CAT, tmp_path / "ro.pdf")
+    assert (locked.can_edit, locked.can_copy, locked.can_print) == (False, False, True)
     with pytest.raises(NotAllowed):
-        Document(CAT, tmp_path / "ro.pdf")
+        locked.insert_blank(0)
+    with pytest.raises(NotAllowed):
+        locked.save(tmp_path / "x.pdf")
+    with pytest.raises(NotAllowed):
+        merge([(tmp_path / "ro.pdf", "", None)], tmp_path / "x.pdf")
+    assert not (tmp_path / "x.pdf").exists()
 
 
 def test_failed_change_rolls_back(tmp_path):
@@ -229,3 +237,161 @@ def test_text_running_off_the_page_stays_editable():
     assert item.text == long
     d.set_text(0, item, [[Run("สั้นลง")]], item.origin)
     assert texts(d) == ["สั้นลง"]
+
+
+@pytest.mark.parametrize("name", ["chrome.pdf", "libreoffice.pdf"])
+def test_search_and_copy(name):
+    d = Document(CAT, Path(__file__).parent / "data" / name)
+    page = d.page_text(0)
+
+    def found(q):
+        return [page.text(a, b) for a, b in d.find(0, q)]
+    assert found("น้ำใจ") == ["น้ำใจ"]
+    assert found("ผู้ใหญ่") == ["ผู้ใหญ่"] * 2
+    assert found("ENGLISH  Mixed") == ["English mixed"]
+    assert found("25 ธันวาคม") == ["๒๕ ธันวาคม"]
+    assert found("ไม่มีคำนี้") == [] == found("  ")
+    assert len(d.find(0, "ห้องประชุม")) == 1  # broken over two lines in one of the files
+    assert found("215,000") == []  # neighbouring cells are not one number
+    whole = page.text(0, len(page))
+    assert whole.startswith("บันทึกข้อความ น้ำใจผู้ใหญ่\n") or "\nบันทึกข้อความ น้ำใจผู้ใหญ่\n" in whole
+    assert "กล้องถ่ายรูป\t2\t15,000.00" in whole
+
+
+def test_edited_text_keeps_its_reading_place():
+    d = Document(CAT, Path(__file__).parent / "data" / "libreoffice.pdf")
+    item = d.text_items(0)[0]
+    d.set_text(0, item, [[Run("หัวเรื่องใหม่", size=22)]], item.origin)
+    page = d.page_text(0)
+    assert page.text(0, len(page)).startswith("หัวเรื่องใหม่\nเรียน ผู้จัดการ")
+
+
+def test_columns_keep_their_order():
+    d = Document(CAT)
+    for x in (50, 320):
+        for i in range(3):
+            d.set_text(0, None, [[Run(f"คอลัมน์{x} แถว{i}")]], (x, 100 + 60 * i))
+    page = d.page_text(0)
+    got = page.text(0, len(page)).replace("\t", "\n").split("\n")
+    assert got == [f"คอลัมน์{x} แถว{i}" for x in (50, 320) for i in range(3)]
+
+
+def test_selection_never_splits_a_syllable():
+    d = Document(CAT)
+    d.set_text(0, None, [[Run("ที่นี่ น้ำ")]], (50, 100))
+    page = d.page_text(0)
+    x0, _, x1, _ = page.lines[0][4]
+    cuts = {page.text(0, page.position(x0 + (x1 - x0) * i / 200, 95)) for i in range(201)}
+    assert cuts == {"", "ที่", "ที่นี่", "ที่นี่ น้ำ", "ที่นี่ น้"} or cuts <= {"", "ที่", "ที่นี่", "ที่นี่ น้", "ที่นี่ น้ำ"}
+    assert page.text(*page.word_at(x0 + 2, 95)) == "ที่นี่"
+
+
+def test_links_and_contents(tmp_path):
+    a = make(tmp_path, ["หนึ่ง"], "ก.pdf")
+    merge([(a, "", None), (a, "", None)], tmp_path / "m.pdf")
+    d = Document(CAT, tmp_path / "m.pdf")
+    assert d.contents() == [(1, "ก", 0), (1, "ก", 1)]
+    box = pymupdf.Rect(50, 50, 100, 80)
+    d.doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": box, "page": 1})
+    d.doc[0].insert_link({"kind": pymupdf.LINK_URI, "from": box + (0, 50, 0, 50), "uri": "https://example.com/"})
+    d.doc[0].insert_link({"kind": pymupdf.LINK_URI, "from": box + (0, 90, 0, 90), "uri": "file:///C:/x.exe"})
+    assert [x[1:] for x in d.links(0)] == [(1, None), (None, "https://example.com/")]
+
+
+ENGLISH = "The efficient office can't define naïve café “quotes” – €25.00 (£20) © 2026 AVATAR To. waffle"
+
+
+@pytest.mark.parametrize("bold,italic", [(False, False), (True, False), (False, True), (True, True)])
+@pytest.mark.parametrize("family", ["Sarabun", "Liberation Sans", "Liberation Serif", "Liberation Mono"])
+def test_english_round_trip(family, bold, italic):
+    cat = english_fonts(family)
+    d = Document(cat)
+    d.set_text(0, None, [[Run(ENGLISH, family, 11, bold=bold, italic=italic)]], (30, 100))
+    [item] = d.text_items(0)
+    assert item.text == ENGLISH
+    r = item.lines[0][0]
+    # On a computer with the real Arial or Times the twin font is used under that name.
+    assert (r.bold, r.italic, r.size) == (bold, italic, 11)
+    assert len(d.find(0, "OFFICE")) == 1
+
+
+@lru_cache
+def system_fonts():
+    cat = Catalogue()
+    cat.load_system()
+    return cat
+
+
+def english_fonts(needed="Liberation Serif"):
+    cat = system_fonts()
+    if needed not in cat.faces:
+        pytest.skip(f"{needed} is not installed")
+    return cat
+
+
+@pytest.mark.parametrize("name", ["english-chrome.pdf", "english-libreoffice.pdf"])
+def test_english_files(name):
+    cat = english_fonts()
+    d = Document(cat, Path(__file__).parent / "data" / name)
+    got = texts(d)
+    for t in ("Quarterly Office Report – “Final” Draft", "Item", "Qty", "Price", "Camera body", "2", "1,500.00"):
+        assert t in got
+    body = next(i for i in d.text_items(0, True) if i.text.startswith("The efficient"))
+    text = "".join(r.text for r in body.paragraphs[0])
+    assert "Our well-known customers said it’s really good and very useful, while naïve résumé café" in text
+    assert text.endswith("in the first official affidavit.")
+    assert not body.substituted
+    assert [r.text.strip() for r in body.paragraphs[0] if r.bold] == ["really good"]
+    assert [r.text.strip() for r in body.paragraphs[0] if r.italic] == ["very useful"]
+    d.set_text(0, body, [[*body.paragraphs[0], Run(" Thank you for reading this annual report carefully.", body.lines[0][0].family, 12)]],
+               body.origin, body.direction, body.width, body.leading, body.indent)
+    again = next(i for i in d.text_items(0, True) if i.text.startswith("The efficient"))
+    assert "".join(r.text for r in again.paragraphs[0]) == text + " Thank you for reading this annual report carefully."
+    assert all(measure(cat, [*ln]) <= body.width + 0.5 for ln in again.lines)
+    assert len(d.find(0, "well-known customers")) == 1
+
+
+def test_files_without_space_characters():
+    """TeX-style files move between words instead of writing spaces."""
+    d = Document(CAT)
+    x, words = 50.0, ["Words", "placed", "one", "by", "one"]
+    for w in words:
+        d.doc[0].insert_text((x, 100), w, fontname="tiro", fontsize=12)
+        x += pymupdf.get_text_length(w, "tiro", 12) + 4.2
+    assert texts(d) == ["Words placed one by one"]
+
+
+def test_missing_english_font_gets_a_similar_one():
+    cat = english_fonts()
+    assert cat.match("ABCDEF+Garamond-Bold", thai=False, serif=True)[0] in ("Times New Roman", "Liberation Serif")
+    assert cat.match("Futura", thai=False)[0] in ("Arial", "Liberation Sans")
+    assert cat.match("Helvetica-BoldOblique", thai=False)[1]
+    assert cat.match("CMTT10", thai=False, mono=True)[0] in ("Courier New", "Liberation Mono")
+    assert cat.match("AngsanaUPC", thai=True) == ("Sarabun", False)
+
+
+def test_english_breaks_only_between_words():
+    assert thai.segments("a well-known and/or 2025-12-25 -5 x") == ["a", " ", "well-", "known", " ", "and/", "or", " ", "2025-12-25", " ", "-5", " ", "x"]
+
+
+def test_justified_text_stays_justified():
+    cat, name = english_fonts(), "english-chrome.pdf"  # the other file is set flush left
+    assert not any(i.justified for i in Document(cat, Path(__file__).parent / "data" / "english-libreoffice.pdf").text_items(0)
+                   if i.text.startswith(("known", "2026")))
+    d = Document(cat, Path(__file__).parent / "data" / name)
+    line = next(i for i in d.text_items(0) if i.text.startswith(("customers", "known")))
+    width = line.justified
+    assert width > 400
+    runs = [*line.lines[0][:-1], Run(line.lines[0][-1].text.replace("€25", "€27"), line.lines[0][-1].family, 12)]
+    d.set_text(0, line, [runs], line.origin)
+    again = next(i for i in d.text_items(0) if i.origin == pytest.approx(line.origin, abs=0.1))
+    assert "€27" in again.text
+    assert again.justified == pytest.approx(width, abs=0.2)
+    # A line that is cut short is set normally, not pulled apart.
+    d.set_text(0, again, [[Run("Short line", again.lines[0][0].family, 12)]], again.origin)
+    short = next(i for i in d.text_items(0) if i.text == "Short line")
+    assert short.bbox[2] - short.bbox[0] < 80
+    body = next(i for i in Document(cat, Path(__file__).parent / "data" / name).text_items(0, True)
+                if i.text.startswith("The efficient"))
+    assert body.justified > 400
+    assert not next(i for i in d.text_items(0) if i.text.startswith("Quarterly")).justified

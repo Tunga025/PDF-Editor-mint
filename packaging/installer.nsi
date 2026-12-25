@@ -88,6 +88,12 @@ Section
   WriteRegStr HKCU "Software\Classes\Applications\PDFThai.exe" "FriendlyAppName" "${APP}"
   WriteRegStr HKCU "Software\Classes\Applications\PDFThai.exe\shell\open\command" "" '"$INSTDIR\PDFThai.exe" "%1"'
 
+  ; Lets Windows list the program under Settings > Default apps.
+  WriteRegStr HKCU "Software\PDFThai\Capabilities" "ApplicationName" "${APP}"
+  WriteRegStr HKCU "Software\PDFThai\Capabilities" "ApplicationDescription" "อ่าน แก้ไข พิมพ์ และรวมไฟล์ PDF"
+  WriteRegStr HKCU "Software\PDFThai\Capabilities\FileAssociations" ".pdf" "PDFThai.Document"
+  WriteRegStr HKCU "Software\RegisteredApplications" "PDFThai" "Software\PDFThai\Capabilities"
+
   WriteRegStr HKCU "Software\PDFThai" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP} ${LABEL}"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${LABEL}"
@@ -116,5 +122,6 @@ Section "Uninstall"
   DeleteRegValue HKCU "Software\Classes\.pdf\OpenWithProgids" "PDFThai.Document"
   DeleteRegKey HKCU "Software\Classes\Applications\PDFThai.exe"
   DeleteRegKey HKCU "${KEY}"
+  DeleteRegValue HKCU "Software\RegisteredApplications" "PDFThai"
   DeleteRegKey HKCU "Software\PDFThai"
 SectionEnd

@@ -74,7 +74,8 @@ def segments(text: str) -> list[str]:
     for m in re.finditer("[\u0e01-\u0e2e\u0e30-\u0e3a\u0e40-\u0e4e]+|\\s+|[^\\s\u0e01-\u0e2e\u0e30-\u0e3a\u0e40-\u0e4e]+", text):
         piece = m.group()
         thai = "\u0e01" <= piece[0] <= "\u0e4e" and piece[0] != "\u0e3f"
-        parts = _split_thai(piece) if thai else [piece]
+        # English may break after a hyphen or slash inside a word.
+        parts = _split_thai(piece) if thai else re.findall(r".+?(?:(?<=[^\W\d_][-/])(?=[^\W\d_]{2})|$)", piece, re.S)
         # Closing punctuation and the repeat mark must not start a line.
         if out and parts[0][0] in "\u0e46\u0e2f.,;:!?)]}\u201d\u2019%/\"'" and not out[-1].isspace():
             out[-1] += parts.pop(0)

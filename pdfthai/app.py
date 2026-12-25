@@ -1,56 +1,33 @@
 """Main window, merge dialog and program start."""
+import json
 import os
 import sys
 import threading
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QSettings, QSize, QStandardPaths, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPixmap
+from PySide6.QtCore import QEvent, QLocale, QObject, QSettings, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
+                               QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
                                QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-                               QPushButton, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QToolBar,
-                               QToolButton, QVBoxLayout, QWidget)
+                               QProgressDialog, QPushButton, QSpinBox, QSplitter, QStackedWidget, QTableWidget,
+                               QTableWidgetItem, QTabWidget, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from . import LABEL
 from . import document as pdf
+from . import printing, theme
 from .document import Document, NotAllowed, PasswordNeeded
 from .fonts import BUNDLED, Catalogue
 from .icons import icon
-from .view import ERASE, SELECT, TEXT, PdfView
+from .thaiqt import ThaiTranslator
+from .view import ERASE, READ, SELECT, TEXT, PdfView
 
 NAME = "PDF ไทย"
 OPEN_FILTER = "ไฟล์ PDF และรูปภาพ (*.pdf *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;ไฟล์ PDF (*.pdf)"
 
-STYLE = """
-* { font-family: 'Sarabun', 'Leelawadee UI', 'Tahoma'; font-size: 11pt; color: #28374a; }
-QMainWindow, QDialog, QMessageBox { background: #f6f7f9; }
-QToolBar { background: #ffffff; border: 0; border-bottom: 1px solid #d5dbe2; padding: 4px 8px; spacing: 2px; }
-QToolBar#format { background: #f6f7f9; padding: 5px 10px; spacing: 6px; }
-QToolBar::separator { background: #d5dbe2; width: 1px; margin: 6px 6px; }
-QToolButton { border: 1px solid transparent; border-radius: 5px; padding: 4px 9px; background: transparent; }
-QToolButton:hover { background: #eef1f5; }
-QToolButton:checked { background: #fbe9e5; border-color: #c8452f; }
-QToolButton:focus, QPushButton:focus { border-color: #5b7fa6; }
-QToolButton:disabled { color: #a3acb7; }
-QPushButton { background: #ffffff; border: 1px solid #b9c1cb; border-radius: 5px; padding: 6px 16px; }
-QPushButton:hover { background: #eef1f5; }
-QPushButton:default, QPushButton#main { background: #c8452f; border-color: #c8452f; color: #ffffff; }
-QPushButton#main:hover, QPushButton:default:hover { background: #b03a26; }
-QPushButton:disabled, QPushButton#main:disabled { background: #e6e9ed; border-color: #e6e9ed; color: #8a94a0; }
-QListWidget#pages { background: #eef1f5; border: 0; border-right: 1px solid #d5dbe2; }
-QListWidget#pages::item { border-radius: 5px; padding: 6px; margin: 2px 6px; }
-QListWidget#pages::item:selected { background: #fbe9e5; border: 1px solid #c8452f; color: #28374a; }
-QTableWidget { background: #ffffff; border: 1px solid #d5dbe2; gridline-color: #eef1f5;
-  selection-background-color: #fbe9e5; selection-color: #28374a; }
-QHeaderView::section { background: #eef1f5; border: 0; padding: 6px; }
-QStatusBar { background: #ffffff; border-top: 1px solid #d5dbe2; }
-QLabel#title { font-size: 26pt; font-weight: bold; }
-QLabel#version { color: #66717e; }
-QMenu { background: #ffffff; border: 1px solid #b9c1cb; } QMenu::item { padding: 6px 26px; }
-QMenu::item:selected { background: #fbe9e5; } QMenu::item:disabled { color: #a3acb7; }
-"""
+MAKER = "Nuttachat Kumnerdpetch"
 
 
 def ask_password(parent, path):
@@ -108,6 +85,8 @@ class MergeDialog(QDialog):
         foot.addWidget(close)
         foot.addWidget(self.go)
         box = QVBoxLayout(self)
+        box.setContentsMargins(18, 18, 18, 18)
+        box.setSpacing(12)
         box.addLayout(side)
         box.addWidget(self.table)
         box.addLayout(foot)
@@ -124,6 +103,10 @@ class MergeDialog(QDialog):
                     continue
                 with pdf.open_pdf(path, password) as doc:
                     count = doc.page_count
+                pdf.open_source(path, password).close()
+            except NotAllowed:
+                QMessageBox.warning(self, NAME, f"เจ้าของไฟล์นี้ไม่อนุญาตให้นำหน้าไปรวมกับไฟล์อื่น\n{path}")
+                continue
             except Exception:
                 QMessageBox.warning(self, NAME, f"เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF\n{path}")
                 continue
@@ -226,13 +209,15 @@ class PageList(QListWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.setMinimumWidth(176)
-        self.setMaximumWidth(260)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setAccessibleName("รายการหน้า")
 
     def selected(self):
         return sorted(self.row(i) for i in self.selectedItems())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setViewportMargins(max(0, (self.width() - 172) // 2), 0, 0, 0)
 
     def dropEvent(self, event):
         # Work out the new order here; the list is rebuilt from the document afterwards.
@@ -248,6 +233,103 @@ class PageList(QListWidget):
             self.reordered.emit(order)
 
 
+def recent_files():
+    """[[path, page], ...], the latest first."""
+    try:
+        rows = json.loads(QSettings().value("recent", "[]"))
+        return [[str(p), int(n)] for p, n in rows]
+    except (TypeError, ValueError):
+        return []
+
+
+def remember_file(path, page):
+    path = str(Path(path).resolve())
+    rows = [[path, page]] + [r for r in recent_files() if r[0] != path]
+    QSettings().setValue("recent", json.dumps(rows[:50]))
+
+
+class FindBar(QWidget):
+    """Search box above the pages."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.setObjectName("findbar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.box = QLineEdit()
+        self.box.setPlaceholderText("ค้นหาในเอกสาร")
+        self.box.setAccessibleName("คำที่ค้นหา")
+        self.box.setClearButtonEnabled(True)
+        self.box.setMinimumHeight(30)
+        self.box.setMaximumWidth(340)
+        self.count = QLabel()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 6, 10, 6)
+        row.addWidget(self.box, 1)
+        for name, tip, step in (("up", "ก่อนหน้า (Shift+F3)", -1), ("down", "ถัดไป (F3)", 1)):
+            b = QToolButton()
+            b.setIcon(icon(name))
+            b.setToolTip(tip)
+            b.setAccessibleName(tip)
+            b.clicked.connect(lambda _, s=step: view.step_hit(s))
+            row.addWidget(b)
+        row.addWidget(self.count)
+        row.addStretch(1)
+        close = QToolButton()
+        close.setIcon(icon("close"))
+        close.setToolTip("ปิดการค้นหา (Esc)")
+        close.setAccessibleName("ปิดการค้นหา")
+        close.clicked.connect(self.leave)
+        row.addWidget(close)
+        self._wait = QTimer(self, singleShot=True, interval=250)
+        self._wait.timeout.connect(self._start)
+        self.box.textChanged.connect(lambda: self._wait.start())
+        self.box.installEventFilter(self)
+        view.searchChanged.connect(self._show_count)
+        self.hide()
+
+    def enter(self):
+        chosen = self.view.chosen_text()
+        self.show()
+        if chosen and "\n" not in chosen and len(chosen) < 80:
+            self.box.setText(chosen)
+        elif self.box.text():
+            self._start()
+        self.box.setFocus()
+        self.box.selectAll()
+
+    def leave(self):
+        self._wait.stop()
+        self.hide()
+        self.view.search("")
+        self.view.setFocus()
+
+    def _start(self):
+        self._wait.stop()
+        self.view.search(self.box.text())
+
+    def _show_count(self, busy):
+        v = self.view
+        if v.hits:
+            place = f"{v.hit + 1} / " if v.hit >= 0 else ""
+            self.count.setText(f"{place}{len(v.hits)}{' กำลังค้นหา…' if busy else ''}")
+        else:
+            self.count.setText("กำลังค้นหา…" if busy else "ไม่พบ" if self.box.text().strip() else "")
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.KeyPress:
+            if event.key() == Qt.Key.Key_Escape:
+                self.leave()
+                return True
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                if self._wait.isActive():
+                    self._start()
+                else:
+                    self.view.step_hit(-1 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
+                return True
+        return super().eventFilter(watched, event)
+
+
 class FontLoader(QObject):
     ready = Signal()
 
@@ -259,12 +341,31 @@ class MainWindow(QMainWindow):
         self.resize(1240, 820)
         self.view = PdfView(catalogue)
         self.pages = PageList()
+        self.contents = QTreeWidget()
+        self.contents.setObjectName("contents")
+        self.contents.setHeaderHidden(True)
+        self.side = QTabWidget()
+        self.side.setObjectName("side")
+        self.side.setMinimumWidth(190)
+        self.side.setMaximumWidth(420)
+        self.side.setDocumentMode(True)
+        self.side.tabBar().setDrawBase(False)
+        self.side.addTab(self.pages, "หน้า")
+        self.side.addTab(self.contents, "สารบัญ")
+        self.find = FindBar(self.view)
+        right = QWidget()
+        column = QVBoxLayout(right)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.find)
+        column.addWidget(self.view)
         split = QSplitter()
-        split.addWidget(self.pages)
-        split.addWidget(self.view)
+        split.addWidget(self.side)
+        split.addWidget(right)
         split.setStretchFactor(1, 1)
         split.setCollapsible(1, False)
         split.setHandleWidth(1)
+        split.setSizes([190, 1050])
         self.stack = QStackedWidget()
         self.stack.addWidget(self._welcome())
         self.stack.addWidget(split)
@@ -281,6 +382,13 @@ class MainWindow(QMainWindow):
         v.currentPage.connect(self._page_changed)
         v.zoomChanged.connect(lambda z: self.zoom_label.setText(f"{round(z * 100)}%"))
         v.filesDropped.connect(self._dropped)
+        v.linkClicked.connect(lambda uri: QDesktopServices.openUrl(QUrl(uri)))
+        v.copyWanted.connect(self.copy)
+        v.modeWanted.connect(lambda m: self.a_select.trigger())
+        v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        v.customContextMenuRequested.connect(self._view_menu)
+        self.contents.itemClicked.connect(lambda i, _: v.go_to(i.data(0, Qt.ItemDataRole.UserRole)))
+        self.contents.itemActivated.connect(lambda i, _: v.go_to(i.data(0, Qt.ItemDataRole.UserRole)))
         self.pages.itemClicked.connect(lambda i: v.go_to(self.pages.row(i)))
         self.pages.itemSelectionChanged.connect(self._sync)
         self.pages.reordered.connect(lambda o: self._page_action(lambda: self.document.reorder(o), "ย้ายหน้าแล้ว"))
@@ -288,6 +396,7 @@ class MainWindow(QMainWindow):
         self.pages.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.pages.customContextMenuRequested.connect(self._page_menu)
         self._sync()
+        self.stack.setFocus()
         if load_fonts:
             self._loader = FontLoader()
             self._loader.ready.connect(self._fonts_ready)
@@ -306,36 +415,90 @@ class MainWindow(QMainWindow):
     # -- building the window ---------------------------------------------
 
     def _welcome(self):
-        w = QWidget()
-        title = QLabel("แก้ไข PDF ภาษาไทย")
-        title.setObjectName("title")
-        text = QLabel("เปิดไฟล์เพื่อแก้ ลบ หรือเพิ่มข้อความ หรือรวมหลายไฟล์เป็นไฟล์เดียว\nลากไฟล์มาวางในหน้าต่างนี้ได้เลย")
-        text.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        op, merge = QPushButton("เปิดไฟล์ PDF"), QPushButton("รวมไฟล์ PDF")
+        def label(text, name, wrap=False):
+            made = QLabel(text)
+            made.setObjectName(name)
+            made.setWordWrap(wrap)
+            return made
+
+        cover = QWidget()
+        cover.setObjectName("cover")
+        cover.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        cover.setFixedWidth(370)
+        left = QVBoxLayout(cover)
+        left.setContentsMargins(38, 44, 30, 30)
+        left.addWidget(label(NAME, "title"))
+        left.addWidget(label("อ่าน แก้ไข พิมพ์ และรวมไฟล์ PDF\nได้ในโปรแกรมเดียว", "lead"))
+        left.addStretch()
+        left.addWidget(label("จัดทำโดย", "small"))
+        sign = label(MAKER.replace(" ", "  "), "signature")  # the script letters need a wider gap
+        sign.setAccessibleName(f"จัดทำโดย {MAKER}")
+        left.addWidget(sign)
+        left.addSpacing(12)
+        left.addWidget(label(f"เวอร์ชัน {LABEL}", "small"))
+
+        op, merge = QPushButton("เปิดไฟล์ PDF"), QPushButton(icon("merge"), "รวมไฟล์ PDF")
+        blank = QPushButton(icon("blank"), "เริ่มจากหน้าเปล่า")
         op.setObjectName("main")
         op.clicked.connect(lambda: self.open())
         merge.clicked.connect(lambda: self.merge())
-        blank = QPushButton("เริ่มจากหน้าเปล่า")
         blank.clicked.connect(self.new)
-        row = QHBoxLayout()
-        row.addStretch()
         for b in (op, merge, blank):
             b.setMinimumHeight(42)
-            row.addWidget(b)
-        row.addStretch()
-        box = QVBoxLayout(w)
-        box.addStretch(2)
-        box.addWidget(title, 0, Qt.AlignmentFlag.AlignCenter)
-        box.addSpacing(6)
-        box.addWidget(text, 0, Qt.AlignmentFlag.AlignCenter)
-        box.addSpacing(18)
-        box.addLayout(row)
-        box.addStretch(3)
-        version = QLabel(f"เวอร์ชัน {LABEL}")
-        version.setObjectName("version")
-        box.addWidget(version, 0, Qt.AlignmentFlag.AlignCenter)
-        box.addSpacing(10)
-        return w
+            b.setIconSize(QSize(20, 20))
+        drop = QFrame()
+        drop.setObjectName("drop")
+        inside = QVBoxLayout(drop)
+        inside.setContentsMargins(24, 34, 24, 30)
+        inside.setSpacing(12)
+        op.setMinimumWidth(200)
+        inside.addWidget(op, 0, Qt.AlignmentFlag.AlignCenter)
+        inside.addWidget(label("หรือลากไฟล์มาวางที่นี่", "quiet"), 0, Qt.AlignmentFlag.AlignCenter)
+        others = QHBoxLayout()
+        others.setSpacing(12)
+        others.addWidget(merge, 1)
+        others.addWidget(blank, 1)
+
+        body = QWidget()
+        body.setMaximumWidth(620)
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(12)
+        column.addStretch(2)
+        column.addWidget(drop)
+        column.addLayout(others)
+        recent = [r for r in recent_files() if os.path.exists(r[0])][:5]
+        if recent:
+            column.addSpacing(16)
+            column.addWidget(label("ไฟล์ล่าสุด", "heading"))
+            rows = QVBoxLayout()
+            rows.setSpacing(0)
+            for path, _ in recent:
+                b = QPushButton(icon("file"), "")
+                b.setObjectName("row")
+                b.setIconSize(QSize(20, 20))
+                b.setToolTip(path)
+                b.setText(b.fontMetrics().elidedText(Path(path).name, Qt.TextElideMode.ElideMiddle, 520).replace("&", "&&"))
+                b.clicked.connect(lambda _, p=path: self.open(p))
+                rows.addWidget(b)
+            column.addLayout(rows)
+        column.addStretch(3)
+
+        start = QWidget()
+        start.setObjectName("start")
+        start.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        right = QHBoxLayout(start)
+        right.setContentsMargins(44, 20, 44, 20)
+        right.addStretch(1)
+        right.addWidget(body, 20)
+        right.addStretch(1)
+        whole = QWidget()
+        row = QHBoxLayout(whole)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(cover)
+        row.addWidget(start, 1)
+        return whole
 
     def _action(self, name, text, slot, keys=None, tip=None, check=False):
         a = QAction(icon(name) if name else QIcon(), text, self)
@@ -357,16 +520,24 @@ class MainWindow(QMainWindow):
         self.a_merge = A("merge", "รวมไฟล์", self.merge, "Ctrl+M")
         self.a_undo = A("undo", "เลิกทำ", self.undo, "Ctrl+Z")
         self.a_redo = A("redo", "ทำซ้ำ", self.redo, ["Ctrl+Y", "Ctrl+Shift+Z"])
-        self.a_select = A("select", "แก้ข้อความ", lambda: self.view.set_mode(SELECT), "F6",
+        self.a_print = A("print", "พิมพ์", self.print, "Ctrl+P")
+        self.a_find = A("find", "ค้นหา", self.find.enter, "Ctrl+F")
+        self.a_next = A(None, "ผลถัดไป", lambda: self.view.step_hit(1), "F3")
+        self.a_prev = A(None, "ผลก่อนหน้า", lambda: self.view.step_hit(-1), "Shift+F3")
+        self.a_full = A("full", "เต็มจอ", self.full_screen, "F11")
+        self.a_default = A(None, "ตั้งเป็นโปรแกรมเปิด PDF หลัก…", self.default_program)
+        self.a_read = A("read", "อ่าน", lambda: self._set_mode(READ), "F5",
+                        "ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้", True)
+        self.a_select = A("select", "แก้ข้อความ", lambda: self._set_mode(SELECT), "F6",
                           "คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ ลากเพื่อย้าย", True)
-        self.a_text = A("text", "เพิ่มข้อความ", lambda: self.view.set_mode(TEXT), "F7", "คลิกบนหน้าแล้วพิมพ์", True)
-        self.a_erase = A("erase", "ลบพื้นที่", lambda: self.view.set_mode(ERASE), "F8",
+        self.a_text = A("text", "เพิ่มข้อความ", lambda: self._set_mode(TEXT), "F7", "คลิกบนหน้าแล้วพิมพ์", True)
+        self.a_erase = A("erase", "ลบพื้นที่", lambda: self._set_mode(ERASE), "F8",
                          "ลากกรอบเพื่อลบทุกอย่างในกรอบ ใช้กับไฟล์สแกนได้", True)
         self.a_delete = A("delete", "ลบข้อความ", self.view.delete_selection)
         group = QActionGroup(self)
-        for a in (self.a_select, self.a_text, self.a_erase):
+        for a in (self.a_read, self.a_select, self.a_text, self.a_erase):
             group.addAction(a)
-        self.a_select.setChecked(True)
+        self.a_read.setChecked(True)
         self.a_rotate = A("rotate", "หมุนหน้า", lambda: self._page_action(
             lambda: self.document.rotate_pages(self._chosen(), 90), "หมุนหน้าแล้ว"), "Ctrl+R")
         self.a_blank = A("blank", "แทรกหน้าเปล่า", lambda: self._page_action(
@@ -374,32 +545,50 @@ class MainWindow(QMainWindow):
         self.a_insert = A("insert", "แทรกไฟล์ PDF…", self.insert_file)
         self.a_extract = A("extract", "แยกหน้าเป็นไฟล์ใหม่…", self.extract)
         self.a_drop = A("delete", "ลบหน้า", self.delete_pages)
-        self.a_in = A(None, "ขยาย", lambda: self.view.set_zoom(self.view.zoom * 1.2), ["Ctrl++", "Ctrl+="])
-        self.a_out = A(None, "ย่อ", lambda: self.view.set_zoom(self.view.zoom / 1.2), "Ctrl+-")
-        self.a_fit = A(None, "พอดีความกว้าง", self.view.fit_width, "Ctrl+0")
+        self.a_in = A("plus", "ขยาย", lambda: self.view.set_zoom(self.view.zoom * 1.2), ["Ctrl++", "Ctrl+="])
+        self.a_out = A("minus", "ย่อ", lambda: self.view.set_zoom(self.view.zoom / 1.2), "Ctrl+-")
+        self.a_fit = A("wide", "พอดีความกว้าง", self.view.fit_width, "Ctrl+0")
+        self.a_fit_page = A("whole", "พอดีหน้า", self.view.fit_page, "Ctrl+9")
 
         bar = QToolBar("เครื่องมือ")
         bar.setMovable(False)
-        bar.setIconSize(QSize(24, 24))
+        bar.setIconSize(QSize(22, 22))
         bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         bar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self.addToolBar(bar)
         bar.addAction(self.a_open)
+        opener = bar.widgetForAction(self.a_open)
+        self.open_menu = QMenu(opener)
+        self.open_menu.aboutToShow.connect(self._fill_open_menu)
+        opener.setMenu(self.open_menu)
+        opener.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         bar.addAction(self.a_save)
         save = bar.widgetForAction(self.a_save)
         save_menu = QMenu(save)
         save_menu.addActions([self.a_save, self.a_save_as, self.a_new])
         save.setMenu(save_menu)
         save.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-        bar.addAction(self.a_merge)
+        bar.addActions([self.a_print, self.a_find, self.a_merge])
+        bar.addSeparator()
+        modes = QWidget()
+        modes.setObjectName("modes")
+        modes.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        inside = QHBoxLayout(modes)
+        inside.setContentsMargins(4, 4, 4, 4)
+        inside.setSpacing(2)
+        for a in (self.a_read, self.a_select, self.a_text, self.a_erase):
+            b = QToolButton()
+            b.setDefaultAction(a)
+            b.setIconSize(QSize(22, 22))
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            inside.addWidget(b)
+        bar.addWidget(modes)
         bar.addSeparator()
         bar.addActions([self.a_undo, self.a_redo])
         bar.addSeparator()
-        bar.addActions([self.a_select, self.a_text, self.a_erase, self.a_delete])
-        bar.addSeparator()
         page = QToolButton()
         page.setText("จัดการหน้า")
-        page.setIcon(icon("blank"))
+        page.setIcon(icon("pages"))
         page.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         page.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.page_menu = QMenu(page)
@@ -407,8 +596,11 @@ class MainWindow(QMainWindow):
         page.setMenu(self.page_menu)
         bar.addWidget(page)
         self.page_button = page
-        self.doc_actions = [self.a_save, self.a_save_as, self.a_select, self.a_text, self.a_erase, self.a_rotate,
-                            self.a_blank, self.a_insert, self.a_extract, self.a_drop, self.a_in, self.a_out, self.a_fit]
+        self.tool_bar = bar
+        self.edit_actions = [self.a_save, self.a_save_as, self.a_select, self.a_text, self.a_erase, self.a_rotate,
+                             self.a_blank, self.a_insert, self.a_extract, self.a_drop]
+        self.doc_actions = [*self.edit_actions, self.a_read, self.a_print, self.a_find, self.a_next, self.a_prev,
+                            self.a_full, self.a_in, self.a_out, self.a_fit, self.a_fit_page]
 
     def _build_format_bar(self):
         self.addToolBarBreak()
@@ -459,24 +651,44 @@ class MainWindow(QMainWindow):
             w.setMinimumHeight(30)
         for w in (self.unit, self.family, self.size, self.bold, self.italic, self.color):
             bar.addWidget(w)
+        bar.addAction(self.a_delete)
+        bar.widgetForAction(self.a_delete).setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.done_action, self.drop_action = bar.addWidget(self.done), bar.addWidget(self.drop)
         for w in (self.bold, self.italic, self.color, self.done, self.drop):
             w.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.note = QLabel()
-        bar.addWidget(self.note)
         self.format_bar = bar
         self._show_color((0, 0, 0))
 
     def _build_status(self):
         self.page_label, self.zoom_label = QLabel(), QLabel("100%")
+        self.page_box = QSpinBox()
+        self.page_box.setMinimum(1)
+        self.page_box.setKeyboardTracking(False)
+        self.page_box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        self.page_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.page_box.setMinimumWidth(48)
+        self.page_box.setAccessibleName("ไปหน้า")
+        self.page_box.setToolTip("พิมพ์เลขหน้าแล้วกด Enter")
+        self.page_box.valueChanged.connect(lambda n: self.view.go_to(n - 1))
         bar = self.statusBar()
-        for a in (self.a_out, self.a_in, self.a_fit):
+        self.credit = QLabel(f"จัดทำโดย {MAKER}")
+        self.credit.setObjectName("credit")
+        self.note = QLabel()
+        self.note.setObjectName("note")
+        self.note.setContentsMargins(8, 0, 0, 0)
+        bar.addWidget(self.credit)
+        bar.addWidget(self.note)
+        for a in (self.a_out, self.a_in, self.a_fit, self.a_fit_page, self.a_full):
             b = QToolButton()
             b.setDefaultAction(a)
+            b.setIconSize(QSize(18, 18))
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             bar.addPermanentWidget(b)
             if a is self.a_out:
                 bar.addPermanentWidget(self.zoom_label)
-        bar.addPermanentWidget(self.page_label)
+        self.page_word = QLabel("หน้า")
+        for w in (self.page_word, self.page_box, self.page_label):
+            bar.addPermanentWidget(w)
 
     def _fonts_ready(self):
         self.cat.faces.clear()
@@ -498,12 +710,20 @@ class MainWindow(QMainWindow):
         v, doc = self.view, self.document
         for a in self.doc_actions:
             a.setEnabled(doc is not None)
-        self.page_button.setEnabled(doc is not None)
-        self.format_bar.setVisible(doc is not None)
+        if doc and not doc.can_edit:
+            for a in self.edit_actions:
+                a.setEnabled(False)
+        self.a_print.setEnabled(bool(doc and doc.can_print))
+        for w in (self.tool_bar, self.statusBar()):  # the first screen has its own buttons
+            w.setVisible(doc is not None and not self.isFullScreen())
+        self.page_button.setEnabled(bool(doc and doc.can_edit))
+        self.format_bar.setVisible(bool(doc and v.mode != READ and not self.isFullScreen()))
+        for w in (self.page_word, self.page_box, self.page_label):
+            w.setVisible(doc is not None)
         self.a_undo.setEnabled(bool(doc and (doc.can_undo or v.editor)))
         self.a_redo.setEnabled(bool(doc and doc.can_redo and not v.editor))
         self.a_delete.setEnabled(bool(v.selection and not v.editor))
-        self.a_drop.setEnabled(bool(doc and doc.page_count > 1))
+        self.a_drop.setEnabled(bool(doc and doc.can_edit and doc.page_count > 1))
         self.done_action.setVisible(bool(v.editor))
         self.drop_action.setVisible(bool(v.editor))
         self.unit.setEnabled(v.mode == SELECT and not v.editor)
@@ -534,14 +754,22 @@ class MainWindow(QMainWindow):
             self.note.setText("หน้านี้ไม่มีข้อความให้แก้ ถ้าเป็นไฟล์สแกน ให้ใช้ ลบพื้นที่ แล้ว เพิ่มข้อความ")
         else:
             self.note.setText("")
+        self.note.setVisible(bool(self.note.text()))
+        self.credit.setVisible(not self.note.text())
         name = doc.path.name if doc and doc.path else "เอกสารใหม่" if doc else ""
         self.setWindowTitle(f"{name}{' *' if doc and doc.dirty else ''} - {NAME} {LABEL}" if name else f"{NAME} {LABEL}")
         if doc:
-            self.page_label.setText(f"หน้า {v.current() + 1} / {doc.page_count}")
+            self._show_page(v.current())
 
     def _show_color(self, rgb):
         pix = QPixmap(32, 32)
-        pix.fill(QColor.fromRgbF(*rgb))
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor("#c3c8da"))
+        painter.setBrush(QColor.fromRgbF(*rgb))
+        painter.drawEllipse(3, 3, 26, 26)
+        painter.end()
         self.color.setIcon(QIcon(pix))
         self._rgb = rgb
 
@@ -561,12 +789,24 @@ class MainWindow(QMainWindow):
         if c.isValid():
             self._style(color=(c.redF(), c.greenF(), c.blueF()))
 
+    def _show_page(self, n):
+        self.page_box.blockSignals(True)
+        self.page_box.setMaximum(self.document.page_count)
+        if not self.page_box.hasFocus() or self.page_box.value() != n + 1:
+            self.page_box.setValue(n + 1)
+        self.page_box.blockSignals(False)
+        self.page_label.setText(f"/ {self.document.page_count}")
+
     def _page_changed(self, n):
-        self.page_label.setText(f"หน้า {n + 1} / {self.document.page_count}")
+        self._show_page(n)
         if len(self.pages.selectedItems()) <= 1 and n < self.pages.count():
             self.pages.blockSignals(True)
             self.pages.setCurrentRow(n)
             self.pages.blockSignals(False)
+        self._sync()
+
+    def _set_mode(self, mode):
+        self.view.set_mode(mode)
         self._sync()
 
     def _edited(self, message):
@@ -644,31 +884,39 @@ class MainWindow(QMainWindow):
             if not ok:
                 return
             document = Document(self.cat, path, password)
-        except NotAllowed:
-            QMessageBox.warning(self, NAME, "เจ้าของไฟล์นี้ไม่อนุญาตให้แก้ไข\nถ้ามีรหัสผ่านของเจ้าของไฟล์ ให้ปลดล็อกไฟล์ก่อนแล้วเปิดใหม่")
-            return
         except Exception as error:
             show_error(self, "เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF", error)
             return
         remember_folder(path)
+        self._keep_place()
+        full = str(Path(path).resolve())
+        place = next((n for p, n in recent_files() if p == full), 0)
         self._use(document)
-        if password:
+        self.view.go_to(min(place, document.page_count - 1))
+        remember_file(path, place)
+        if not document.can_edit:
+            self.statusBar().showMessage("เจ้าของไฟล์นี้ไม่อนุญาตให้แก้ไข เปิดอ่านได้อย่างเดียว", 10000)
+        elif password:
             QMessageBox.information(self, NAME, "ไฟล์นี้มีรหัสผ่าน เมื่อบันทึกแล้ว ไฟล์ที่บันทึกจะไม่มีรหัสผ่าน")
 
     def new(self):
         if self._leave():
+            self._keep_place()
             self._use(Document(self.cat))
             self.a_text.trigger()
 
     def _use(self, document):
         self.document = document
         self.stack.setCurrentIndex(1)
-        self.a_select.trigger()
+        self.find.leave()
+        self.a_read.trigger()
         self.view.zoom = 1.0
         self.view.show_document(document)
+        self._fill_contents()
         self._rebuild_pages()
         self._sync()
         QApplication.processEvents()
+        self.view.setFocus()
         self.view.set_zoom(1.25)
         if self.view.sceneRect().width() * 1.25 * 96 / 72 > self.view.viewport().width():
             self.view.fit_width()
@@ -736,7 +984,7 @@ class MainWindow(QMainWindow):
         self._sync()
 
     def _page_menu(self, pos):
-        if self.document:
+        if self.document and self.document.can_edit:
             self.page_menu.exec(self.pages.mapToGlobal(pos))
 
     def delete_pages(self):
@@ -792,7 +1040,125 @@ class MainWindow(QMainWindow):
             self._time_travel(self.document.redo)
 
     def closeEvent(self, event):
-        event.accept() if self._leave() else event.ignore()
+        if self._leave():
+            self._keep_place()
+            event.accept()
+        else:
+            event.ignore()
+
+    # -- reading ---------------------------------------------------------
+
+    def _keep_place(self):
+        if self.document and self.document.path:
+            remember_file(self.document.path, self.view.current())
+
+    def _fill_contents(self):
+        self.contents.clear()
+        parents = {}
+        for level, title, page in self.document.contents():
+            above = next((parents[n] for n in range(level - 1, 0, -1) if n in parents), None)
+            item = QTreeWidgetItem(above or self.contents, [title.strip() or "-"])
+            item.setData(0, Qt.ItemDataRole.UserRole, page)
+            item.setToolTip(0, f"{title} (หน้า {page + 1})")
+            parents = {n: i for n, i in parents.items() if n < level}
+            parents[level] = item
+        self.contents.expandToDepth(0)
+        self.side.setTabVisible(1, self.contents.topLevelItemCount() > 0)
+        self.side.setCurrentIndex(0)
+
+    def _fill_open_menu(self):
+        self.open_menu.clear()
+        self.open_menu.addAction(self.a_open)
+        recent = [r for r in recent_files() if os.path.exists(r[0])][:8]
+        if recent:
+            self.open_menu.addSection("ไฟล์ล่าสุด")
+            for path, _ in recent:
+                self.open_menu.addAction(Path(path).name.replace("&", "&&"), lambda p=path: self.open(p)).setToolTip(path)
+        if sys.platform == "win32":
+            self.open_menu.addSeparator()
+            self.open_menu.addAction(self.a_default)
+
+    def _view_menu(self, point):
+        v = self.view
+        if not self.document or v.editor:
+            return
+        menu = QMenu(self)
+        if v.mode == READ:
+            copy = menu.addAction("คัดลอก", self.copy)
+            copy.setEnabled(bool(v.chosen))
+            menu.addAction("เลือกทั้งหมด", v.choose_all)
+        if self.document.can_edit and v.mode in (READ, SELECT) and v.text_under(point):
+            menu.addAction(icon("select"), "แก้ข้อความนี้", lambda: v.edit_at(point))
+        menu.addSeparator()
+        menu.addActions([self.a_find, self.a_print, self.a_full])
+        menu.exec(v.viewport().mapToGlobal(point))
+
+    def copy(self):
+        if not self.view.chosen:
+            return
+        if not self.document.can_copy:
+            self.statusBar().showMessage("เจ้าของไฟล์นี้ไม่อนุญาตให้คัดลอกข้อความ", 6000)
+            return
+        QApplication.clipboard().setText(self.view.chosen_text())
+        self.statusBar().showMessage("คัดลอกแล้ว", 3000)
+
+    def print(self):
+        self.view.commit()
+        if not printing.printer_names():
+            QMessageBox.information(self, NAME, "ไม่พบเครื่องพิมพ์ในเครื่องนี้\nเพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ Windows ก่อน แล้วลองอีกครั้ง")
+            return
+        dialog = printing.PrintDialog(self, self.document.page_count, self.view.current(), self.pages.selected())
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.pages:
+            self._print_to(dialog.printer, dialog.pages)
+
+    def _print_to(self, printer, pages):
+        box = QProgressDialog("กำลังส่งไปเครื่องพิมพ์…", "ยกเลิก", 0, len(pages), self)
+        box.setWindowTitle(NAME)
+        box.setWindowModality(Qt.WindowModality.WindowModal)
+        box.setMinimumDuration(600)
+        box.setAutoReset(False)
+        box.setAutoClose(False)
+        stopped = False
+
+        def progress(done):
+            nonlocal stopped
+            box.setValue(done)
+            QApplication.processEvents()
+            stopped = box.wasCanceled()  # closing the box counts as cancelling, so note it now
+            return not stopped
+        try:
+            printing.print_pages(self.document, printer, pages, progress)
+        except Exception as error:
+            show_error(self, "พิมพ์ไม่สำเร็จ", error)
+            return
+        finally:
+            box.close()
+        self.statusBar().showMessage("ยกเลิกการพิมพ์แล้ว" if stopped else f"ส่งพิมพ์แล้ว {len(pages)} หน้า", 6000)
+
+    def full_screen(self):
+        on = not self.isFullScreen()
+        self.showFullScreen() if on else self.showNormal()
+        for w in (self.tool_bar, self.statusBar(), self.side):
+            w.setVisible(not on)
+        if on:
+            self.statusBar().clearMessage()
+            self._zoom_before = self.view.zoom
+            QTimer.singleShot(0, self.view.fit_page)
+        else:
+            self.view.set_zoom(self._zoom_before)
+        self._sync()
+        self.view.setFocus()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
+            self.full_screen()
+        else:
+            super().keyPressEvent(event)
+
+    def default_program(self):
+        """Windows lets only the person choose; open its page for that."""
+        QMessageBox.information(self, NAME, "หน้าตั้งค่าของ Windows จะเปิดขึ้น\nค้นหา .pdf ในหน้านั้น แล้วเลือก PDF ไทย")
+        os.startfile("ms-settings:defaultapps")
 
 
 def main(argv=None):
@@ -802,12 +1168,19 @@ def main(argv=None):
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PDFThai.Editor")
     QApplication.setOrganizationName("PDFThai")
     QApplication.setApplicationName("PDFThai")
+    # Arabic numerals everywhere, even where Windows is set to show Thai digits.
+    numerals = QLocale(QLocale.Language.Thai, QLocale.Country.Thailand)
+    if numerals.zeroDigit() != "0":
+        numerals = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
+    numerals.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
+    QLocale.setDefault(numerals)
     app = QApplication(argv)
     app.setStyle("Fusion")
+    app.installTranslator(ThaiTranslator(app))
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)  # the page and the window are always light
     for f in BUNDLED.glob("*.ttf"):
         QFontDatabase.addApplicationFont(str(f))
-    app.setStyleSheet(STYLE)
+    theme.apply(app)
     picture = Path(__file__).resolve().parent.parent / "data" / "icon.png"
     app.setWindowIcon(QIcon(str(picture)))
     window = MainWindow(Catalogue())

@@ -13,6 +13,19 @@ from fontTools.ttLib import TTCollection, TTFont
 BUNDLED = Path(__file__).resolve().parent.parent / "fonts"
 DEFAULT_FAMILY = "Sarabun"
 
+# MuPDF cuts long font names, so the last word may be incomplete.
+_STYLES = (r"(ps|mt|regular|normal|roman|bold|italic|oblique|it|bd)*"
+           r"(p|m|bol?|b|i|ital?i?|o|obl?i?q?u?|r|reg?u?l?a?)?")
+_SANS = ("Arial", "Liberation Sans", "Arimo", "Helvetica")
+_SERIF = ("Times New Roman", "Liberation Serif", "Tinos")
+_MONO = ("Courier New", "Liberation Mono", "Cousine")
+_TWINS = (("helvetica", _SANS), ("arial", _SANS), ("liberationsans", _SANS), ("arimo", _SANS),
+          ("timesnewroman", _SERIF), ("times", _SERIF), ("liberationserif", _SERIF), ("tinos", _SERIF),
+          ("nimbusroman", _SERIF), ("nimbussans", _SANS),
+          ("couriernew", _MONO), ("courier", _MONO), ("liberationmono", _MONO),
+          ("calibri", ("Calibri", "Carlito")), ("carlito", ("Carlito", "Calibri")),
+          ("cambria", ("Cambria", "Caladea")), ("caladea", ("Caladea", "Cambria")))
+
 
 @dataclass(frozen=True)
 class Face:
@@ -111,18 +124,38 @@ class Catalogue:
         group = self.faces.get(family) or self.faces[DEFAULT_FAMILY]
         return min(group, key=lambda f: 2 * (f.bold != bold) + (f.italic != italic))
 
-    def match(self, pdf_name: str) -> tuple[str, bool]:
-        """Map a font name found in a PDF to (family, exact match?)."""
+    def _first(self, names):
+        return next((n for n in names if n in self.faces), None)
+
+    def match(self, pdf_name: str, thai=True, serif=False, mono=False) -> tuple[str, bool]:
+        """Map a font name found in a PDF to (family, exact match?).
+
+        thai, serif and mono describe the text and font, to choose the best
+        replacement when the font is not on this computer.
+        """
         name = _key(re.sub(r"^[A-Z]{6}\+", "", pdf_name))
         name = re.sub(r"(psmt|mt)$", "", name)
         by_key = sorted(((_key(f), f) for f in self.faces), key=lambda kv: -len(kv[0]))
         for key, fam in by_key:
             rest = name[len(key):] if name.startswith(key) else None
-            if rest is not None and re.fullmatch(r"(ps|mt|regular|normal|bold|italic|oblique|it|bd)*", rest):
+            if rest is not None and re.fullmatch(_STYLES, rest):
+                return fam, True
+        # Fonts made to the same measurements as a well-known one.
+        for start, twins in _TWINS:
+            rest = name[len(start):] if name.startswith(start) else None
+            if rest is not None and re.fullmatch(_STYLES, rest) and (fam := self._first(twins)):
                 return fam, True
         for hint, fam in (("sarabun", "Sarabun"), ("kanit", "Kanit"), ("prompt", "Prompt"),
                           ("mitr", "Mitr"), ("krub", "Krub")):
             if hint in name and fam in self.faces:
+                return fam, False
+        # Another weight of an installed family, such as Medium or Condensed.
+        for key, fam in by_key:
+            if len(key) >= 5 and name.startswith(key) and (not thai or any(f.thai for f in self.faces[fam])):
+                return fam, False
+        if not thai:
+            fam = self._first(_MONO if mono or "courier" in name else _SERIF if serif else _SANS)
+            if fam:
                 return fam, False
         return DEFAULT_FAMILY, False
 

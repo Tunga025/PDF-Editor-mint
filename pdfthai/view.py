@@ -1,8 +1,8 @@
 """The page area: shows pages and handles selecting, typing, moving and erasing."""
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QPainter, QPen, QPixmap,
+from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySequence, QPainter, QPen, QPixmap,
                            QTextBlockFormat, QTextCharFormat, QTextCursor, QTransform)
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
                                QGraphicsTextItem, QGraphicsView)
@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem
 from .writer import Run, measure
 
 GAP = 18
-SELECT, TEXT, ERASE = "select", "text", "erase"
-ACCENT = QColor("#c8452f")
+READ, SELECT, TEXT, ERASE = "read", "select", "text", "erase"
+COPY_BLUE, FOUND, FOUND_NOW = QColor("#b5d3f2"), QColor("#ffe69a"), QColor("#ffb45c")
+ACCENT = QColor("#2b3fae")
 FINE = 20       # text is laid out this much larger and scaled down, for exact sizes
 FAMILY, BOLD, ITALIC, SIZE = (QTextCharFormat.Property.UserProperty + i for i in range(1, 5))
 
@@ -163,7 +164,7 @@ class Editor(QGraphicsTextItem):
         cursor.insertText(text.replace("\r\n", "\n"), cursor.charFormat())
 
     def keyPressEvent(self, event):
-        from PySide6.QtGui import QGuiApplication, QKeySequence
+        from PySide6.QtGui import QGuiApplication
         if event.key() == Qt.Key.Key_Escape:
             self.finish(False)
         elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
@@ -199,10 +200,12 @@ class PageItem(QGraphicsObject):
         return (self.h, self.w) if self.rotation_ in (90, 270) else (self.w, self.h)
 
     def boundingRect(self):
-        return QRectF(-3, -3, self.w + 6, self.h + 6)
+        return QRectF(-6, -6, self.w + 12, self.h + 12)
 
     def paint(self, painter, option, widget=None):
         page = QRectF(0, 0, self.w, self.h)
+        for spread in (5, 3.5, 2, 1):  # a soft shadow, a little lower than the page
+            painter.fillRect(page.adjusted(-spread * .6, 0, spread * .6, spread), QColor(29, 36, 64, 11))
         painter.fillRect(page, Qt.GlobalColor.white)
         scale = min(self.view.pixel_scale(), math.sqrt(40e6 / max(1, self.w * self.h)))
         if self.pix is None or abs(self.pix_scale - scale) > 1e-6:
@@ -210,20 +213,47 @@ class PageItem(QGraphicsObject):
         if self.pix is not None:
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.drawPixmap(page, self.pix, QRectF(self.pix.rect()))
-        pen = QPen(QColor("#b9c1cb"), 0)
+        self._paint_marks(painter)
+        pen = QPen(QColor("#d0d4e2"), 0)
         painter.setPen(pen)
         painter.drawRect(page)
-        if self.view.editor:
+        editor = self.view.editor
+        if editor:
+            if editor.page is self and editor.item:  # hide the old text, also where the new is shorter
+                painter.fillRect(QRectF(*_xywh(editor.item.bbox)).adjusted(-1, 0, 1, 0), editor.background)
             return
         if self.hover and self.view.mode == SELECT:
-            painter.setPen(QPen(QColor("#5b7fa6"), 0))
-            painter.setBrush(QColor(91, 127, 166, 28))
+            painter.setPen(QPen(QColor("#7f8ed8"), 0))
+            painter.setBrush(QColor(127, 142, 216, 30))
             painter.drawRect(QRectF(*_xywh(self.hover.bbox)).adjusted(-2, -1, 2, 1))
         sel = self.view.selection
         if sel and sel[0] == self.number:
             painter.setPen(QPen(ACCENT, 0))
-            painter.setBrush(QColor(200, 69, 47, 24))
+            painter.setBrush(QColor(43, 63, 174, 24))
             painter.drawRect(QRectF(*_xywh(sel[1].bbox)).adjusted(-2, -1, 2, 1))
+
+    def _paint_marks(self, painter):
+        """Search results and selected text, tinted so that the letters stay readable."""
+        view, marks = self.view, []
+        for n, (page, a, b) in enumerate(view.hits):
+            if page == self.number:
+                marks.append((a, b, FOUND_NOW if n == view.hit else FOUND))
+        chosen = view.chosen_on(self.number)
+        if chosen:
+            marks.append((*chosen, COPY_BLUE))
+        if not marks:
+            return
+        text = view.document.page_text(self.number)
+        painter.save()
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+        for a, b, color in marks:
+            for r in text.rects(a, b):
+                painter.fillRect(QRectF(*_xywh(r)), color)
+        painter.restore()
+
+    def link_at(self, pos):
+        return next((ln for ln in self.view.document.links(self.number)
+                     if QRectF(*_xywh(ln[0])).contains(pos)), None)
 
     def text_at(self, pos):
         if self.items is None:
@@ -233,6 +263,14 @@ class PageItem(QGraphicsObject):
         return min(hits, key=lambda i: _distance(i, pos), default=None)
 
     def hoverMoveEvent(self, event):
+        if self.view.mode == READ:
+            p, link = event.pos(), self.link_at(event.pos())
+            on_text = not link and self.view.document.page_text(self.number).on_text(p.x(), p.y())
+            self.setCursor(Qt.CursorShape.PointingHandCursor if link else
+                           Qt.CursorShape.IBeamCursor if on_text else Qt.CursorShape.ArrowCursor)
+            self.setToolTip((link[2] or f"ไปหน้า {link[1] + 1}") if link else "")
+            return
+        self.setToolTip("")
         if self.view.mode == SELECT and not self.view.editor:
             found = self.text_at(event.pos())
             if found is not self.hover:
@@ -266,18 +304,27 @@ class PdfView(QGraphicsView):
     currentPage = Signal(int)
     zoomChanged = Signal(float)
     filesDropped = Signal(list)
+    linkClicked = Signal(str)
+    modeWanted = Signal(str)
+    copyWanted = Signal()
+    searchChanged = Signal(bool)
 
     def __init__(self, catalogue):
         super().__init__()
         self.cat, self.document, self.pages = catalogue, None, []
-        self.mode, self.paragraphs, self.selection, self.editor = SELECT, False, None, None
+        self.mode, self.paragraphs, self.selection, self.editor = READ, False, None, None
+        self.chosen = None              # selected text: ((page, position), (page, position))
+        self.hits, self.hit = [], -1    # search results: (page, from, to)
+        self._query, self._todo, self._reading = "", [], None
         self.new_style = Run("")
         self.zoom, self._current = 1.0, 0
         self._queue, self._drag = [], None
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._render_next)
+        self._search_timer = QTimer(self, singleShot=True, interval=0)
+        self._search_timer.timeout.connect(self._search_next)
         self.setScene(QGraphicsScene(self))
-        self.setBackgroundBrush(QColor("#dfe4ea"))
+        self.setBackgroundBrush(QColor("#e9ebf2"))
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -289,7 +336,7 @@ class PdfView(QGraphicsView):
 
     def show_document(self, document, keep_place=False):
         place = self.verticalScrollBar().value()
-        self.editor = self.selection = self._drag = None
+        self.editor = self.selection = self._drag = self.chosen = self._reading = None
         self._queue.clear()
         old = {p.number: p for p in self.pages} if keep_place else {}
         self.scene().clear() if not old else None
@@ -316,6 +363,8 @@ class PdfView(QGraphicsView):
         self.verticalScrollBar().setValue(place if keep_place else 0)
         self.selectionChanged.emit()
         self._find_current()
+        if self._query:  # the text may have changed
+            self.search(self._query, move=False)
 
     def pixel_scale(self):
         return self.transform().m11() * self.devicePixelRatioF()
@@ -353,6 +402,13 @@ class PdfView(QGraphicsView):
         if self.pages:
             self.set_zoom((self.viewport().width() - 4) / self.sceneRect().width() * 72 / 96)
 
+    def fit_page(self):
+        if self.pages:
+            w, h = self.pages[self._current].shown_size()
+            page = self._current
+            self.set_zoom(min((self.viewport().width() - 24) / w, (self.viewport().height() - 24) / h) * 72 / 96)
+            self.go_to(page)
+
     def go_to(self, number):
         if 0 <= number < len(self.pages):
             page = self.pages[number]
@@ -381,7 +437,9 @@ class PdfView(QGraphicsView):
 
     def set_mode(self, mode):
         self.commit()
-        self.mode = mode
+        self.mode, self.chosen = mode, None
+        for p in self.pages:
+            p.hover = None
         self.select(None)
 
     def set_paragraphs(self, on):
@@ -414,7 +472,16 @@ class PdfView(QGraphicsView):
             self.select(None)
             return super().mousePressEvent(event)
         here = page.mapFromScene(pos)
-        if self.mode == TEXT:
+        if self.mode == READ:
+            link = page.link_at(here)
+            spot = (page.number, self.document.page_text(page.number).position(here.x(), here.y()))
+            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier and self.chosen:
+                self.choose(self.chosen[0], spot)
+                self._reading = (self.chosen[0], None, event.position())
+            else:
+                self.choose(None)
+                self._reading = (spot, link, event.position())
+        elif self.mode == TEXT:
             self.start_new(page, here)
         elif self.mode == ERASE:
             band = QGraphicsRectItem(page)
@@ -428,6 +495,19 @@ class PdfView(QGraphicsView):
                 self._drag = (page, here, None)
 
     def mouseMoveEvent(self, event):
+        if self._reading:
+            start, link, pressed = self._reading
+            if (event.position() - pressed).manhattanLength() < 4:
+                return
+            self._reading = (start, None, pressed)
+            y, bar = event.position().y(), self.verticalScrollBar()
+            if y < 0 or y > self.viewport().height():
+                bar.setValue(bar.value() + int(y if y < 0 else y - self.viewport().height()))
+            pos = self.mapToScene(event.position().toPoint())
+            page = min(self.pages, key=lambda p: max(p.pos().y() - pos.y(), 0, pos.y() - p.pos().y() - p.shown_size()[1]))
+            here = page.mapFromScene(pos)
+            self.choose(start, (page.number, self.document.page_text(page.number).position(here.x(), here.y())))
+            return
         if not self._drag:
             return super().mouseMoveEvent(event)
         page, start, ghost = self._drag
@@ -453,6 +533,13 @@ class PdfView(QGraphicsView):
         ghost.setPos(step)
 
     def mouseReleaseEvent(self, event):
+        if self._reading:
+            link, self._reading = self._reading[1], None
+            if link and link[2]:
+                self.linkClicked.emit(link[2])
+            elif link:
+                self.go_to(link[1])
+            return
         if not self._drag:
             return super().mouseReleaseEvent(event)
         page, _, ghost = self._drag
@@ -475,6 +562,14 @@ class PdfView(QGraphicsView):
     def mouseDoubleClickEvent(self, event):
         if self.editor:
             return super().mouseDoubleClickEvent(event)
+        if self.mode == READ:
+            page = self._page_at(self.mapToScene(event.position().toPoint()))
+            if page:
+                p = page.mapFromScene(self.mapToScene(event.position().toPoint()))
+                word = self.document.page_text(page.number).word_at(p.x(), p.y())
+                if word:
+                    self.choose((page.number, word[0]), (page.number, word[1]))
+            return
         if self.mode == SELECT and self.selection:
             self._drag = None
             self.edit_selection()
@@ -482,14 +577,125 @@ class PdfView(QGraphicsView):
     def keyPressEvent(self, event):
         if self.editor:
             return super().keyPressEvent(event)
-        if self.selection and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+        if self.mode == READ and event.matches(QKeySequence.StandardKey.Copy):
+            self.copyWanted.emit()
+        elif self.mode == READ and event.matches(QKeySequence.StandardKey.SelectAll):
+            self.choose_all()
+        elif self.selection and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selection()
         elif self.selection and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2):
             self.edit_selection()
         elif event.key() == Qt.Key.Key_Escape:
+            if not self.chosen and not self.selection:
+                event.ignore()  # the window leaves full screen
+            self.choose(None)
             self.select(None)
+        elif event.key() == Qt.Key.Key_Home:
+            self.go_to(0)
+        elif event.key() == Qt.Key.Key_End:
+            self.go_to(len(self.pages) - 1)
+        elif event.key() == Qt.Key.Key_Right and not self.horizontalScrollBar().maximum():
+            self.go_to(self._current + 1)
+        elif event.key() == Qt.Key.Key_Left and not self.horizontalScrollBar().maximum():
+            self.go_to(self._current - 1)
+        elif event.key() == Qt.Key.Key_Space:
+            back = event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            bar = self.verticalScrollBar()
+            bar.setValue(bar.value() + (-1 if back else 1) * int(self.viewport().height() * 0.9))
         else:
             super().keyPressEvent(event)
+
+    # -- reading: selecting and copying ----------------------------------
+
+    def choose(self, start, end=None):
+        self.chosen = (start, end) if start and end and start != end else None
+        for p in self.pages:
+            p.update()
+        self.selectionChanged.emit()
+
+    def choose_all(self):
+        if self.document and self.pages:
+            last = len(self.pages) - 1
+            self.choose((0, 0), (last, len(self.document.page_text(last))))
+
+    def chosen_on(self, number):
+        """The selected span of characters on one page."""
+        if not self.chosen:
+            return None
+        (p, a), (q, b) = sorted(self.chosen)
+        if not p <= number <= q:
+            return None
+        return a if number == p else 0, b if number == q else len(self.document.page_text(number))
+
+    def chosen_text(self):
+        if not self.chosen:
+            return ""
+        first, last = sorted(self.chosen)
+        parts = [self.document.page_text(n).text(*self.chosen_on(n)) for n in range(first[0], last[0] + 1)]
+        return "\n".join(p for p in parts if p)
+
+    def edit_at(self, point):
+        """Switch from reading to editing the line under a point of the window."""
+        pos = self.mapToScene(point)
+        page = self._page_at(pos)
+        found = page and page.text_at(page.mapFromScene(pos))
+        if found:
+            self.modeWanted.emit(SELECT)
+            self.select((page.number, found))
+            self.edit_selection()
+
+    def text_under(self, point):
+        pos = self.mapToScene(point)
+        page = self._page_at(pos)
+        return bool(page and page.text_at(page.mapFromScene(pos)))
+
+    # -- searching -------------------------------------------------------
+
+    def search(self, query, move=True):
+        """Look through the whole document, starting at the page in view."""
+        self._query, self.hits, self.hit = query, [], -1
+        n, here = len(self.pages), self._current
+        self._todo = [(here + i) % n for i in range(n)] if query.strip() else []
+        self._move_to_hit = move
+        for p in self.pages:
+            p.update()
+        self.searchChanged.emit(bool(self._todo))
+        self._search_timer.start()
+
+    def _search_next(self):
+        clock = QElapsedTimer()
+        clock.start()
+        while self._todo and clock.elapsed() < 30:  # short turns keep the window responsive
+            number = self._todo.pop(0)
+            found = [(number, a, b) for a, b in self.document.find(number, self._query)]
+            if found:
+                now = self.hits[self.hit] if self.hit >= 0 else None
+                self.hits = sorted(self.hits + found)
+                self.pages[number].update()
+                if now:
+                    self.hit = self.hits.index(now)
+                elif self._move_to_hit:
+                    self.show_hit(self.hits.index(found[0]))
+        self.searchChanged.emit(bool(self._todo))
+        if self._todo:
+            self._search_timer.start()
+
+    def step_hit(self, step):
+        if self.hits:
+            self.show_hit((self.hit + step) % len(self.hits) if self.hit >= 0 else 0)
+
+    def show_hit(self, index):
+        self.hit = index
+        number, a, b = self.hits[index]
+        page = self.pages[number]
+        r = self.document.page_text(number).rects(a, b)[0]
+        box = page.mapRectToScene(QRectF(*_xywh(r)))
+        seen = self.mapToScene(self.viewport().rect()).boundingRect()
+        if not seen.adjusted(0, 20, 0, -20).contains(box):
+            self.centerOn(box.center())
+        for p in self.pages:
+            p.update()
+        self.searchChanged.emit(bool(self._todo))
 
     # -- editing ---------------------------------------------------------
 

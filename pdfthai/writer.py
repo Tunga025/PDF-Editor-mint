@@ -307,13 +307,33 @@ def _add_font_resource(page, xref: int) -> str:
     return name
 
 
+def _justify(parts, missing):
+    glyphs = [(part, g) for part in parts for g in part.glyphs]
+    spaces = [i for i, (_, g) in enumerate(glyphs) if g.text == " "]
+    # Far from full is a line that was cut short, not one to pull apart.
+    if not spaces or not 0 < missing / len(spaces) <= 0.7 * parts[0].size:
+        return
+    shift = 0.0
+    for part, g in glyphs:
+        g.x += shift
+        if g.text == " ":
+            shift += missing / len(spaces)
+
+
 def write_lines(cat, page, lines, direction=(1.0, 0.0)):
-    """Draw [(origin, runs), ...] on the page.
+    """Draw [(origin, runs, width), ...] on the page.
+
+    A line with a width is justified: its spaces are widened to fill that width.
 
     Origins are baseline starts in PyMuPDF's unrotated page coordinates.
     """
     doc = page.parent
-    shaped = [(pymupdf.Point(o), shape(cat, runs)[0]) for o, runs in lines]
+    shaped = []
+    for origin, runs, width in lines:
+        parts, natural = shape(cat, runs)
+        if width:
+            _justify(parts, width - natural)
+        shaped.append((pymupdf.Point(origin), parts))
     used: dict[fonts.Face, list] = {}
     for _, parts in shaped:
         for part in parts:

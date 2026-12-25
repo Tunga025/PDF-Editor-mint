@@ -23,7 +23,7 @@ def qt(tmp_path_factory):
     QSettings.setPath(QSettings.Format.NativeFormat, QSettings.Scope.UserScope, str(tmp_path_factory.mktemp("s")))
     QApplication.setOrganizationName("PDFThaiTest")
     a = QApplication.instance() or QApplication([])
-    a.setStyleSheet(ui.STYLE)
+    ui.theme.apply(a)
     return a
 
 
@@ -36,6 +36,8 @@ def win(qt, tmp_path):
     d.set_text(0, None, [[Run("บรรทัดสอง")]], (60, 160))
     d.save(tmp_path / "ทดสอบ.pdf")
     w.load(str(tmp_path / "ทดสอบ.pdf"))
+    assert w.view.mode == "read"
+    w.a_select.trigger()
     qt.processEvents()
     yield w
     w.view.cancel()
@@ -188,6 +190,7 @@ def test_merge_dialog(win, tmp_path, monkeypatch):
 
 def test_paragraph_mode(win):
     win.load(str(DATA / "libreoffice.pdf"))
+    win.a_select.trigger()
     win.unit.setCurrentIndex(1)
     body = next(i for i in win.document.text_items(0, True) if len(i.lines) == 3)
     win.view.select((0, body))
@@ -205,3 +208,179 @@ def test_long_new_text_wraps_inside_page(win):
     win.view.commit()
     assert all(i.bbox[2] < 595 for i in win.document.text_items(0))
     assert len(texts(win)) == 4
+
+
+def drag(w, a, b):
+    port = w.view.viewport()
+    QTest.mousePress(port, Qt.MouseButton.LeftButton, pos=a)
+    QTest.mouseMove(port, (a + b) / 2)
+    QTest.mouseMove(port, b)
+    QTest.mouseRelease(port, Qt.MouseButton.LeftButton, pos=b)
+
+
+def test_reading_select_copy_and_word(win):
+    win.a_read.trigger()
+    assert not win.format_bar.isVisible()
+    drag(win, spot(win, 58, 95), spot(win, 300, 155))
+    QTest.keyClick(win.view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert QApplication.clipboard().text() == "ที่นี่มีน้ำ\nบรรทัดสอง"
+    QTest.mouseDClick(win.view.viewport(), Qt.MouseButton.LeftButton, pos=spot(win, 64, 155))
+    assert win.view.chosen_text() == "บรรทัด"
+    QTest.keyClick(win.view, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    assert win.view.chosen_text() == "ที่นี่มีน้ำ\nบรรทัดสอง"
+    assert not win.document.dirty
+
+
+def test_edit_straight_from_reading(win):
+    win.a_read.trigger()
+    win.view.edit_at(spot(win, 70, 95))
+    assert win.a_select.isChecked() and win.view.editor and win.format_bar.isVisible()
+    win.view.editor.insert_plain(" ใหม่")
+    win.view.commit()
+    assert "ที่นี่มีน้ำ ใหม่" in texts(win)
+
+
+def wait(done):
+    for _ in range(300):
+        QApplication.processEvents()
+        if done():
+            return
+        QTest.qWait(10)
+    raise AssertionError("timed out")
+
+
+def test_find(win):
+    for _ in range(3):
+        win.a_blank.trigger()
+    win.document.set_text(2, None, [[Run("บรรทัดท้าย")]], (60, 700))
+    win.view.show_document(win.document)
+    win.a_read.trigger()
+    win.a_find.trigger()
+    win.find.box.setText("บรรทัด")
+    wait(lambda: win.find.count.text() == "1 / 2")
+    QTest.keyClick(win.find.box, Qt.Key.Key_Return)
+    assert win.find.count.text() == "2 / 2"
+    assert win.view.current() == 2
+    win.find.box.setText("ไม่มี")
+    wait(lambda: win.find.count.text() == "ไม่พบ")
+    QTest.keyClick(win.find.box, Qt.Key.Key_Escape)
+    assert not win.find.isVisible() and not win.view.hits
+
+
+def test_place_is_remembered(win, tmp_path):
+    for _ in range(3):
+        win.a_blank.trigger()
+    win.save()
+    win.page_box.setValue(3)
+    assert win.view.current() == 2
+    path = str(tmp_path / "ทดสอบ.pdf")
+    win.load(str(DATA / "chrome.pdf"))
+    assert win.view.current() == 0
+    win.load(path)
+    assert win.view.current() == 2
+    assert ui.recent_files()[0][0] == str(Path(path).resolve())
+
+
+def test_full_screen(win):
+    win.a_read.trigger()
+    win.a_full.trigger()
+    assert win.isFullScreen() and not win.tool_bar.isVisible()
+    QTest.keyClick(win.view, Qt.Key.Key_Escape)
+    assert not win.isFullScreen() and win.tool_bar.isVisible() and win.side.isVisible()
+
+
+def test_print(win, tmp_path):
+    from PySide6.QtPrintSupport import QPrinter
+    import pymupdf
+    win.a_blank.trigger()
+    win.document.rotate_pages([1], 90)
+    win.document.set_text(1, None, [[Run("แนวนอน", size=40)]], (300, 400), (0, -1))
+    printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+    printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    printer.setOutputFileName(str(tmp_path / "out.pdf"))
+    win._print_to(printer, [0, 1])
+    assert win.statusBar().currentMessage() == "ส่งพิมพ์แล้ว 2 หน้า"
+    out = pymupdf.open(tmp_path / "out.pdf")
+    assert [p.rect.width > p.rect.height for p in out] == [False, True]
+    for p in out:  # something is printed, and upright content fills the printable width
+        assert min(p.get_pixmap(dpi=40).samples) < 100
+
+
+def test_protected_file_opens_for_reading_only(win, tmp_path):
+    import pymupdf
+    src = pymupdf.open(DATA / "chrome.pdf")
+    src.save(tmp_path / "ro.pdf", encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="o", user_pw="", permissions=0)
+    win.load(str(tmp_path / "ro.pdf"))
+    for a in (win.a_select, win.a_text, win.a_save, win.a_print, win.a_drop, win.a_rotate):
+        assert not a.isEnabled()
+    QApplication.clipboard().setText("เดิม")
+    win.view.choose_all()
+    win.copy()
+    assert QApplication.clipboard().text() == "เดิม"
+    assert win.a_find.isEnabled()
+
+
+def test_built_in_buttons_are_thai(qt):
+    from pdfthai.thaiqt import ThaiTranslator
+    t = ThaiTranslator(qt)
+    qt.installTranslator(t)
+    try:
+        box = QMessageBox()
+        box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        assert sorted(b.text() for b in box.buttons()) == ["ตกลง", "ยกเลิก"]
+        assert qt.translate("Any", "Not in the list") == "Not in the list"
+    finally:
+        qt.removeTranslator(t)
+
+
+def test_no_thai_digits_on_screen():
+    source = "".join(p.read_text("utf-8") for p in Path(ui.__file__).parent.glob("*.py"))
+    assert not set(source) & set("๐๑๒๓๔๕๖๗๘๙")
+
+
+def test_print_dialog_pages(win, monkeypatch):
+    from pdfthai import printing
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warned.append(a[2]))
+
+    def pages(setup, chosen=()):
+        d = printing.PrintDialog(win, 6, 2, list(chosen))
+        setup(d)
+        d._go()
+        return d.pages
+    assert pages(lambda d: None) == [0, 1, 2, 3, 4, 5]
+    assert pages(lambda d: d.this.setChecked(True)) == [2]
+    assert pages(lambda d: None, [1, 4]) == [1, 4]
+
+    def some(text):
+        return lambda d: (d.some.setChecked(True), d.ranges.setText(text))
+    assert pages(some("2-3, 6")) == [1, 2, 5]
+    assert not warned
+    assert pages(some("9")) == [] == pages(some(""))
+    assert len(warned) == 2
+
+
+def test_print_without_a_printer_says_so(win, monkeypatch):
+    from pdfthai import printing
+    told = []
+    monkeypatch.setattr(printing, "printer_names", lambda: [])
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: told.append(a[2]))
+    win.a_print.trigger()
+    assert told and "ไม่พบเครื่องพิมพ์" in told[0]
+
+
+def test_maker_is_shown_in_the_program_only(win, tmp_path):
+    from PySide6.QtWidgets import QLabel
+    name = "Nuttachat Kumnerdpetch"
+    assert win.credit.isVisible() and name in win.credit.text()
+    assert any(name in w.accessibleName() for w in win.stack.widget(0).findChildren(QLabel))
+    win.document.save(tmp_path / "out.pdf")
+    import pymupdf
+    with pymupdf.open(tmp_path / "out.pdf") as saved:
+        assert name not in saved[0].get_text() + str(saved.metadata)
+
+
+def test_first_screen_has_no_tool_bar(qt):
+    w = ui.MainWindow(Catalogue(), load_fonts=False)
+    w.show()
+    assert not w.tool_bar.isVisible() and not w.statusBar().isVisible()

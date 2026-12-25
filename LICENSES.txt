@@ -6,6 +6,7 @@ Python               PSF License
 HarfBuzz/uharfbuzz   Apache 2.0
 fontTools            MIT
 ฟอนต์ Sarabun, Kanit, Prompt, Mitr, Krub    SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\fonts)
+ฟอนต์ IBM Plex Sans Thai, Allura    SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\data\ui)
 รายการคำภาษาไทย     PyThaiNLP
 
 เพราะ MuPDF ใช้ AGPL 3.0 หากนำโปรแกรมนี้ไปแจกจ่ายหรือขาย ต้องเปิดเผยซอร์สโค้ดของโปรแกรมภายใต้
