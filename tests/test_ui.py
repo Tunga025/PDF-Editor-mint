@@ -384,3 +384,44 @@ def test_first_screen_has_no_tool_bar(qt):
     w = ui.MainWindow(Catalogue(), load_fonts=False)
     w.show()
     assert not w.tool_bar.isVisible() and not w.statusBar().isVisible()
+
+
+def test_remove_watermark_from_the_menu(win, tmp_path, monkeypatch):
+    import pymupdf
+    d = pymupdf.open()
+    for _ in range(3):
+        p = d.new_page()
+        p.insert_text((60, 400), "Body text that stays where it is on this page", fontsize=14)
+        p.insert_text((100, 550), "DRAFT", fontsize=120, color=(.8, .8, .8), morph=(pymupdf.Point(100, 550), pymupdf.Matrix(45)))
+    d.save(tmp_path / "m.pdf")
+    win.load(str(tmp_path / "m.pdf"))
+    seen = []
+
+    def answer(dialog):
+        seen.append((dialog.pages(), dialog.before.pixmap().toImage() != dialog.after.pixmap().toImage()))
+        return ui.QDialog.DialogCode.Accepted
+    monkeypatch.setattr(ui.WatermarkDialog, "exec", answer)
+    win.a_mark.trigger()
+    assert seen == [([0, 1, 2], True)]
+    assert all("DRAFT" not in "".join(i.text for i in win.document.text_items(n)) for n in range(3))
+    win.undo()
+    assert "DRAFT" in "".join(i.text for i in win.document.text_items(1))
+
+
+def test_moving_over_the_edge_keeps_the_text(win):
+    win.a_select.trigger()
+    click(win, 70, 95)
+    before = win.document.text_items(0)[0].origin
+    port = win.view.viewport()
+    QTest.mousePress(port, Qt.MouseButton.LeftButton, pos=spot(win, 70, 95))
+    QTest.mouseMove(port, spot(win, 90, 110))
+    QTest.mouseMove(port, spot(win, 70, -8))
+    QTest.mouseRelease(port, Qt.MouseButton.LeftButton, pos=spot(win, 70, -8))
+    assert win.document.text_items(0)[0].origin == before and not win.document.dirty
+
+
+def test_message_does_not_lie_over_the_credit(win):
+    win.a_rotate.trigger()
+    assert win.statusBar().currentMessage() and not win.credit.isVisible()
+    win.statusBar().clearMessage()
+    assert win.credit.isVisible()

@@ -1,4 +1,5 @@
 # PyInstaller recipe for the macOS app; build_mac.py runs it.
+from os.path import dirname, join, normpath
 from pathlib import Path
 
 ROOT = Path(SPECPATH).parent
@@ -7,8 +8,13 @@ PLUGINS = ("platforms/libqcocoa.dylib", "styles/libqmacstyle.dylib")
 
 
 def wanted(entry):
+    name, source, kind = entry
+    # A link is worth keeping only while the file it points at is kept.
+    return used(name) and (kind != "SYMLINK" or used(normpath(join(dirname(name), source))))
+
+
+def used(name):
     """PyInstaller brings all of Qt's plugins, and with them parts of Qt this program never uses."""
-    name = entry[0].replace("\\", "/")
     for start, keep in (("PySide6/Qt/plugins/", PLUGINS), ("PySide6/Qt/lib/", tuple(f"{q}.framework" for q in QT))):
         if name.startswith(start):
             return name[len(start):].startswith(keep)

@@ -5,12 +5,14 @@ the text is copied out again, so glyphs are shaped here with HarfBuzz and embedd
 with a ToUnicode table that keeps the text searchable and editable.
 """
 import io
+import re
 from dataclasses import dataclass, replace
 
 import pymupdf
 import uharfbuzz as hb
 from fontTools import subset
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables._g_l_y_f import ROUND_XY_TO_GRID, Glyph as GlyfGlyph, GlyphComponent
 
 from . import fonts, thai
 
@@ -32,6 +34,7 @@ class Glyph:
     y: float       # upwards
     text: str      # characters this glyph stands for
     advance: float
+    shift: tuple = (0, 0)  # how far the font moves it from the pen, in font units; part of x and y
 
 
 @dataclass
@@ -51,7 +54,10 @@ def _itemize(cat: fonts.Catalogue, run: Run):
     """Split a run where the chosen font has no glyph and a fallback is needed."""
     main = cat.face(run.family, run.bold, run.italic)
     back = [cat.face(fonts.DEFAULT_FAMILY, run.bold, run.italic)]
-    back += [cat.face(f, run.bold, run.italic) for f in ("Tahoma", "Segoe UI Symbol") if f in cat.faces]
+    back += [cat.face(f, run.bold, run.italic) for f in ("Tahoma", "Segoe UI Symbol", "Segoe UI Emoji",
+                                                                "Microsoft YaHei", "Yu Gothic", "Malgun Gothic",
+                                                                "Thonburi", "Arial Unicode MS", "Apple Symbols", "PingFang SC",
+                                                                "Hiragino Sans GB", "Apple SD Gothic Neo") if f in cat.faces]
     out = []
     for ch in run.text:
         combining = 0x0E30 < ord(ch) < 0x0E3B or 0x0E46 < ord(ch) < 0x0E4F
@@ -80,7 +86,7 @@ def shape(cat: fonts.Catalogue, runs: list[Run]) -> tuple[list[Shaped], float]:
             glyphs, x = [], pen
             for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
                 glyphs.append([info.codepoint, x + pos.x_offset * k, pos.y_offset * k,
-                               info.cluster, pos.x_advance * k])
+                               info.cluster, pos.x_advance * k, (pos.x_offset, pos.y_offset)])
                 x += pos.x_advance * k
             result.append(Shaped(face, run.size, run.color,
                                  _attach_text(text, glyphs, font, cmap, k),
@@ -116,7 +122,7 @@ def _attach_text(text, glyphs, font, cmap, k) -> list[Glyph]:
             texts = _pair(group, chars, font)
         else:  # ligature: the first glyph carries all the characters
             texts = ["".join(chars)] + [""] * (len(group) - 1)
-        out += [Glyph(g[0], g[1], g[2], t, g[4]) for g, t in zip(group, texts)]
+        out += [Glyph(g[0], g[1], g[2], t, g[4], g[5]) for g, t in zip(group, texts)]
     return out
 
 
@@ -184,51 +190,94 @@ def _joins(ch):
     return ch in "\u0e30\u0e45" or 0x0E30 < ord(ch) < 0x0E3B or 0x0E46 < ord(ch) < 0x0E4F
 
 
-def _assign_codes(face: fonts.Face, pairs: list[tuple[int, str]]) -> dict:
-    """Choose a character code for each (glyph, text) pair.
+def _assign_codes(face: fonts.Face, pairs: list[tuple[int, str, tuple]]) -> dict:
+    """Choose a character code for each (glyph, text, shift) triple.
 
     One glyph can stand for different characters (the tail of SARA AM looks exactly
     like SARA AA). TrueType fonts get a second code for it; CFF fonts cannot, so the
     caller marks those glyphs with ActualText.
+
+    A shifted mark also gets a code of its own, for a copy of the glyph that is already
+    in place. A line can then be written in one go, which other programs need in order
+    to copy the letters out in the right order.
     """
     font = TTFont(face.path, fontNumber=face.index, lazy=True)
-    cff, spare = "CFF " in font, font["maxp"].numGlyphs
+    cff, spare = "glyf" not in font, font["maxp"].numGlyphs
     codes, taken = {}, set()
-    for gid, text in pairs:
-        if (gid, text) in codes:
+    for key in pairs:
+        gid, _, shift = key
+        if key in codes:
             continue
-        if gid not in taken:
-            codes[gid, text] = gid
+        if shift == (0, 0) and gid not in taken:
+            codes[key] = gid
             taken.add(gid)
         elif cff:
-            codes[gid, text] = None
+            codes[key] = None
         elif spare < 0xFFFF:
-            codes[gid, text] = spare
+            codes[key] = spare
             spare += 1
         else:
-            codes[gid, text] = gid
+            codes[key] = gid
     return codes
 
 
-def _embed(doc, face: fonts.Face, codes: dict) -> int:
+def _add_shifted(font, codes) -> dict:
+    """Add the shifted copies of glyphs to a font; returns {code: glyph number}."""
+    order, places, made = list(font.getGlyphOrder()), {}, {}
+    glyf, metrics = font["glyf"], font["hmtx"].metrics
+    for (gid, _, shift), code in codes.items():
+        if shift == (0, 0):
+            places[code] = gid
+            continue
+        if (gid, shift) not in made:
+            part = GlyphComponent()
+            part.glyphName, part.flags = order[gid], ROUND_XY_TO_GRID
+            part.x, part.y = shift
+            copy = GlyfGlyph()
+            copy.numberOfContours, copy.components = -1, [part]
+            name = f"shifted{len(order)}"
+            made[gid, shift] = len(order)
+            order.append(name)
+            font.setGlyphOrder(order)
+            glyf.glyphOrder = order
+            glyf.glyphs[name] = copy
+            metrics[name] = metrics[order[gid]]
+        places[code] = made[gid, shift]
+    return places
+
+
+def _style_name(ps, bold, italic):
+    """Name a font that is thickened or slanted here, so that the style is known on reading it again."""
+    if not (bold or italic):
+        return ps
+    stem = re.sub(r"-?(Regular|Bold)?(Italic)?$", "", ps)
+    bold, italic = bold or "Bold" in ps[len(stem):], italic or "Italic" in ps[len(stem):]
+    return f"{stem}-{'Bold' * bold}{'Italic' * italic}"
+
+
+def _embed(doc, face: fonts.Face, codes: dict, fake_bold=False, fake_italic=False) -> int:
     """Embed the glyphs in use and return the xref of a Type0 font."""
-    used = {gid for gid, _ in codes}
+    used = {gid for gid, _, _ in codes}
     options = subset.Options(retain_gids=True, notdef_outline=True, layout_features=[], hinting=False,
-                             name_IDs=[1, 2, 3, 4, 5, 6], drop_tables=["GSUB", "GPOS", "GDEF", "DSIG", "kern", "BASE", "JSTF", "MATH"])
+                             name_IDs=[1, 2, 3, 4, 5, 6], drop_tables=["GSUB", "GPOS", "GDEF", "DSIG", "kern", "BASE", "JSTF", "MATH",
+                                                                      "hdmx", "VDMX", "LTSH", "vmtx", "vhea", "fvar", "gvar",
+                                                                      "avar", "cvar", "HVAR", "MVAR", "STAT"])
     font = TTFont(face.path, fontNumber=face.index)
     tool = subset.Subsetter(options)
     tool.populate(gids=sorted(used), unicodes=[])
     metrics = font["hmtx"].metrics
     order = font.getGlyphOrder()
     upem = font["head"].unitsPerEm
-    widths = {c: metrics[order[g]][0] * 1000 / upem for (g, _), c in codes.items() if c is not None}
+    widths = {c: metrics[order[g]][0] * 1000 / upem for (g, _, _), c in codes.items() if c is not None}
     head, hhea = font["head"], font["hhea"]
     box = [round(v * 1000 / upem) for v in (head.xMin, head.yMin, head.xMax, head.yMax)]
     ascent, descent = (round(v * 1000 / upem) for v in (hhea.ascent, hhea.descent))
     ps = font["name"].getDebugName(6) or face.family.replace(" ", "")
     ps = "".join(c for c in ps if c.isascii() and (c.isalnum() or c in "-_")) or "Font"
-    cff = "CFF " in font
+    ps = _style_name(ps, fake_bold, fake_italic)
+    cff = "glyf" not in font
     tool.subset(font)
+    places = {} if cff else _add_shifted(font, codes)
     data = io.BytesIO()
     font.save(data)
 
@@ -244,7 +293,7 @@ def _embed(doc, face: fonts.Face, codes: dict) -> int:
                       f"/ItalicAngle {-12 if face.italic else 0}/Ascent {ascent}/Descent {descent}/CapHeight {ascent}"
                       f"/StemV {140 if face.bold else 80}/{'FontFile3' if cff else 'FontFile2'} {file_x} 0 R>>")
 
-    rows = [f"<{c:04X}> <{t.encode('utf-16-be').hex().upper()}>" for (_, t), c in codes.items() if t and c is not None]
+    rows = [f"<{c:04X}> <{t.encode('utf-16-be').hex().upper()}>" for (_, t, _), c in codes.items() if t and c is not None]
     parts = [f"{len(rows[i:i + 100])} beginbfchar\n" + "\n".join(rows[i:i + 100]) + "\nendbfchar"
              for i in range(0, len(rows), 100)]
     cmap = ("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
@@ -258,7 +307,7 @@ def _embed(doc, face: fonts.Face, codes: dict) -> int:
 
     w = "".join(f"{g}[{v:.2f}]" for g, v in sorted(widths.items()))
     gid_map = "/Identity"
-    extra = {c: g for (g, _), c in codes.items() if c is not None and c != g}
+    extra = {c: g for c, g in places.items() if c != g}
     if extra:
         table = bytearray()
         for c in range(max(extra) + 1):
@@ -320,6 +369,45 @@ def _justify(parts, missing):
             shift += missing / len(spaces)
 
 
+def _font_key(part):
+    return part.face, part.fake_bold, part.fake_italic
+
+
+def _show(part, codes, p, dx, dy, slant):
+    """Operators that draw the glyphs of one part, whose line starts at p, as a single string."""
+    font, upem = fonts.hb_font(part.face.path, part.face.index)
+    k = part.size / upem
+    out, row, pen = [], [], None
+    for gl in part.glyphs:
+        code = codes[gl.gid, gl.text, gl.shift]
+        x = gl.x if code is None else gl.x - gl.shift[0] * k
+        if pen is None or code is None:
+            if row:
+                out.append(f"[{''.join(row)}] TJ")
+                row = []
+            rise = gl.y if code is None else 0.0
+            place = f"{p.x + x * dx - rise * dy:.4f} {p.y + x * dy + rise * dx:.4f}"
+            out.append(f"{dx:.5f} {dy:.5f} {slant * dx - dy:.5f} {slant * dy + dx:.5f} {place} Tm")
+        elif abs(x - pen) > 1e-4 * part.size:
+            row.append(f"{(pen - x) * 1000 / part.size:.2f}")
+        if code is None:
+            text = gl.text.encode("utf-16-be").hex()
+            out.append(f"/Span<</ActualText<FEFF{text}>>>BDC <{gl.gid:04X}> Tj EMC")
+            pen = None
+        else:
+            row.append(f"<{code:04X}>")
+            pen = x + font.get_glyph_h_advance(gl.gid) * k
+    if row:
+        out.append(f"[{''.join(row)}] TJ")
+    return out
+
+
+def missing_glyphs(cat, runs) -> str:
+    """The characters that no font on this computer can draw."""
+    parts = shape(cat, runs)[0]
+    return "".join(dict.fromkeys(c for part in parts for g in part.glyphs if g.gid == 0 for c in g.text if c.isprintable()))
+
+
 def write_lines(cat, page, lines, direction=(1.0, 0.0)):
     """Draw [(origin, runs, width), ...] on the page.
 
@@ -334,14 +422,14 @@ def write_lines(cat, page, lines, direction=(1.0, 0.0)):
         if width:
             _justify(parts, width - natural)
         shaped.append((pymupdf.Point(origin), parts))
-    used: dict[fonts.Face, list] = {}
+    used: dict[tuple, list] = {}
     for _, parts in shaped:
         for part in parts:
-            used.setdefault(part.face, []).extend((g.gid, g.text) for g in part.glyphs)
+            used.setdefault(_font_key(part), []).extend((g.gid, g.text, g.shift) for g in part.glyphs)
     if not used:
         return
-    codes = {face: _assign_codes(face, pairs) for face, pairs in used.items()}
-    names = {face: _add_font_resource(page, _embed(doc, face, table)) for face, table in codes.items()}
+    codes = {key: _assign_codes(key[0], pairs) for key, pairs in used.items()}
+    names = {key: _add_font_resource(page, _embed(doc, key[0], table, *key[1:])) for key, table in codes.items()}
 
     to_pdf = ~page.transformation_matrix
     dx, dy = direction[0], -direction[1]  # PDF's y axis points up
@@ -351,17 +439,10 @@ def write_lines(cat, page, lines, direction=(1.0, 0.0)):
         for part in parts:
             r, g, b = part.color
             slant = 0.21 if part.fake_italic else 0
-            out.append(f"BT {r:.4f} {g:.4f} {b:.4f} rg /{names[part.face]} {part.size:.4f} Tf")
+            out.append(f"BT {r:.4f} {g:.4f} {b:.4f} rg /{names[_font_key(part)]} {part.size:.4f} Tf")
             if part.fake_bold:
                 out.append(f"2 Tr {part.size * 0.03:.4f} w {r:.4f} {g:.4f} {b:.4f} RG")
-            for gl in part.glyphs:
-                x, y = p.x + gl.x * dx - gl.y * dy, p.y + gl.x * dy + gl.y * dx
-                out.append(f"{dx:.5f} {dy:.5f} {slant * dx - dy:.5f} {slant * dy + dx:.5f} {x:.4f} {y:.4f} Tm")
-                code = codes[part.face][gl.gid, gl.text]
-                if code is None:
-                    out.append(f"/Span<</ActualText<FEFF{gl.text.encode('utf-16-be').hex()}>>>BDC <{gl.gid:04X}> Tj EMC")
-                else:
-                    out.append(f"<{code:04X}> Tj")
+            out += _show(part, codes[_font_key(part)], p, dx, dy, slant)
             out.append("ET")
     out.append("Q\n")
     page.wrap_contents()

@@ -111,7 +111,8 @@ def is_program(f):
 
 def check():
     """Every program file must hold both chips and accept the oldest macOS we promise."""
-    bad = []
+    run("codesign", "--verify", "--deep", "--strict", APP)
+    bad = [f"{f}: a link to nothing" for f in APP.rglob("*") if f.is_symlink() and not f.exists()]
     count = 0
     for f in APP.rglob("*"):
         if f.is_symlink() or not f.is_file() or not is_program(f):

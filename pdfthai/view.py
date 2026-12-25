@@ -1,5 +1,6 @@
 """The page area: shows pages and handles selecting, typing, moving and erasing."""
 import math
+import sys
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySequence, QPainter, QPen, QPixmap,
@@ -7,9 +8,10 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySeq
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
                                QGraphicsTextItem, QGraphicsView)
 
-from .writer import Run, measure
+from .writer import Run, measure, missing_glyphs
 
 GAP = 18
+UNDO_KEY = "⌘Z" if sys.platform == "darwin" else "Ctrl+Z"
 READ, SELECT, TEXT, ERASE = "read", "select", "text", "erase"
 COPY_BLUE, FOUND, FOUND_NOW = QColor("#b5d3f2"), QColor("#ffe69a"), QColor("#ffb45c")
 ACCENT = QColor("#2b3fae")
@@ -527,6 +529,7 @@ class PdfView(QGraphicsView):
         if ghost is None:
             box = QRectF(*_xywh(self.selection[1].bbox)).adjusted(-2, -1, 2, 1)
             ghost = QGraphicsRectItem(box, page)
+            page.setZValue(1)  # above the other pages, where the text may be dropped
             ghost.setPen(QPen(ACCENT, 0, Qt.PenStyle.DashLine))
             if page.pix is not None:
                 k = page.pix.width() / page.w
@@ -562,7 +565,18 @@ class PdfView(QGraphicsView):
                     (color.redF(), color.greenF(), color.blueF())), "ลบพื้นที่แล้ว")
         else:
             item = self.selection[1]
+            page.setZValue(0)
+            onto = self._page_at(self.mapToScene(event.position().toPoint()))
+            if onto is None:
+                self.edited.emit("ย้ายออกนอกหน้ากระดาษไม่ได้ ข้อความอยู่ที่เดิม")
+                return
             o = (item.origin[0] + step.x(), item.origin[1] + step.y())
+            if onto is not page:
+                p = onto.mapFromItem(page, QPointF(*o))
+                d = onto.mapFromItem(page, QPointF(o[0] + item.direction[0], o[1] + item.direction[1])) - p
+                self._run(lambda: self.document.move_text(page.number, item, onto.number, (p.x(), p.y()), (d.x(), d.y())),
+                          f"ย้ายข้อความไปหน้า {onto.number + 1} แล้ว")
+                return
             self._run(lambda: self._rewrite(page.number, item, item.paragraphs, o), "ย้ายข้อความแล้ว")
 
     def mouseDoubleClickEvent(self, event):
@@ -736,17 +750,7 @@ class PdfView(QGraphicsView):
             self.select((number, near) if near else None)
 
     def _background(self, page, box):
-        """The page colour around box, so that covering it does not leave a patch."""
-        x0, y0, x1, y1 = box
-        clip = (max(0, x0 - 3), max(0, y0 - 3), min(page.w, x1 + 3), min(page.h, y1 + 3))
-        w, h, stride, data = self.document.render(page.number, 1.0, clip)
-        if w < 1 or h < 1:
-            return QColor("white")
-        count = {}
-        for x, y in [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for x in (0, w - 1) for y in range(h)]:
-            c = data[y * stride + x * 3:y * stride + x * 3 + 3]
-            count[c] = count.get(c, 0) + 1
-        return QColor(*max(count, key=count.get))
+        return QColor(*self.document.background(page.number, box))
 
     def edit_selection(self):
         number, item = self.selection
@@ -801,6 +805,9 @@ class PdfView(QGraphicsView):
                     width = room - 20
                 else:
                     message = "ข้อความยาวเกินขอบหน้า ลองเลือกแบบทั้งย่อหน้า หรือกด Enter เพื่อขึ้นบรรทัดใหม่"
+            lacking = missing_glyphs(self.cat, [r for p in content for r in p])
+            if lacking:
+                message = f"ไม่มีฟอนต์ในเครื่องที่แสดง {' '.join(lacking[:8])} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด {UNDO_KEY} เพื่อเอาคืน"
             self._run(lambda: self.document.set_text(page.number, item, content, ed.origin, ed.direction,
                                                      width, ed.leading or None, ed.indent), message)
 
