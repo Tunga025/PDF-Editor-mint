@@ -19,7 +19,7 @@ from pdfthai.printing.layout import CM, Booklet, Direction, Fit, OnePage, Paper,
 from pdfthai.printing.options import LONG, NONE, SHORT, size_text
 from pdfthai.printing.pictures import PagePictures, SidePainter
 from pdfthai.printing.plan import Plan
-from test_ui import qt  # noqa: F401
+from test_ui import close_unasked, qt  # noqa: F401
 
 A4 = Paper(595, 842, 12, 14)
 TALL, WIDE = (595, 842), (842, 595)
@@ -430,5 +430,4 @@ def test_the_main_window_prints(qt, document, printers, tmp_path, monkeypatch): 
     window.a_print.trigger()
     assert pymupdf.open(tmp_path / "out.pdf").page_count == 4
     assert "4 หน้า" in window.statusBar().currentMessage()
-    window.document = None
-    window.close()
+    close_unasked(window)

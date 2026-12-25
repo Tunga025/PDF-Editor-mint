@@ -57,15 +57,12 @@ def confirmed(dialog) -> bool:
 
 
 def ask_new_file(window, title, ending) -> str | None:
-    """Ask where to save a copy. The opened file itself is refused, because the copy differs from it."""
+    """Ask where to save a copy. An open file is refused, because the copy differs from it."""
     opened = window.document.path
     stem = opened.stem if opened else tr("เอกสารใหม่")
     suggestion = str(Path(last_folder()) / f"{stem} {ending}.pdf")
     path, _ = QFileDialog.getSaveFileName(window, title, suggestion, tr(PDF_FILTER))
-    if not path:
-        return None
-    if opened and Path(path).resolve() == opened.resolve():
-        QMessageBox.warning(window, NAME, tr("ไฟล์นี้เปิดอยู่ ตั้งชื่อใหม่เพื่อเก็บไฟล์เดิมไว้"))
+    if not path or window.would_replace_open(path):
         return None
     remember_folder(path)
     return path

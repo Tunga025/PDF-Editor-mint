@@ -19,11 +19,12 @@ class System:
     pixels_per_point = None  # None: the screen decides
     can_choose_default_program = False
     sets_window_icon = True
+    starts_again_for_files = True       # a double click on a file starts the program a second time
     turns_paper_while_printing = True   # pages of one print job may lie and stand
     update_home = "https://github.com/Tunga025/PDF-Editor-mint"   # new versions come from here and nowhere else
     shortcuts = {
         "merge": "Ctrl+M", "next": "F3", "previous": "Shift+F3", "full screen": "F11",
-        "read": "F5", "select": "F6", "text": "F7", "remove watermark": "F8", "highlight": "F9",
+        "next file": "Ctrl+Tab", "previous file": "Ctrl+Shift+Tab", "read": "F5", "select": "F6", "text": "F7", "remove watermark": "F8", "highlight": "F9",
     }
 
     def font_folders(self) -> list[Path]:
@@ -45,6 +46,9 @@ class System:
 
     def connect_window(self, application, window):
         """Called once the main window is on the screen."""
+
+    def let_window_come_forward(self):
+        """Allow the window that is open already to put itself in front of the others."""
 
     def build_menu_bar(self, window):
         """Windows keeps every command in the tool bar, so there is nothing to build."""

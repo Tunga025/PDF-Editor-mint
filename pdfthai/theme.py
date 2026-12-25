@@ -78,6 +78,15 @@ QTreeWidget#contents::item { padding: 5px 3px; }
 QTreeWidget#contents::item:hover { background: #e5ebe8; }
 QTreeWidget#contents::item:selected { background: WASH; color: BLUE; }
 
+QTabBar#files { background: #e8edeb; border: 0; border-bottom: 1px solid LINE; }
+QTabBar#files::tab { background: #e8edeb; color: SOFT; border: 0; border-right: 1px solid #cbd4d0; border-top: 2px solid #e8edeb;
+  padding: 7px 6px 7px 14px; min-width: 70px; max-width: 176px; }
+QTabBar#files::tab:hover { background: #f3f6f5; border-top-color: #f3f6f5; color: INK; }
+QTabBar#files::tab:selected { background: #ffffff; color: BLUE; border-top-color: BLUE; font-weight: 500; }
+QTabBar#files::scroller { width: 48px; }
+QTabBar#files > QToolButton { padding: 2px; margin: 0 2px; }
+QTabBar#files > QToolButton:hover { background: #d3ddd9; }
+
 QScrollArea#toolPanel { background: PANEL; border: 0; border-left: 1px solid LINE; }
 QWidget#toolPanelBody { background: PANEL; }
 QWidget#toolPanelBody QToolButton { padding: 1px 8px; text-align: left; }

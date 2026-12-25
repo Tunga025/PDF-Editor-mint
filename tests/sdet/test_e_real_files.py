@@ -128,7 +128,6 @@ def test_cycle(win, said, tmp_path):
     try:
         win.load(broken(tmp_path, b"<</Type/Pages/Kids[2 0 R]/Count 1>>"))
     except Exception as error:
-        win.document = None
         raise AssertionError(f"เปิดไฟล์แล้วเกิดข้อผิดพลาดที่ไม่คาดคิด: {type(error).__name__}") from error
     assert said, "ไม่แจ้งว่าไฟล์เสีย"
 

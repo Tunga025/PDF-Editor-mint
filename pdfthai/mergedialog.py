@@ -17,7 +17,7 @@ from .settings import last_folder, remember_folder
 class MergeDialog(QDialog):
     """Choose files, their order and pages, then join them into one PDF."""
 
-    def __init__(self, parent, paths=()):
+    def __init__(self, parent, paths=(), would_replace_open=lambda path: False):
         super().__init__(parent)
         self.setWindowTitle(tr("รวมไฟล์ PDF"))
         self.setMinimumSize(520, 320)
@@ -46,6 +46,7 @@ class MergeDialog(QDialog):
         side.addStretch()
         hint = QLabel(tr("ช่อง “หน้าที่ใช้” เว้นว่างไว้เพื่อใช้ทุกหน้า หรือพิมพ์ เช่น 1-3, 5"))
         hint.setWordWrap(True)
+        self._would_replace_open = would_replace_open
         self.go = QPushButton(tr("รวมไฟล์"))
         self.go.setObjectName("main")
         self.go.clicked.connect(self._merge)
@@ -139,7 +140,7 @@ class MergeDialog(QDialog):
             return
         target, _ = QFileDialog.getSaveFileName(self, tr("บันทึกไฟล์ที่รวมแล้ว"), str(Path(last_folder()) / tr("ไฟล์รวม.pdf")),
                                                 tr(PDF_FILTER))
-        if not target:
+        if not target or self._would_replace_open(target):
             return
         try:
             pdf.merge(sources, target)

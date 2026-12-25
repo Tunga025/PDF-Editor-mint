@@ -42,6 +42,10 @@ class PageList(QListWidget):
         self.blockSignals(False)
         self._draw_visible()
 
+    def show_nothing(self):
+        self._document = None
+        self.clear()
+
     def refresh(self):
         """Draw the pictures again, because the pages have changed."""
         for row in range(self.count()):

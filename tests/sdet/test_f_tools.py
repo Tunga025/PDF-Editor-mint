@@ -396,7 +396,7 @@ def test_delete_all(ten, monkeypatch, said):
 
 @case(153, ALL, "กดเครื่องมือทุกตัวจากหน้าแรกแล้วยกเลิกตอนเลือกไฟล์", "กลับมาหน้าแรก ไม่มีข้อผิดพลาด")
 def test_first_screen(win, monkeypatch, said):
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: ("", ""))
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a: ([], ""))
     for tool in tools.TOOLS:
         if tool.needs_document:
             tool.start(win)

@@ -52,10 +52,10 @@ def test_mac_menus_hold_every_command_once_and_no_shortcut_twice(mac_window):
 def test_mac_opens_files_sent_by_finder_before_and_after_the_window(qt, mac_window):  # noqa: F811
     class Receiver:  # there can be only one QApplication, so borrow its methods
         event, connect_window = MacApplication.event, MacApplication.connect_window
-        _open_waiting_file = MacApplication._open_waiting_file
-        _window = _waiting_file = None
+        _window = None
 
     receiver = Receiver()
+    receiver._early_files = []
     receiver.event(QFileOpenEvent(str(DATA / "chrome.pdf")))
     receiver.connect_window(mac_window)
     assert mac_window.document.path.name == "chrome.pdf"

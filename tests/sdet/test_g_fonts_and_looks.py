@@ -337,8 +337,7 @@ def test_first_screen_sizes(win, size):
 def test_tiles_click(win, monkeypatch, said):
     from PySide6.QtWidgets import QFileDialog
     asked, started = [], []
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (asked.append(1), ("", ""))[1])
-    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a: ([], ""))
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a: (asked.append(1), ([], ""))[1])
     monkeypatch.setattr(QDialog, "exec", lambda d: 0)
     for kind in {type(t) for t in tools.TOOLS}:
         old = kind.start

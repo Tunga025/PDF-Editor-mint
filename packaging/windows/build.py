@@ -18,7 +18,7 @@ WORK = ROOT / "build"
 STAGE = WORK / "stage"
 PYTHON = "3.13.17"
 WHEELS = ["pymupdf==2.3", "PySide6-Essentials==6.12.1", "shiboken6==6.12.1", "uharfbuzz==0.57.0", "fonttools==4.69.1"]
-QT = ("Core", "Gui", "Widgets", "Svg", "PrintSupport")
+QT = ("Core", "Gui", "Network", "Widgets", "Svg", "PrintSupport")
 STDLIB_SKIP = ("test/", "idlelib/", "tkinter/", "turtledemo/", "ensurepip/", "lib2to3/", "site-packages/", "venv/", "pydoc_data/")
 DLL_SKIP = ("tcl", "tk", "_tkinter", "_test", "_ctypes_test", "xxlimited", "sqlite", "_sqlite")
 

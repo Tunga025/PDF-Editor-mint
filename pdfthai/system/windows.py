@@ -33,6 +33,11 @@ class Windows(System):
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PDFThai.Editor")
         return super().create_application(arguments)
 
+    def let_window_come_forward(self):
+        import ctypes
+        anyone = -1
+        ctypes.windll.user32.AllowSetForegroundWindow(anyone)
+
     def printer_settings(self):
         from .windows_printer import DriverSettings
         try:

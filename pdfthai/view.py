@@ -397,6 +397,14 @@ class PdfView(QGraphicsView):
         if self._query:  # the text may have changed
             self.search(self._query, move=False)
 
+    def show_nothing(self):
+        """Let go of the document, when its file is closed."""
+        self.editor = self.selection = self._drag = self.chosen = self._reading = None
+        self._end_placing()
+        self._queue.clear()
+        self.document, self.pages, self._current = None, [], 0
+        self.scene().clear()
+
     def pixel_scale(self):
         return self.transform().m11() * self.devicePixelRatioF()
 
@@ -462,6 +470,12 @@ class PdfView(QGraphicsView):
         if not self.fit or not self.pages or self.size() == self._fitted_size:
             return  # the same size means that only a scroll bar came or went
         self._fitted_size = self.size()
+        self.fit_again()
+
+    def fit_again(self):
+        """Fit the pages to the view as it is now, if they were fitted before."""
+        if not self.fit or not self.pages:
+            return
         top = self.top()
         getattr(self, self.fit)()
         if self.fit != self.fit_page.__name__:

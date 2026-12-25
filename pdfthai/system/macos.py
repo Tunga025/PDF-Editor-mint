@@ -17,12 +17,13 @@ class MacOS(System):
     pixels_per_point = 4 / 3  # a Mac shows a point as 1 pixel; the design was made for 4/3
     can_choose_default_program = True
     turns_paper_while_printing = False  # pages turn on the paper instead
+    starts_again_for_files = False  # macOS sends files to the program that is running
     sets_window_icon = False  # the Dock shows the icon of the app itself
     # Qt calls the Command key Ctrl and the Control key Meta. Cmd+M and the F keys belong to macOS.
     update_home = "https://github.com/Tunga025/PDF-Editor-mint-macOS-"
     shortcuts = {
         "merge": "Ctrl+Shift+M", "next": "Ctrl+G", "previous": "Ctrl+Shift+G", "full screen": "Meta+Ctrl+F",
-        "read": "Ctrl+1", "select": "Ctrl+2", "text": "Ctrl+3", "remove watermark": "Ctrl+4", "highlight": "Ctrl+5",
+        "next file": "Meta+Tab", "previous file": "Meta+Shift+Tab", "read": "Ctrl+1", "select": "Ctrl+2", "text": "Ctrl+3", "remove watermark": "Ctrl+4", "highlight": "Ctrl+5",
     }
 
     update_manifest = "https://raw.githubusercontent.com/Tunga025/PDF-Editor-mint-macOS-/download/latest.json"

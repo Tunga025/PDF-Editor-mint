@@ -78,13 +78,13 @@ def test_every_tool_describes_itself_and_has_a_tile(qt):  # noqa: F811
 def test_tile_asks_for_a_file_first(qt, tmp_path, monkeypatch, told):  # noqa: F811
     window = ui.MainWindow(Catalogue(), load_fonts=False)
     window.show()
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: ("", ""))
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *_: ([], ""))
     tools.Rotate().start(window)
     assert window.document is None and not told
     pymupdf_file = pymupdf.open()
     pymupdf_file.new_page()
     pymupdf_file.save(tmp_path / "a.pdf")
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(tmp_path / "a.pdf"), ""))
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *_: ([str(tmp_path / "a.pdf")], ""))
     answer(monkeypatch, pages.RotateDialog)
     tools.Rotate().start(window)
     assert window.document.doc[0].rotation == 90

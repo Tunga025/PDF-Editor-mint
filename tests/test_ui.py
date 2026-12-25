@@ -41,8 +41,13 @@ def win(qt, tmp_path):
     qt.processEvents()
     yield w
     w.view.cancel()
-    if w.document:
-        w.document._saved = w.document._stamp
+    close_unasked(w)
+
+
+def close_unasked(w):
+    """Close a window without saving what a test has changed."""
+    for file in w.files:
+        file.document._saved = file.document._stamp
     w.close()
 
 

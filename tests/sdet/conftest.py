@@ -93,8 +93,8 @@ def win(qt, cat, said, monkeypatch):
     qt.processEvents()
     yield w
     w.view.cancel()
-    if w.document:
-        w.document._saved = w.document._stamp
+    for file in w.files:
+        file.document._saved = file.document._stamp
     w.close()
     assert not errors, f"โปรแกรมเกิดข้อผิดพลาดภายใน: {errors}"
 

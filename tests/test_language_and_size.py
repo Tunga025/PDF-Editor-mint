@@ -29,7 +29,7 @@ from pdfthai.tools import files, pages
 from pdfthai.watermark import NOTE, Mark
 from pdfthai.watermarkdialog import WatermarkDialog
 from pdfthai.writer import Run
-from test_ui import qt  # noqa: F401
+from test_ui import close_unasked, qt  # noqa: F401
 
 SOURCE = Path(ui.__file__).parent
 THAI = re.compile("[\u0e01-\u0e5b]")
@@ -85,8 +85,7 @@ def window(qt):  # noqa: F811
     win = ui.MainWindow(Catalogue(), load_fonts=False)
     win.show()
     yield win
-    win.document = None
-    win.close()
+    close_unasked(win)
 
 
 def settle():

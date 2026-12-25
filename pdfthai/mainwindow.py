@@ -25,6 +25,7 @@ from .language import LANGUAGES, current_language, tr, use_language
 from .mergedialog import MergeDialog
 from .messages import (MAKER, NAME, OPEN_FILTER, PDF_FILTER, undo_hint, ProgressWindow, ask_password,
                        show_error)
+from .openfiles import FileTabs, Look, OpenFiles
 from .pagelist import PageList
 from .placement import PlacementBar
 from .settings import last_folder, recent_files, remember_file, remember_folder, remember_language
@@ -47,7 +48,8 @@ class FontLoader(QObject):
 class MainWindow(QMainWindow):
     def __init__(self, catalogue, load_fonts=True):
         super().__init__()
-        self.cat, self.document = catalogue, None
+        self.cat, self.files = catalogue, OpenFiles()
+        self._waiting = []  # files from the desktop that came while a question was open
         self.setMinimumSize(680, 440)
         self.updater = Updater(self)
         self.resize(QSize(1240, 820).boundedTo(self.screen().availableGeometry().size() - FRAME))
@@ -56,6 +58,11 @@ class MainWindow(QMainWindow):
         self._build()
         if load_fonts:
             self._load_fonts()
+
+    @property
+    def document(self) -> Document | None:
+        """The document in front."""
+        return self.files.front.document if self.files.front else None
 
     def _build(self):
         """Make everything in the window, in the language in use."""
@@ -75,7 +82,7 @@ class MainWindow(QMainWindow):
         self.stack.setFocus()
 
     def change_language(self, code):
-        """Show the window in another language. The open document stays as it is."""
+        """Show the window in another language. The open files stay as they are."""
         if code == current_language():
             return
         self.view.cancel() if self.view.placement else self.view.commit()
@@ -85,19 +92,25 @@ class MainWindow(QMainWindow):
 
     def _build_again(self):
         old = self.view
-        top, mode, new_style, paragraphs = old.top(), old.mode, old.new_style, old.paragraphs
-        zoom, fit = old.zoom, old.fit
+        look, new_style = self._look(), old.new_style
         self._take_down()
         self._build()
         self.view.new_style = new_style
         if not self.document:
             return
         self._show_document()
-        self.format_bar.unit.setCurrentIndex(int(paragraphs))
-        self.mode_actions[mode].trigger()
-        self.view.set_zoom(zoom)
-        self.view.fit = fit
-        self.view.scroll_to(top)
+        self._show_as(look)
+
+    def _look(self) -> Look:
+        view = self.view
+        return Look(view.mode, view.paragraphs, view.zoom, view.fit, view.top())
+
+    def _show_as(self, look):
+        self.format_bar.unit.setCurrentIndex(int(look.paragraphs))
+        self.mode_actions[look.mode].trigger()
+        self.view.set_zoom(look.zoom)
+        self.view.fit = look.fit
+        self.view.scroll_to(look.top)
 
     def _take_down(self):
         for bar in (self.tool_bar, self.format_bar, self.highlight_bar):
@@ -150,20 +163,21 @@ class MainWindow(QMainWindow):
         split.setHandleWidth(1)
         split.setSizes([190, 1050])
         self.tool_panel = ToolPanel(TOOLS, lambda tool: self.tool_actions[type(tool)])
-        work = QWidget()
-        beside = QHBoxLayout(work)
-        beside.setContentsMargins(0, 0, 0, 0)
+        beside = QHBoxLayout()
         beside.setSpacing(0)
         beside.addWidget(split, 1)
         beside.addWidget(self.tool_panel)
-        start = StartPage(TOOLS)
-        start.openWanted.connect(self.open)
-        start.fileWanted.connect(self.open)
-        start.toolWanted.connect(lambda tool: tool.start(self))
-        start.languageWanted.connect(self.change_language)
-        start.updateWanted.connect(self.updater.look_now)
+        self.tabs = FileTabs(self.files)
+        self.tabs.fileWanted.connect(self.show_file)
+        self.tabs.closeWanted.connect(self.close_file)
+        work = QWidget()
+        below = QVBoxLayout(work)
+        below.setContentsMargins(0, 0, 0, 0)
+        below.setSpacing(0)
+        below.addWidget(self.tabs)
+        below.addLayout(beside, 1)
         self.stack = QStackedWidget()
-        self.stack.addWidget(start)
+        self.stack.addWidget(self._make_start())
         self.stack.addWidget(work)
         center = QWidget()
         column = QVBoxLayout(center)
@@ -172,6 +186,15 @@ class MainWindow(QMainWindow):
         column.addWidget(self.updater.make_bar())
         column.addWidget(self.stack, 1)
         return center
+
+    def _make_start(self):
+        start = StartPage(TOOLS)
+        start.openWanted.connect(self.open)
+        start.fileWanted.connect(self.load)
+        start.toolWanted.connect(lambda tool: tool.start(self))
+        start.languageWanted.connect(self.change_language)
+        start.updateWanted.connect(self.updater.look_now)
+        return start
 
     def _connect_view(self):
         view = self.view
@@ -215,6 +238,9 @@ class MainWindow(QMainWindow):
         A, keys = self._action, SYSTEM.shortcuts
         self.a_open = A("open", tr("เปิด"), self.open, "Ctrl+O")
         self.a_save = A("save", tr("บันทึก"), self.save, "Ctrl+S")
+        self.a_close = A("close", tr("ปิดไฟล์นี้"), lambda: self.close_file(self.files.front), "Ctrl+W")
+        self.a_next_file = A(None, tr("ไฟล์ถัดไป"), lambda: self.show_file(self.files.beside(1)), keys["next file"])
+        self.a_previous_file = A(None, tr("ไฟล์ก่อนหน้า"), lambda: self.show_file(self.files.beside(-1)), keys["previous file"])
         self.a_save_as = A(None, tr("บันทึกเป็นไฟล์ใหม่…"), self.save_as, "Ctrl+Shift+S")
         self.tool_actions = {type(tool): A(tool.icon, tr(tool.title), lambda tool=tool: tool.start(self),
                                           tip=tr(tool.description))
@@ -261,7 +287,7 @@ class MainWindow(QMainWindow):
                              self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop,
                              *(self.tool_actions[type(tool)] for tool in TOOLS if tool.needs_document)]
         self.doc_actions = [*self.edit_actions, self.a_read, self.a_print, self.a_find, self.a_next, self.a_prev,
-                            self.a_full, self.a_in, self.a_out, self.a_fit, self.a_fit_page]
+                            self.a_close, self.a_next_file, self.a_previous_file, self.a_full, self.a_in, self.a_out, self.a_fit, self.a_fit_page]
 
     def _language_action(self, code, name):
         action = QAction(name, self, checkable=True, checked=code == current_language())
@@ -406,6 +432,7 @@ class MainWindow(QMainWindow):
         self.note.setText(self._note(style, missing))
         self._show_left()
         self._show_title()
+        self.tabs.refresh()
         if self.document:
             self._show_page(self.view.current())
 
@@ -439,6 +466,7 @@ class MainWindow(QMainWindow):
         reading = not self.isFullScreen()
         self.side.setVisible(reading and self.width() >= NARROW)
         self.tool_panel.setVisible(reading)
+        self.tabs.setVisible(reading)
         self.tool_panel.show_words(self.width() >= ROOMY)
         for action in (self.a_fit, self.a_fit_page):
             self.status_buttons[action].setVisible(self.width() >= NARROW)
@@ -475,7 +503,7 @@ class MainWindow(QMainWindow):
         if not self.document:
             self.setWindowTitle(f"{NAME} {LABEL}")
             return
-        name = self._document_name()
+        name = self.files.front.name
         self.setWindowTitle(f"{name}{' *' if self.document.dirty else ''} - {NAME} {LABEL}")
 
     def _style(self, **change):
@@ -523,11 +551,18 @@ class MainWindow(QMainWindow):
     # -- files -----------------------------------------------------------
 
     def _leave(self) -> bool:
-        """Ask about unsaved work. False means stay."""
+        """Ask about unsaved work in every file. False means stay."""
         self.view.commit()
-        if not self.document or not self.document.dirty:
+        return all(self._may_close(file) for file in self.files)
+
+    def _may_close(self, file) -> bool:
+        """Show a file with unsaved work and ask about it. False means keep it open."""
+        if file is self.files.front:
+            self.view.commit()
+        if not file.document.dirty:
             return True
-        box = QMessageBox(QMessageBox.Icon.Question, NAME, tr("บันทึกการแก้ไขก่อนหรือไม่"), parent=self)
+        self.show_file(file)
+        box = QMessageBox(QMessageBox.Icon.Question, NAME, tr("บันทึกการแก้ไขใน {} ก่อนหรือไม่", file.name), parent=self)
         yes = box.addButton(tr("บันทึก"), QMessageBox.ButtonRole.AcceptRole)
         box.addButton(tr("ไม่บันทึก"), QMessageBox.ButtonRole.DestructiveRole)
         stay = box.addButton(tr("ยกเลิก"), QMessageBox.ButtonRole.RejectRole)
@@ -537,14 +572,37 @@ class MainWindow(QMainWindow):
             return self.save()
         return box.clickedButton() is not stay
 
-    def open(self, path=None):
-        if not self._leave():
-            return
-        path = path or QFileDialog.getOpenFileName(self, tr("เปิดไฟล์"), last_folder(), tr(OPEN_FILTER))[0]
-        if path:
+    def open(self):
+        paths = QFileDialog.getOpenFileNames(self, tr("เปิดไฟล์"), last_folder(), tr(OPEN_FILTER))[0]
+        self.open_files(paths)
+
+    def open_files(self, paths):
+        for path in paths:
             self.load(path)
 
+    def receive(self, paths):
+        """Files that were opened outside the program, for instance with a double click."""
+        self._waiting += paths
+        self._open_waiting()
+
+    def _open_waiting(self):
+        if QApplication.activeModalWidget():
+            QTimer.singleShot(500, self._open_waiting)  # let the person finish the open question first
+            return
+        paths, self._waiting = self._waiting, []
+        self.open_files(paths)
+
+    def come_forward(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+
     def load(self, path):
+        """Open a file in a tab of its own, or go to its tab when it is open already."""
+        opened = self.files.at(path)
+        if opened and not opened.is_out_of_date():
+            self.show_file(opened)
+            return
         try:
             ok, password = ask_password(self, path)
             if not ok:
@@ -555,9 +613,11 @@ class MainWindow(QMainWindow):
             show_error(self, tr("เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ไฟล์ PDF"), error)
             return
         remember_folder(path)
-        self._keep_place()
+        self._put_away()
         full = str(Path(path).resolve())
         place = next((n for p, n in recent_files() if p == full), 0)
+        if opened:
+            self.files.remove(opened)
         self._use(document)
         self.view.go_to(min(place, document.page_count - 1))
         remember_file(path, place)
@@ -567,10 +627,61 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, NAME, tr("ไฟล์นี้มีรหัสผ่าน เมื่อบันทึกแล้ว ไฟล์ที่บันทึกจะไม่มีรหัสผ่าน"))
 
     def _use(self, document):
-        self.document = document
+        self._put_away()
+        self.files.add(document)
         self._show_document()
         self.view.fit_readable()
         self.view.go_to(0)
+
+    def _put_away(self):
+        """Finish the typing in the file in front and remember how it looks, before another one is shown."""
+        if not self.document:
+            return
+        if self.isFullScreen():
+            self.full_screen()
+        self.view.commit()
+        self.files.front.look = self._look()
+        self._keep_place()
+
+    def show_file(self, file):
+        """Bring the tab of an open file to the front."""
+        if file is self.files.front:
+            return
+        self._put_away()
+        self.files.front = file
+        self._show_document()
+        if self.files.front is file and file.look:  # drawing lets the person choose yet another tab
+            self._show_as(file.look)
+            self.view.fit_again()
+            self._keep_place()  # the file now comes first among the latest ones
+
+    def close_file(self, file):
+        if not self._may_close(file):
+            return
+        if file is self.files.front:
+            self._put_away()
+        neighbour = self.files.remove(file)
+        if neighbour:
+            self.show_file(neighbour)
+        elif self.files.front:
+            self.tabs.refresh()
+        else:
+            self._show_start()
+
+    def _show_start(self):
+        """The first screen, once the last file is closed."""
+        self.find.leave()
+        self.view.show_nothing()
+        self.pages.show_nothing()
+        self.contents.clear()
+        self.statusBar().clearMessage()
+        old = self.stack.widget(0)
+        self.stack.insertWidget(0, self._make_start())  # a new one, which knows the latest files
+        self.stack.setCurrentIndex(0)
+        self.stack.removeWidget(old)
+        old.deleteLater()
+        self._sync()
+        self.stack.setFocus()
 
     def _show_document(self):
         document = self.document
@@ -600,12 +711,22 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, tr("บันทึกเป็นไฟล์ใหม่"), str(start), tr(PDF_FILTER))
         return bool(path) and self._save_to(path)
 
+    def would_replace_open(self, path) -> bool:
+        """Tell the person when a new file would replace one that is open in a tab."""
+        if self.files.at(path):
+            QMessageBox.warning(self, NAME, tr("ไฟล์นี้เปิดอยู่ ตั้งชื่อใหม่เพื่อเก็บไฟล์เดิมไว้"))
+            return True
+        return False
+
     def _save_to(self, path):
+        if self.files.at(path) not in (None, self.files.front) and self.would_replace_open(path):
+            return False
         try:
             self.document.save(path)
         except Exception as error:
             show_error(self, tr("บันทึกไม่สำเร็จ ไฟล์เดิมไม่ถูกเปลี่ยน"), error)
             return False
+        self.files.front.note_saved()
         remember_folder(path)
         self.statusBar().showMessage(tr("บันทึกแล้ว: {}", path), 6000)
         self._sync()
@@ -614,8 +735,8 @@ class MainWindow(QMainWindow):
     def merge(self, paths=()):
         if not paths and self.document and self.document.path and not self.document.dirty:
             paths = [str(self.document.path)]
-        dialog = MergeDialog(self, paths)
-        if dialog.exec() == QDialog.DialogCode.Accepted and self._leave():
+        dialog = MergeDialog(self, paths, self.would_replace_open)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             self.load(dialog.target)
             self.statusBar().showMessage(tr("รวมไฟล์แล้ว: {}", dialog.target), 8000)
 
@@ -624,10 +745,7 @@ class MainWindow(QMainWindow):
         other = [Path(p).name for p in paths if p not in good]
         if other:
             QMessageBox.information(self, NAME, tr("เปิดได้เฉพาะไฟล์ PDF และรูปภาพ ไฟล์เหล่านี้เปิดไม่ได้\n") + "\n".join(other[:8]))
-        if len(good) == 1:
-            self.open(good[0])
-        elif good:
-            self.merge(good)
+        self.open_files(good)
 
     def dragEnterEvent(self, event):
         self.view.dragEnterEvent(event)
@@ -699,7 +817,7 @@ class MainWindow(QMainWindow):
         chosen = self.chosen_pages()
         path, _ = QFileDialog.getSaveFileName(self, tr("แยก {} หน้าเป็นไฟล์ใหม่", len(chosen)),
                                               str(Path(last_folder()) / tr("หน้าที่แยก.pdf")), tr(PDF_FILTER))
-        if path:
+        if path and not self.would_replace_open(path):
             try:
                 self.document.extract_pages(chosen, path)
                 self.statusBar().showMessage(tr("แยกหน้าแล้ว: {}", path), 6000)
@@ -757,7 +875,7 @@ class MainWindow(QMainWindow):
         if recent:
             self.open_menu.addSection(tr("ไฟล์ล่าสุด"))
             for path, _ in recent:
-                self.open_menu.addAction(Path(path).name.replace("&", "&&"), lambda p=path: self.open(p)).setToolTip(path)
+                self.open_menu.addAction(Path(path).name.replace("&", "&&"), lambda p=path: self.load(p)).setToolTip(path)
         if SYSTEM.can_choose_default_program:
             self.open_menu.addSeparator()
             self.open_menu.addAction(self.a_default)
@@ -795,16 +913,13 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().setText(self.view.chosen_text())
         self.statusBar().showMessage(tr("คัดลอกแล้ว"), 3000)
 
-    def _document_name(self):
-        return self.document.path.name if self.document.path else tr("เอกสารใหม่")
-
     def print(self):
         self.view.commit()
         if not printing.printer_names():
             QMessageBox.information(self, NAME, tr("ไม่พบเครื่องพิมพ์ในเครื่องนี้\n"
                                                    "เพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ {} ก่อน แล้วลองอีกครั้ง", SYSTEM.name))
             return
-        dialog = printing.PrintDialog(self, self.document, self.view.current(), self.pages.selected(), self._document_name())
+        dialog = printing.PrintDialog(self, self.document, self.view.current(), self.pages.selected(), self.files.front.name)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.run_print_job(dialog.job)
 
