@@ -67,7 +67,9 @@ jobs:
           mkdir "$RUNNER_TEMP/readers"
           for tool in pdftotext pdftoppm qpdf; do ln -s "$MAMBA_ROOT_PREFIX/envs/readers/bin/$tool" "$RUNNER_TEMP/readers/"; done
           echo "$RUNNER_TEMP/readers" >> "$GITHUB_PATH"
-      - run: python -m pytest -q -n 3 tests
+      - run: python -m pytest -q -n 3 tests -k "not test_096 and not test_097"
+      - name: Tests that measure time, with the machine to themselves
+        run: python -m pytest -q tests/sdet/test_c_files.py -k "test_096 or test_097"
   smoke:
     needs: build
     strategy:
