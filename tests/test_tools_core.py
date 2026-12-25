@@ -142,15 +142,19 @@ def test_picture_is_placed_the_right_way_up(tmp_path, rotation):
     assert pix.pixel(int(seen.x1 - 8), int(seen.y1 - 8)) == (0, 0, 200)
 
 
-def test_a_damaged_part_that_nothing_uses_does_not_stop_the_work(tmp_path):
-    pages(tmp_path, 2)
-    data = (tmp_path / "เอกสาร.pdf").read_bytes()
-    at = data.rindex(b"xref\n0 ")
-    (tmp_path / "d.pdf").write_bytes(data[:at] + b"90 0 obj\n<</A [1 2 /B >>\nendobj\n" + data[at:])
-    document = Document(CAT, tmp_path / "d.pdf")
-    document.add_watermark(STAMPS["text"](), [0])
+def test_a_damaged_part_that_nothing_uses_does_not_stop_the_work(tmp_path, monkeypatch):
+    real = pymupdf.Document.tobytes
+
+    def picky(pdf, **options):  # MuPDF reads every object when it leaves none out
+        if not options.get("garbage"):
+            raise RuntimeError("array not closed before end of file")
+        return real(pdf, **options)
+    document = pages(tmp_path, 2)
+    before = look(document, 0)
+    monkeypatch.setattr(pymupdf.Document, "tobytes", picky)
+    document.rotate_pages([0], 90)
     document.undo()
-    assert document.page_count == 2 and compression.compressed(document, compression.LEVELS[1])
+    assert look(document, 0) == before and document.copy().page_count == 2
 
 
 def test_errors_for_programmers_become_plain_words():
