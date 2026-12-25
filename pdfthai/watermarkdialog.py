@@ -50,6 +50,7 @@ class WatermarkDialog(QDialog):
         self.go.setDefault(True)
         self.go.clicked.connect(self.accept)
         stop = QPushButton("ยกเลิก")
+        stop.setAutoDefault(False)
         stop.clicked.connect(self.reject)
         foot = QHBoxLayout()
         foot.addWidget(self.every)

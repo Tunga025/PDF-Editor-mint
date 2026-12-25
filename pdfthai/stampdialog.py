@@ -9,11 +9,12 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
 from .messages import PICTURE_FILTER
 from .pagescope import PageScope
 from .settings import last_folder, remember_folder
-from .stamps import PictureStamp, Stamp, TextStamp, picture_bytes
+from .stamps import Once, PictureStamp, Repeated, Stamp, TextStamp, picture_bytes
 from .tooldialog import ToolDialog
 
 WORDS = ("สำเนา", "ร่าง", "ลับ", "ห้ามเผยแพร่", "COPY", "DRAFT", "CONFIDENTIAL")
 COLORS = (("เทา", (0.45, 0.45, 0.45)), ("แดง", (0.8, 0.1, 0.1)), ("น้ำเงิน", (0.17, 0.25, 0.68)))
+LAYOUTS = (("เล็ก ซ้ำทั่วทั้งหน้า", Repeated()), ("ใหญ่ อันเดียวกลางหน้า", Once()))
 WIDTH, HEIGHT = 300, 420
 
 
@@ -37,6 +38,8 @@ class WordsSource(StampSource):
         self.words, self.color = QComboBox(), QComboBox()
         self.words.setEditable(True)
         self.words.addItems(WORDS)
+        self.words.lineEdit().setClearButtonEnabled(True)
+        self.words.lineEdit().setPlaceholderText("พิมพ์ข้อความของคุณ")
         for title, rgb in COLORS:
             self.color.addItem(title, rgb)
         for box in (self.words, self.color):
@@ -44,7 +47,11 @@ class WordsSource(StampSource):
         self.words.currentTextChanged.connect(self.changed)
         self.color.currentIndexChanged.connect(self.changed)
         form = QFormLayout(self)
-        form.addRow("ข้อความ", self.words)
+        form.addRow("พิมพ์ข้อความ", self.words)
+        hint = QLabel("พิมพ์คำอะไรก็ได้ หรือกดลูกศรเลือกคำที่ใช้บ่อย")
+        hint.setObjectName("small")
+        hint.setMinimumHeight(26)
+        form.addRow("", hint)
         form.addRow("สี", self.color)
 
     def stamp(self, **options):
@@ -52,7 +59,11 @@ class WordsSource(StampSource):
                          **options)
 
     def problem(self):
-        return None if self.words.currentText().strip() else "พิมพ์ข้อความลายน้ำก่อน"
+        stamp = self.stamp()
+        if not stamp.text:
+            return "พิมพ์ข้อความลายน้ำก่อน"
+        lacking = stamp.lacking()
+        return f"ไม่มีฟอนต์ในเครื่องที่แสดง {' '.join(lacking[:8])} ได้ ลบตัวนี้ออกก่อน" if lacking else None
 
 
 class PictureSource(StampSource):
@@ -93,21 +104,25 @@ class PictureSource(StampSource):
 
 class StampDialog(ToolDialog):
     def __init__(self, parent, document, current, marked):
-        super().__init__(parent, "ใส่ลายน้ำ", "ใส่ลายน้ำ")
+        super().__init__(parent, "ใส่ลายน้ำ", "ใส่ลายน้ำ",
+                         "พิมพ์ข้อความหรือเลือกรูป ที่จะใส่จาง ๆ บนหน้าเอกสาร ภาพด้านขวาคือผลที่จะได้")
         self.setMinimumWidth(780)
         self._document, self._current = document, current
         self.words, self.from_picture = WordsSource(document.cat), PictureSource()
         self.sources = QTabWidget()
-        self.sources.addTab(self.words, "ข้อความ")
-        self.sources.addTab(self.from_picture, "รูปภาพ")
+        self.sources.addTab(self.words, "ใส่ข้อความ")
+        self.sources.addTab(self.from_picture, "ใส่รูปหรือโลโก้")
         self.size_slider, self.opacity = self._slider(15, 100, 70), self._slider(5, 100, 25)
         self.angle = QSpinBox()
         self.angle.setRange(-90, 90)
         self.angle.setValue(45)
         self.angle.setSuffix("°")
+        self.layout_box = QComboBox()
+        for title, layout in LAYOUTS:
+            self.layout_box.addItem(title, layout)
         self.layer = QComboBox()
         self.layer.addItems(["ทับบนเนื้อหา", "อยู่หลังเนื้อหา"])
-        for box in (self.angle, self.layer):
+        for box in (self.angle, self.layer, self.layout_box):
             box.setMinimumHeight(30)
         self.scope = PageScope(document.page_count, current, marked)
         self._preview = QLabel()
@@ -118,9 +133,11 @@ class StampDialog(ToolDialog):
         self._wait = QTimer(self, singleShot=True, interval=120)
         self._wait.timeout.connect(self.refresh)
         for signal in (self.words.changed, self.from_picture.changed, self.sources.currentChanged, self.angle.valueChanged,
-                       self.size_slider.valueChanged, self.opacity.valueChanged, self.layer.currentIndexChanged):
+                       self.size_slider.valueChanged, self.opacity.valueChanged, self.layer.currentIndexChanged, self.layout_box.currentIndexChanged):
             signal.connect(lambda *_: self._wait.start())
         self.refresh()
+        self.words.words.setFocus()
+        self.words.words.lineEdit().selectAll()  # so that typing replaces the example
 
     @staticmethod
     def _slider(lowest, highest, value):
@@ -131,25 +148,26 @@ class StampDialog(ToolDialog):
 
     def _arrange(self):
         self.form.addRow(self.sources)
+        self.form.addRow("รูปแบบ", self.layout_box)
         self.form.addRow("ขนาด", self.size_slider)
         self.form.addRow("ความเข้ม", self.opacity)
         self.form.addRow("มุมเอียง", self.angle)
-        self.form.addRow("ตำแหน่ง", self.layer)
+        self.form.addRow("วางไว้", self.layer)
         self.form.addRow("หน้า", self.scope)
-        self.add_note("ไฟล์สแกนให้เลือก ทับบนเนื้อหา เพราะภาพสแกนจะบังลายน้ำที่อยู่ข้างหลัง")
+        self.add_note("ไฟล์สแกนให้เลือก ทับบนเนื้อหา\nเพราะภาพสแกนจะบังลายน้ำที่อยู่ข้างหลัง")
         self.column.removeItem(self.form)
         both = QHBoxLayout()
         both.setSpacing(22)
         both.addLayout(self.form, 1)
         both.addWidget(self._preview, 0, Qt.AlignmentFlag.AlignTop)
-        self.column.insertLayout(1, both)
+        self.column.insertLayout(2, both)
 
     def _source(self) -> StampSource:
         return self.sources.currentWidget()
 
     def stamp(self) -> Stamp:
         return self._source().stamp(share=self.size_slider.value() / 100, angle=float(self.angle.value()),
-                                    opacity=self.opacity.value() / 100)
+                                    opacity=self.opacity.value() / 100, layout=LAYOUTS[self.layout_box.currentIndex()][1])
 
     def is_behind(self) -> bool:
         return self.layer.currentIndex() == 1

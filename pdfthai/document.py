@@ -9,7 +9,7 @@ from pathlib import Path
 import pymupdf
 
 from . import thai
-from .contentfilter import differs_outside, filter_page, prepare
+from .contentfilter import differs_outside, filter_page, prepare, separate_annotations
 from .reader import PageText, search_pattern
 from .writer import Run, measure, wrap, write_lines
 
@@ -252,6 +252,7 @@ class Document:
     def _flat(self, pno):
         """A page with its rotation switched off; all coordinates here are unrotated."""
         page = self.doc[pno]
+        separate_annotations(page)
         rotation = page.rotation
         if rotation:
             page.set_rotation(0)
@@ -623,11 +624,36 @@ class Document:
     def extract_pages(self, pages, target):
         if not self.can_edit:
             raise NotAllowed(str(self.path))
-        out = pymupdf.open()
-        for p in pages:
-            out.insert_pdf(self.doc, from_page=p, to_page=p)
-        save_atomically(out, target)
-        out.close()
+        with pymupdf.open() as out:
+            for p in pages:
+                out.insert_pdf(self.doc, from_page=p, to_page=p)
+            self._carry_links(out, pages)
+            self._carry_contents(out, pages)
+            save_atomically(out, target)
+
+    def _carry_links(self, out, pages):
+        """Restore the links between different pages that are both in out."""
+        place = {old: new for new, old in reversed(list(enumerate(pages)))}
+        for new, old in enumerate(pages):
+            for link in self.doc[old].get_links():
+                goal = link.get("page", -1)
+                if link["kind"] not in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED) or goal == old or goal not in place:
+                    continue
+                out[new].insert_link({"kind": pymupdf.LINK_GOTO, "from": link["from"], "page": place[goal],
+                                      "to": link.get("to") or pymupdf.Point(0, 0), "zoom": 0})
+
+    def _carry_contents(self, out, pages):
+        """Keep the entries of the table of contents that lead to pages in out."""
+        if "contents" not in self._cache:
+            self._cache["contents"] = self.contents()
+        place = {old: new for new, old in reversed(list(enumerate(pages)))}
+        kept, level = [], 0
+        for depth, title, page in self._cache["contents"]:
+            if page in place:
+                level = min(depth, level + 1)
+                kept.append([level, title, place[page] + 1])
+        if kept:
+            out.set_toc(kept)
 
 
 def _normalize_runs(runs):

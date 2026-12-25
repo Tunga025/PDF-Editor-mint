@@ -29,7 +29,7 @@ def texts(d, p=0):
     return [i.text for i in d.text_items(p)]
 
 
-@pytest.mark.parametrize("family", ["Sarabun", "Kanit", "Prompt", "Mitr", "Krub"])
+@pytest.mark.parametrize("family", CAT.families())
 @pytest.mark.parametrize("bold", [False, True])
 def test_thai_round_trip(tmp_path, family, bold):
     d = Document(CAT)
@@ -367,7 +367,7 @@ def test_missing_english_font_gets_a_similar_one():
     assert cat.match("Futura", thai=False)[0] in ("Arial", "Liberation Sans")
     assert cat.match("Helvetica-BoldOblique", thai=False)[1]
     assert cat.match("CMTT10", thai=False, mono=True)[0] in ("Courier New", "Liberation Mono")
-    assert cat.match("AngsanaUPC", thai=True) == ("Sarabun", False)
+    assert cat.match("AngsanaUPC", thai=True) == ("Kinnari", False)
 
 
 def test_english_breaks_only_between_words():

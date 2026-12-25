@@ -4,11 +4,11 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMessageBox, QProgressDialog
 
+from . import NAME  # noqa: F401 (the windows take it from here)
 from . import document as pdf
 from .document import PasswordNeeded
 from .system import SYSTEM
 
-NAME = "PDF ไทย"
 MAKER = "Nuttachat Kumnerdpetch"
 UNDO_HINT = f"กด {SYSTEM.undo_key} เพื่อเอาคืน"
 OPEN_FILTER = "ไฟล์ PDF และรูปภาพ (*.pdf *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;ไฟล์ PDF (*.pdf)"

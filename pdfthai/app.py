@@ -23,6 +23,9 @@ __all__ = ["BUNDLED", "Catalogue", "MainWindow", "MergeDialog", "QDesktopService
 
 def main(argv=None):
     argv = sys.argv if argv is None else argv
+    # The fonts of the computer are read in a second thread. Changing between threads more
+    # often than Python's usual 5 ms keeps the window quick while that goes on.
+    sys.setswitchinterval(0.0005)
     QApplication.setOrganizationName("PDFThai")
     QApplication.setApplicationName("PDFThai")
     # Arabic numerals everywhere, even where Windows is set to show Thai digits.
@@ -35,7 +38,8 @@ def main(argv=None):
     app.setStyle("Fusion")
     app.installTranslator(ThaiTranslator(app))
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)  # the page and the window are always light
-    for f in BUNDLED.glob("*.ttf"):
+    # The interface uses these two by name. The other fonts are read when they are first shown.
+    for f in (*BUNDLED.glob("Sarabun-*.ttf"), *BUNDLED.glob("Krub-*.ttf")):
         QFontDatabase.addApplicationFont(str(f))
     theme.apply(app)
     picture = Path(__file__).resolve().parent.parent / "data" / "icon.png"

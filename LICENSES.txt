@@ -1,12 +1,18 @@
-PDF ไทย ใช้ส่วนประกอบโอเพนซอร์สต่อไปนี้
+PDF Editor Mint ใช้ส่วนประกอบโอเพนซอร์สต่อไปนี้
 
 PyMuPDF / MuPDF      GNU AGPL 3.0 (หรือสัญญาอนุญาตเชิงพาณิชย์จาก Artifex)
 Qt / PySide6         GNU LGPL 3.0
 Python               PSF License
 HarfBuzz/uharfbuzz   Apache 2.0
 fontTools            MIT
-ฟอนต์ Sarabun, Kanit, Prompt, Mitr, Krub    SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\fonts)
-ฟอนต์ IBM Plex Sans Thai, Allura    SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\data\ui)
+ฟอนต์ไทย 34 แบบจาก Google Fonts    SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\fonts)
+  Anuphan, Google Sans, Noto Sans Thai, Noto Sans Thai Looped, Noto Serif Thai และ Playpen Sans Thai
+  แปลงจากฟอนต์แบบปรับน้ำหนักได้ เป็นตัวปกติและตัวหนา
+ฟอนต์ไทย 12 แบบจาก TLWG              GNU GPL 2 ขึ้นไป พร้อมข้อยกเว้นให้ฝังใน PDF ได้
+  Garuda, Kinnari, Laksaman, Loma, Norasi, Purisa, Sawasdee, TlwgTypewriter, Tlwg Typist,
+  Tlwg Typo, Umpush, Waree (ดูไฟล์ COPYRIGHT-TLWG และ GPL-2 ในโฟลเดอร์ app\fonts)
+  ต้นฉบับ: https://linux.thai.net/pub/thailinux/software/fonts-tlwg
+ฟอนต์ IBM Plex Sans Thai Looped, Allura SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\data\ui)
 รายการคำภาษาไทย     PyThaiNLP
 
 เพราะ MuPDF ใช้ AGPL 3.0 หากนำโปรแกรมนี้ไปแจกจ่ายหรือขาย ต้องเปิดเผยซอร์สโค้ดของโปรแกรมภายใต้

@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
-from pdfthai import LABEL, VERSION  # noqa: E402
+from pdfthai import LABEL, NAME, VERSION  # noqa: E402
 
 WORK = ROOT / "build"
 STAGE = WORK / "stage"
@@ -101,6 +101,16 @@ def add_app():
     (STAGE / "python313._pth").write_text("lib\\std\nlib\\dlls\nlib\\site\napp\n")
 
 
+def fill_in(name):
+    """A copy of a source file with the program's name and version put in. It stays beside the files it refers to."""
+    text = (HERE / name).read_text("utf-8")
+    for mark, value in (("@NAME@", NAME), ("@LABEL@", LABEL), ("@NUMBERS@", VERSION.replace(".", ","))):
+        text = text.replace(mark, value)
+    path = WORK / name
+    path.write_text(text, "utf-8")
+    return path
+
+
 def main(out):
     shutil.rmtree(STAGE, ignore_errors=True)
     python, wheels = fetch()
@@ -109,11 +119,11 @@ def main(out):
     add_app()
     subprocess.run([sys.executable, "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash",
                     STAGE / "lib" / "std", STAGE / "lib" / "site", STAGE / "app"], check=False)
-    subprocess.run(["x86_64-w64-mingw32-windres", "launcher.rc", "-O", "coff", "-o", WORK / "rc.o"], cwd=HERE, check=True)
-    subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-municode", "-mwindows", "-static", "launcher.c", WORK / "rc.o",
+    subprocess.run(["x86_64-w64-mingw32-windres", "-I", HERE, fill_in("launcher.rc"), "-O", "coff", "-o", WORK / "rc.o"], cwd=HERE, check=True)
+    subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-municode", "-mwindows", "-static", fill_in("launcher.c"), WORK / "rc.o",
                     "-o", STAGE / "PDFThai.exe"], cwd=HERE, check=True)
     subprocess.run(["makensis", "-V2", f"-DOUT={Path(out).resolve()}", f"-DSTAGE={STAGE}", f"-DVERSION={VERSION}",
-                    f"-DLABEL={LABEL}", "installer.nsi"],
+                    f"-DLABEL={LABEL}", f"-DAPP={NAME}", "installer.nsi"],
                    cwd=HERE, check=True)
 
 

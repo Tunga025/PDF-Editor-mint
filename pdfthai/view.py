@@ -37,6 +37,12 @@ def screen_font(cat, family, bold, italic, size) -> QFont:
     return font
 
 
+def font_sample(cat, family) -> tuple[str, QFont]:
+    """A few words to show what a font looks like."""
+    words = "สวัสดี กขค 123" if cat.face(family).thai else "Abc 123"
+    return words, screen_font(cat, family, False, False, 1)
+
+
 def char_format(cat, run: Run) -> QTextCharFormat:
     f = QTextCharFormat()
     f.setFont(screen_font(cat, run.family, run.bold, run.italic, run.size))
@@ -218,7 +224,7 @@ class PageItem(QGraphicsObject):
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.drawPixmap(page, self.pix, QRectF(self.pix.rect()))
         self._paint_marks(painter)
-        pen = QPen(QColor("#d0d4e2"), 0)
+        pen = QPen(QColor("#c9d1ce"), 0)
         painter.setPen(pen)
         painter.drawRect(page)
         editor = self.view.editor
@@ -330,7 +336,7 @@ class PdfView(QGraphicsView):
         self._search_timer = QTimer(self, singleShot=True, interval=0)
         self._search_timer.timeout.connect(self._search_next)
         self.setScene(QGraphicsScene(self))
-        self.setBackgroundBrush(QColor("#e9ebf2"))
+        self.setBackgroundBrush(QColor("#e2e7e5"))
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)

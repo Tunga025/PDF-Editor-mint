@@ -3,6 +3,8 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QColorDialog, QComboBox, QDoubleSpinBox, QPushButton, QToolBar, QToolButton
 
+from .fontbox import FontBox
+from .fonts import DEFAULT_FAMILY
 from .system import SYSTEM
 
 
@@ -10,14 +12,14 @@ class FormatBar(QToolBar):
     styleWanted = Signal(dict)      # the parts of the style that the person changed
     unitWanted = Signal(bool)       # True to choose whole paragraphs, False to choose lines
 
-    def __init__(self, families, delete_action):
+    def __init__(self, families, sample, delete_action):
         super().__init__("รูปแบบ")
         self.setObjectName("format")
         self.setMovable(False)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self._rgb = (0, 0, 0)
         self._build_unit()
-        self._build_font(families)
+        self._build_font(families, sample)
         self.bold = self._toggle("B", "ตัวหนา", "bold")
         self.italic = self._toggle("I", "ตัวเอียง", "italic")
         self.color = QToolButton()
@@ -37,13 +39,10 @@ class FormatBar(QToolBar):
         self.unit.setToolTip("ทั้งย่อหน้า: ข้อความจะตัดบรรทัดใหม่ให้เองเมื่อแก้")
         self.unit.currentIndexChanged.connect(lambda index: self.unitWanted.emit(index == 1))
 
-    def _build_font(self, families):
-        self.family = QComboBox()
+    def _build_font(self, families, sample):
+        self.family = FontBox(families, sample)
         self.family.setMinimumWidth(210)
-        self.family.setMaxVisibleItems(20)
-        self.family.setAccessibleName("แบบอักษร")
-        self.family.addItems(families)
-        self.family.setCurrentText("Sarabun")
+        self.family.show_family(DEFAULT_FAMILY)
         self.family.textActivated.connect(lambda name: self.styleWanted.emit({"family": name}))
         self.size_box = QDoubleSpinBox()
         self.size_box.setRange(2, 400)
@@ -78,10 +77,7 @@ class FormatBar(QToolBar):
             button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
     def set_families(self, families):
-        now = self.family.currentText()
-        self.family.clear()
-        self.family.addItems(families)
-        self.family.setCurrentText(now)
+        self.family.set_families(families)
 
     def show_state(self, style, typing, choosing):
         """style is the look of the text in hand, or None; typing and choosing say what the person is doing."""
@@ -97,7 +93,7 @@ class FormatBar(QToolBar):
         boxes = (self.family, self.size_box)
         for box in boxes:
             box.blockSignals(True)
-        self.family.setCurrentText(style.family)
+        self.family.show_family(style.family)
         if not self.size_box.hasFocus():
             self.size_box.setValue(style.size)
         for box in boxes:
@@ -111,7 +107,7 @@ class FormatBar(QToolBar):
         pix.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QColor("#c3c8da"))
+        painter.setPen(QColor("#b5c0bc"))
         painter.setBrush(QColor.fromRgbF(*rgb))
         painter.drawEllipse(3, 3, 26, 26)
         painter.end()

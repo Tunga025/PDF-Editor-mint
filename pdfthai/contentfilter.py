@@ -1,8 +1,9 @@
 """Writing the drawing of a page anew without some of its parts.
 
-MuPDF's filter does the work. It has two gaps that would damage the rest of the
-page, and both are closed here before it runs: it takes a form without resources
-of its own for an empty one, and it forgets the line width of outlined letters.
+MuPDF's filter does the work. It has three gaps that would damage the rest of the
+page, and all are closed here before it runs: it takes a form without resources
+of its own for an empty one, it forgets the line width of outlined letters, and it
+loses the colours of pictures that lie in the drawing itself with their own palette.
 """
 import re
 
@@ -18,6 +19,9 @@ _TOKEN = re.compile(rb"""
     (?P<other>.)""", re.X | re.S)
 _OUTLINED = re.compile(rb"\b[1256]\s+Tr\b")
 _WIDTH = re.compile(rb"\d*\.?\d+")
+_PALETTE = re.compile(rb"/(?:CS|ColorSpace)\s*\[")
+_SHORT_NAMES = {b"/I": b"/Indexed", b"/G": b"/DeviceGray", b"/RGB": b"/DeviceRGB", b"/CMYK": b"/DeviceCMYK"}
+_ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}
 
 
 def tokens(data):
@@ -54,6 +58,8 @@ def prepare(doc, page):
         return
     _lend_resources(doc, resources, set())
     _keep_line_widths(doc, page, resources)
+    _name_page_palettes(doc, page, resources)
+    _name_form_palettes(doc, resources, set())
 
 
 def _own_resources(doc, page):
@@ -105,10 +111,7 @@ def _lend_resources(doc, resources, seen):
 
 def _keep_line_widths(doc, page, resources):
     """Repeat each line width as a graphics state, which the filter never drops."""
-    try:
-        data = page.read_contents()
-    except Exception:  # too damaged or too large to read; the filter decides for itself
-        return
+    data = _drawing(page)
     if not _OUTLINED.search(data):
         return
     out, pos, widths, before = [], 0, {}, None
@@ -120,26 +123,143 @@ def _keep_line_widths(doc, page, resources):
         before = data[a:b] if kind == "word" else None
     if not widths:
         return
-    _add_states(doc, resources, {name: f"<</LW {width}>>" for width, name in widths.items()})
+    _add_resources(doc, resources, "ExtGState", {name: f"<</LW {width}>>" for width, name in widths.items()})
+    _set_drawing(doc, page, b"".join(out) + data[pos:])
+
+
+def _drawing(page) -> bytes:
+    """The page's content stream, empty when it is too damaged or too large to read."""
+    try:
+        return page.read_contents()
+    except Exception:  # the filter decides for itself what to make of it
+        return b""
+
+
+def _set_drawing(doc, page, data):
     xref = doc.get_new_xref()
     doc.update_object(xref, "<<>>")
-    doc.update_stream(xref, b"".join(out) + data[pos:], new=True)
+    doc.update_stream(xref, data, new=True)
     page.set_contents(xref)
 
 
-def _add_states(doc, resources, states):
-    kind, value = doc.xref_get_key(resources, "ExtGState")
+def _add_resources(doc, resources, category, entries):
+    kind, value = doc.xref_get_key(resources, category)
     if kind == "xref":
         owner, path = int(value.split()[0]), ""
     else:
-        owner, path = resources, "ExtGState/"
+        owner, path = resources, category + "/"
         if kind != "dict":
-            doc.xref_set_key(resources, "ExtGState", "<<>>")
-    for name, state in states.items():
-        doc.xref_set_key(owner, path + name, state)
+            doc.xref_set_key(resources, category, "<<>>")
+    for name, entry in entries.items():
+        doc.xref_set_key(owner, path + name, entry)
 
 
-def differs_outside(before, after, box, limit=400) -> bool:
+# -- pictures that lie in the drawing itself ------------------------------------
+
+def _name_page_palettes(doc, page, resources):
+    data, palettes = _named_palettes(_drawing(page), resources)
+    if palettes:
+        _add_resources(doc, resources, "ColorSpace", palettes)
+        _set_drawing(doc, page, data)
+
+
+def _name_form_palettes(doc, resources, seen):
+    for form in _forms(doc, resources):
+        if form in seen:
+            continue
+        seen.add(form)
+        kind, value = doc.xref_get_key(form, "Resources")
+        if kind != "xref":
+            continue
+        inner = int(value.split()[0])
+        data, palettes = _named_palettes(doc.xref_stream(form) or b"", form)
+        if palettes:
+            _add_resources(doc, inner, "ColorSpace", palettes)
+            doc.update_stream(form, data)
+        _name_form_palettes(doc, inner, seen)
+
+
+def _named_palettes(data, owner):
+    """(data with a name for every palette written inside a picture, {name: palette})."""
+    if not _PALETTE.search(data):
+        return data, {}
+    out, pos, names = [], 0, {}
+    for start, end in _palette_spots(data):
+        palette = _spelled_out(data[start:end])
+        if palette is None:
+            continue
+        name = names.setdefault(palette, f"Palette{owner}x{len(names)}")
+        out.append(data[pos:start] + f"/{name} ".encode())
+        pos = end
+    return b"".join(out) + data[pos:], {name: palette for palette, name in names.items()}
+
+
+def _palette_spots(data):
+    """Yield (start, end) of every colour space given as a list in the head of an inline picture."""
+    in_head, key, start, depth = False, b"", None, 0
+    for kind, a, b in tokens(data):
+        text = data[a:b]
+        if kind == "word" and text in (b"BI", b"ID"):
+            in_head, start = text == b"BI", None
+        elif in_head and kind == "open":
+            if start is None and text == b"[" and key in (b"/CS", b"/ColorSpace"):
+                start, depth = a, 0
+            depth += 1
+        elif start is not None and kind == "close":
+            depth -= 1
+            if not depth:
+                yield start, b
+                start = None
+        key = text
+
+
+def _spelled_out(palette):
+    """The colour space with the full names used outside pictures. None when it can't be told what it means."""
+    out = []
+    for kind, a, b in tokens(palette):
+        text = palette[a:b]
+        if kind == "name":
+            text = _SHORT_NAMES.get(text, text)
+            if text not in _SHORT_NAMES.values():
+                return None
+        elif kind == "string":
+            text = b"<" + _string_bytes(text[1:-1]).hex().encode() + b">"
+        out.append(text)
+    return b" ".join(out).decode("latin-1")
+
+
+def _string_bytes(text):
+    """What a string in brackets stands for."""
+    def plain(match):
+        escaped = match[1]
+        if escaped[:1].isdigit():
+            return bytes([int(escaped, 8) & 255])
+        return b"" if escaped in (b"\n", b"\r", b"\r\n") else _ESCAPES.get(escaped, escaped)
+    return re.sub(rb"\\([0-7]{1,3}|\r\n|.)", plain, text, flags=re.S)
+
+
+# -- annotations ----------------------------------------------------------------
+
+def separate_annotations(page):
+    """Make objects of the annotations that are written inside the page itself.
+
+    Any change to the page object would otherwise replace them, and MuPDF would go on
+    drawing the ones it had read before: highlights vanish and notes get wrong pictures.
+    """
+    pdf = pymupdf._as_pdf_document(page.parent, required=False)
+    if not pdf.m_internal:
+        return
+    annotations = pymupdf.mupdf.pdf_dict_gets(pymupdf._as_pdf_page(page).obj(), "Annots")
+    for n in range(annotations.pdf_array_len()):
+        one = annotations.pdf_array_get(n)
+        if one.pdf_is_dict() and not one.pdf_is_indirect():
+            annotations.pdf_array_put(n, pdf.pdf_add_object(one))
+
+
+# -- checking -------------------------------------------------------------------
+
+
+def differs_outside(before, after, box, limit=100) -> bool:
     """Whether two pictures (width, height, stride, RGB bytes) differ in more than limit dots outside box."""
     width, height, stride, old = before
     if after[:3] != before[:3]:
@@ -159,4 +279,8 @@ def differs_outside(before, after, box, limit=400) -> bool:
 
 
 def _different(old, new):
-    return sum(abs(a - b) > 60 for a, b in zip(old[1::3], new[1::3]))
+    """How many dots differ clearly in red, green or blue."""
+    if len(old) != len(new):
+        return max(len(old), len(new)) // 3
+    clear = [abs(a - b) > 60 for a, b in zip(old, new)]
+    return sum(map(any, zip(clear[::3], clear[1::3], clear[2::3])))

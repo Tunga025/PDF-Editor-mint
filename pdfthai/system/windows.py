@@ -2,7 +2,8 @@
 import os
 from pathlib import Path
 
-from .base import NAME, System
+from .. import NAME
+from .base import System
 
 
 class Windows(System):
@@ -30,5 +31,5 @@ class Windows(System):
     def choose_default_program(self, window):
         """Windows lets only the person choose; open its page for that."""
         from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(window, NAME, "หน้าตั้งค่าของ Windows จะเปิดขึ้น\nค้นหา .pdf ในหน้านั้น แล้วเลือก PDF ไทย")
+        QMessageBox.information(window, NAME, f"หน้าตั้งค่าของ Windows จะเปิดขึ้น\nค้นหา .pdf ในหน้านั้น แล้วเลือก {NAME}")
         os.startfile("ms-settings:defaultapps")
