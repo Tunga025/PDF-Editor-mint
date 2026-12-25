@@ -2,6 +2,8 @@
 
 เวอร์ชัน 1.0.0 Demo (รุ่นทดลองรุ่นแรก)
 
+**ดาวน์โหลดตัวติดตั้ง:** [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.0.0-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDFThai-Setup-1.0.0-demo.zip)
+
 โปรแกรมแก้ไข PDF ภาษาไทยสำหรับ Windows 10 (รุ่น 1809 ขึ้นไป) และ Windows 11 แบบ 64 บิต ทำงานในเครื่องทั้งหมด ไม่ส่งไฟล์ขึ้นอินเทอร์เน็ต
 
 ## ทำอะไรได้บ้าง
