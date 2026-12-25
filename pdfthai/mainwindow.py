@@ -216,7 +216,6 @@ class MainWindow(QMainWindow):
         self.a_open = A("open", tr("เปิด"), self.open, "Ctrl+O")
         self.a_save = A("save", tr("บันทึก"), self.save, "Ctrl+S")
         self.a_save_as = A(None, tr("บันทึกเป็นไฟล์ใหม่…"), self.save_as, "Ctrl+Shift+S")
-        self.a_new = A(None, tr("เอกสารเปล่า"), self.new, "Ctrl+N")
         self.tool_actions = {type(tool): A(tool.icon, tr(tool.title), lambda tool=tool: tool.start(self),
                                           tip=tr(tool.description))
                              for tool in TOOLS}
@@ -567,12 +566,6 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr("เจ้าของไฟล์นี้ไม่อนุญาตให้แก้ไข เปิดอ่านได้อย่างเดียว"), 10000)
         elif password:
             QMessageBox.information(self, NAME, tr("ไฟล์นี้มีรหัสผ่าน เมื่อบันทึกแล้ว ไฟล์ที่บันทึกจะไม่มีรหัสผ่าน"))
-
-    def new(self):
-        if self._leave():
-            self._keep_place()
-            self._use(Document(self.cat))
-            self.a_text.trigger()
 
     def _use(self, document):
         self.document = document

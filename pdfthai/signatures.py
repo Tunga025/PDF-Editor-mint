@@ -1,5 +1,7 @@
 """Signatures that have been put on a page. Each is a PDF stamp, so it can be moved again at any time."""
+import re
 from dataclasses import dataclass
+from math import ceil, floor
 from uuid import uuid4
 
 import pymupdf
@@ -16,8 +18,8 @@ class Signature:
 
 
 def read(page) -> list[Signature]:
-    """The signatures of a page, the one on top last."""
-    return [Signature(note.xref, tuple(note.rect)) for note in _notes(page)]
+    """The signatures of a page that can be moved, the one on top last."""
+    return [Signature(note.xref, tuple(note.rect)) for note in _notes(page) if _source(page.parent, note.xref)]
 
 
 def put(page, box, picture, rotation):
@@ -35,14 +37,8 @@ def put(page, box, picture, rotation):
 
 def picture(pdf, signature) -> tuple[bytes, int]:
     """The picture that was put in, as PNG, and how far it lies turned counter-clockwise on the page."""
-    look = _look(pdf, signature.xref)
-    stored = int(pdf.xref_get_key(look, "Resources/XObject/I")[1].split()[0])
-    image = pymupdf.Pixmap(pdf, stored)
-    kind, mask = pdf.xref_get_key(stored, "SMask")
-    if kind == "xref":
-        image = pymupdf.Pixmap(image, pymupdf.Pixmap(pdf, int(mask.split()[0])))
-    cos, sin = (round(float(n)) for n in pdf.xref_get_key(look, "Matrix")[1].strip("[]").split()[:2])
-    return image.tobytes("png"), next(degrees for degrees, turn in TURNS.items() if turn == (cos, sin))
+    stored, turned = _source(pdf, signature.xref)
+    return _pixels(pdf, stored).tobytes("png"), turned
 
 
 def move(page, signature, box):
@@ -52,6 +48,67 @@ def move(page, signature, box):
 def remove(page, signature):
     for note in _notes(page, signature.xref):
         page.delete_annot(note)
+
+
+def erase(page, area):
+    """Wipe out what the signatures of a page show inside area, and keep the rest of them."""
+    for signature in read(page):
+        if not pymupdf.Rect(signature.box).intersects(area):
+            continue
+        stored, turned = _source(page.parent, signature.xref)
+        image = _pixels(page.parent, stored)
+        before = image.samples
+        image.set_rect(_part_of_picture(image, signature.box, area, turned), (0,) * image.n)
+        if image.samples == before:
+            continue
+        remove(page, signature)
+        if any(image.samples[image.n - 1::image.n]):  # something can still be seen
+            put(page, signature.box, image.tobytes("png"), turned)
+
+
+def _part_of_picture(image, box, area, turned):
+    """The pixels of a picture that lie inside area, when the picture is in box, turned counter-clockwise."""
+    x0, y0, x1, y1 = box
+    left, right = ((x - x0) / (x1 - x0) for x in (area[0], area[2]))
+    top, bottom = ((y - y0) / (y1 - y0) for y in (area[1], area[3]))
+    left, top, right, bottom = {0: (left, top, right, bottom), 90: (1 - bottom, left, 1 - top, right),
+                                180: (1 - right, 1 - bottom, 1 - left, 1 - top),
+                                270: (top, 1 - right, bottom, 1 - left)}[turned]
+    return pymupdf.IRect(floor(left * image.width), floor(top * image.height),
+                         ceil(right * image.width), ceil(bottom * image.height)) & image.irect
+
+
+def _pixels(pdf, stored):
+    """A stored picture in RGB, with its transparency."""
+    image = pymupdf.Pixmap(pdf, stored)
+    if image.colorspace.n != 3:
+        image = pymupdf.Pixmap(pymupdf.csRGB, image)
+    kind, mask = pdf.xref_get_key(stored, "SMask")
+    if kind != "xref":
+        return image if image.alpha else pymupdf.Pixmap(image, 1)
+    mask = pymupdf.Pixmap(pdf, int(mask.split()[0]))
+    if (mask.width, mask.height) != (image.width, image.height):  # compressing can shrink one more than the other
+        mask = pymupdf.Pixmap(mask, image.width, image.height)
+    return pymupdf.Pixmap(image, mask)
+
+
+def _source(pdf, xref):
+    """The number of the picture in a stamp and how far it is turned. None when another program has redrawn the stamp."""
+    if pdf.xref_get_key(xref, "AP/N")[0] != "xref":
+        return None
+    look = _look(pdf, xref)
+    pictures = re.findall(r"/\S+\s+(\d+)\s+0\s+R", _text(pdf, *pdf.xref_get_key(look, "Resources/XObject")))
+    matrix = re.findall(r"[-+.\d]+", pdf.xref_get_key(look, "Matrix")[1]) or ["1", "0"]
+    turn = tuple(round(float(n)) for n in matrix[:2])
+    turned = next((degrees for degrees, known in TURNS.items() if known == turn), None)
+    if len(pictures) != 1 or turned is None or pdf.xref_get_key(int(pictures[0]), "Subtype")[1] != "/Image":
+        return None
+    return int(pictures[0]), turned
+
+
+def _text(pdf, kind, value):
+    """The words of a PDF value, also when it is stored elsewhere in the file."""
+    return pdf.xref_object(int(value.split()[0])) if kind == "xref" else value
 
 
 def _notes(page, xref=None):

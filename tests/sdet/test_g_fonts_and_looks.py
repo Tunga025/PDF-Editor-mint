@@ -343,7 +343,7 @@ def test_tiles_click(win, monkeypatch, said):
     for kind in {type(t) for t in tools.TOOLS}:
         old = kind.start
         monkeypatch.setattr(kind, "start", lambda self, window, old=old: (started.append(self.title), old(self, window))[1])
-    for title in [t.title for t in tools.TOOLS if not isinstance(t, tools.NewDocument)]:
+    for title in [t.title for t in tools.TOOLS]:
         tile = next(b for b in visible_parts(win, QPushButton) if b.objectName() == "tile" and b.accessibleName() == title)
         QTest.mouseClick(tile, Qt.MouseButton.LeftButton)
         pump()

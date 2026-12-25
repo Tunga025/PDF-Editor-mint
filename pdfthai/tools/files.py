@@ -15,16 +15,6 @@ from ..tooldialog import ToolDialog
 from .base import FILES, PAGES, Tool, ask_new_file, confirmed
 
 
-class NewDocument(Tool):
-    title, icon = "เริ่มจากหน้าเปล่า", "blank"
-    kind = PAGES
-    description = "สร้างเอกสารเปล่าขึ้นมาใหม่\nแล้วพิมพ์ข้อความเอง"
-    needs_document = False
-
-    def run(self, window):
-        window.new()
-
-
 class Merge(Tool):
     title, icon = "รวมไฟล์", "merge"
     kind = FILES

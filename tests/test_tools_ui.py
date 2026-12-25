@@ -67,7 +67,7 @@ def page_texts(document):
 def test_every_tool_describes_itself_and_has_a_tile(qt):  # noqa: F811
     window = ui.MainWindow(Catalogue(), load_fonts=False)
     tiles = [b for b in window.stack.widget(0).findChildren(QPushButton) if b.objectName() == "tile"]
-    assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 12
+    assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 11
     assert all(len(t.description.split("\n")) == 2 and not t.icon.isspace() for t in tools.TOOLS)
     beside_page = [b.text() for b in window.tool_panel.buttons]
     assert [window.a_select.text(), *beside_page] == [t.title for t in tools.TOOLS]

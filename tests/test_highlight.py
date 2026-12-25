@@ -233,3 +233,13 @@ def test_own_color(marking, monkeypatch):
     marking.highlight_bar.other.trigger()
     assert marking.view.mark_color.name() == "#123456"
     marking.highlight_bar.colors["#ffe94d"].trigger()
+
+
+def test_erasing_a_part_of_a_line_takes_only_that_part_of_the_highlight(document):
+    x0, y0, x1, y1 = line_boxes(document)[0]
+    document.add_highlight({0: [(x0, y0, x1, y1)]}, YELLOW)
+    middle = (y0 + y1) / 2
+    document.erase_area(0, (x0 - 2, y0 - 2, x0 + 20, middle))
+    left = document.highlights(0)[0]
+    assert not left.holds(x0 + 10, y0 + 1)
+    assert left.holds(x0 + 10, y1 - 1) and left.holds(x1 - 5, y0 + 1)

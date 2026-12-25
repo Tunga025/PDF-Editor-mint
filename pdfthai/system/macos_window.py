@@ -41,7 +41,7 @@ def build_menu_bar(window):
     w = window
     window.menuBar().clear()
     menus = {
-        tr("ไฟล์"): ([w.a_open, w.a_new], [w.a_save, w.a_save_as], [w.a_print], [w.a_default], [close]),
+        tr("ไฟล์"): ([w.a_open], [w.a_save, w.a_save_as], [w.a_print], [w.a_default], [close]),
         tr("แก้ไข"): ([w.a_undo, w.a_redo], [w.a_find, w.a_next, w.a_prev], [w.a_read, w.a_select, w.a_text, w.a_highlight, w.a_erase]),
         tr("มุมมอง"): ([w.a_in, w.a_out, w.a_fit, w.a_fit_page], [w.a_full]),
         tr("หน้า"): ([w.a_rotate, w.a_blank, w.a_insert, w.a_extract, w.a_drop],),

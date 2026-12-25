@@ -589,7 +589,10 @@ class Document:
         with self.change(), self._flat(pno) as page:
             for field_ in [w for w in page.widgets() if inside(w.rect)]:
                 page.delete_widget(field_)
-            for note in [a for a in page.annots() if inside(a.rect)]:
+            highlights.erase(page, area)
+            signatures.erase(page, area)
+            cut_already = {mark.xref for mark in (*highlights.read(page), *signatures.read(page))}
+            for note in [a for a in page.annots() if a.xref not in cut_already and inside(a.rect)]:
                 page.delete_annot(note)
             prepare(self.doc, page)
             page.add_redact_annot(area, fill=color, cross_out=False)
