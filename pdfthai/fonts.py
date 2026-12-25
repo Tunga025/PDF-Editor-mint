@@ -91,6 +91,7 @@ def _weights(font) -> list[int]:
     return [regular, BOLD] if regular < BOLD <= axis.maxValue else [regular]
 
 
+@lru_cache(maxsize=None)
 def _read_faces(path: str) -> list[Face]:
     faces = []
     if path.lower().endswith(".ttc"):
