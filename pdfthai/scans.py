@@ -60,7 +60,7 @@ class Sheet:
         return ReadLine(words, direction, Run("", told["family"], max(2.0, size), bold=told["bold"]))
 
 
-def _enlarged(sheet) -> float:
+def enlarged(sheet) -> float:
     """How many times larger than A4 a page is that can't be paper. It is a picture for which each dot was made a point."""
     longest = max(sheet.width, sheet.height)
     return longest / USUAL_SHEET if longest > LONGEST_SHEET else 1.0
@@ -68,8 +68,8 @@ def _enlarged(sheet) -> float:
 
 def take_picture(page, known) -> Sheet:
     """The page as it is shown. The places in known, whose text needs no reading, stay empty."""
-    enlarged = _enlarged(page.rect)
-    scale = min(DPI / 72 / enlarged, math.sqrt(MOST_DOTS / max(1.0, page.rect.width * page.rect.height)))
+    times = enlarged(page.rect)
+    scale = min(DPI / 72 / times, math.sqrt(MOST_DOTS / max(1.0, page.rect.width * page.rect.height)))
     grey = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY, alpha=False)
     dots = bytearray(grey.samples)
     to_dots = page.rotation_matrix * pymupdf.Matrix(scale, scale)
@@ -77,7 +77,7 @@ def take_picture(page, known) -> Sheet:
         area = (pymupdf.Rect(box) * to_dots).normalize().irect & pymupdf.IRect(0, 0, grey.width, grey.height)
         for y in range(area.y0, area.y1):
             dots[y * grey.width + area.x0:y * grey.width + area.x1] = b"\xff" * max(0, area.x1 - area.x0)
-    return Sheet(grey.width, grey.height, 72 * scale * enlarged, bytes(dots), ~to_dots)
+    return Sheet(grey.width, grey.height, 72 * scale * times, bytes(dots), ~to_dots)
 
 
 @dataclass(frozen=True)

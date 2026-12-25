@@ -16,6 +16,7 @@ WORD_GAP = 1.2              # parts of the size; texts on one line that are fart
 SAME_LINE = 0.25            # parts of the size between the baselines of parts of one line
 MOST_LINES = 12             # a cell with more is a part of the page's layout
 CLEAR = 0.3                 # points between the letters and the border
+CLEAR_FOR_LARGE = 0.025     # the same as a part of the size, for large letters
 SMALLEST_WHOLE = 0.6        # text that would have to be smaller than this to keep its words whole breaks them
 SMALLER, SMALLEST = 0.95, 0.08  # the steps in which text shrinks until it fits, and where that ends
 EMPTY_SIZE = 0.6            # the size of letters in a table without any, as a part of the height of the cell
@@ -61,7 +62,7 @@ class CellText:
         It also becomes a little smaller before a word is broken in the middle.
         """
         _, top, _, bottom = self.cell.along(self.direction)
-        room = max(bottom - top - 2 * CLEAR, sum(self.reach) + self.high)
+        room = max(bottom - top - 2 * self.clear, sum(self.reach) + self.high)
         scale = 1.0
         while True:
             smaller = [[replace(run, size=run.size * scale) for run in runs if run.text] for runs in paragraphs]
@@ -82,6 +83,11 @@ class CellText:
                    for word in thai.segments(run.text))
 
     @property
+    def clear(self) -> float:
+        """What stays free between the letters and the border."""
+        return max(CLEAR, CLEAR_FOR_LARGE * self.style.size)
+
+    @property
     def high(self) -> float:
         """From the first baseline of the old text to the last."""
         return self.baselines[-1] - self.baselines[0] if self.baselines else 0.0
@@ -90,7 +96,7 @@ class CellText:
         """Where the first line stands: the text keeps to the top, the middle or the bottom of the cell."""
         _, top, _, bottom = self.cell.along(self.direction)
         wanted = self._wanted_baseline(size, count, (count - 1) * leading)
-        highest, lowest = top + CLEAR + above, bottom - CLEAR - below - (count - 1) * leading
+        highest, lowest = top + self.clear + above, bottom - self.clear - below - (count - 1) * leading
         return max(highest, min(wanted, lowest)) if highest <= lowest else wanted
 
     def _wanted_baseline(self, size, count, high) -> float:

@@ -10,7 +10,7 @@ from typing import NamedTuple
 import pymupdf
 
 from . import ruling
-from .scans import is_scan
+from .scans import enlarged, is_scan
 
 THIN = 4.5          # points; a filled area that is no wider is a line
 DASH_GAP = 4        # points between the dashes or dots of one line
@@ -26,6 +26,7 @@ MOST_ROOMS = 400_000    # more walls than this belong to a drawing, such as a ma
 SCAN_SCALE = 2          # dots per point
 LONGEST_LETTER = 24     # points
 THICKEST_RULE = 3       # points
+LARGEST_PICTURE = 100_000_000   # dots; unpacking a larger one again would keep people waiting for many seconds
 
 
 class Wall(NamedTuple):
@@ -122,7 +123,7 @@ def find(document, pno, direction) -> list[Table]:
         level, upright = (a + b for a, b in zip(lines, areas))
         found = _better(found, [cells for cells in _tables(level, upright, SAME, UNCOLORED_ROW) if _is_grid(cells)])
     if not found and is_scan(document, pno):
-        found = _tables(*_walls_in_picture(document, pno), SAME_IN_SCAN)
+        found = _tables_in_picture(document, pno)
     return [Table(cells, direction) for cells in found]
 
 
@@ -166,8 +167,19 @@ def _add_box(walls, box, half):
         _add_line(walls, a, b, half)
 
 
-def _walls_in_picture(document, pno) -> tuple:
-    width, height, _, data = document.gray(pno, SCAN_SCALE)
+def _tables_in_picture(document, pno) -> list[list[Cell]]:
+    """The tables of a scanned page. They are looked for as if the page were a sheet of paper, however large it is."""
+    page = document.doc[pno]
+    if any(picture["width"] * picture["height"] > LARGEST_PICTURE for picture in page.get_image_info()):
+        return []
+    times = enlarged(page.rect)
+    found = _tables(*_walls_in_picture(document, pno, SCAN_SCALE / times), SAME_IN_SCAN)
+    return [[Cell(*(side * times for side in cell)) for cell in cells] for cells in found]
+
+
+def _walls_in_picture(document, pno, scale) -> tuple:
+    """The level and the upright walls, SCAN_SCALE dots of the picture taken as one point."""
+    width, height, _, data = document.gray(pno, scale)
     dark = ruling.ink(data, ruling.dark_level(data))
     level, upright = [], []
     for box in ruling.ruled_lines(dark, width, height, LONGEST_LETTER * SCAN_SCALE, THICKEST_RULE * SCAN_SCALE):

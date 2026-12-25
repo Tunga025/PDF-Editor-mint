@@ -1,4 +1,6 @@
 """Typing straight into the cells of a table."""
+import time
+
 import pymupdf
 import pytest
 from PySide6.QtCore import QPointF, Qt
@@ -214,3 +216,18 @@ def test_turned_pages(win, tmp_path, rotation):
     type_text(win, "0")
     key(win, Qt.Key.Key_Return)
     assert words(win, 0, 1) == "10" and cell_of(win) == (0, 2)
+
+
+def test_a_photo_of_a_table_does_not_keep_people_waiting(win, tmp_path):
+    """One dot of the photo is one point here, so the page is five times as large as paper."""
+    with pymupdf.open(tmp_path / "ตาราง.pdf") as table, pymupdf.open() as photo:
+        dots = table[0].get_pixmap(matrix=pymupdf.Matrix(5, 5))
+        page = photo.new_page(width=dots.width, height=dots.height)
+        page.insert_image(page.rect, stream=dots.tobytes("jpg"))
+        photo.save(tmp_path / "photo.pdf")
+    start = time.monotonic()
+    found = Document(Catalogue(), tmp_path / "photo.pdf").cells(0)
+    assert time.monotonic() - start < 3
+    assert len(found) == len(win.document.cells(0))
+    assert all(abs(side / 5 - other) < 3 for cell, same in zip(sorted(found), sorted(win.document.cells(0)))
+               for side, other in zip(cell, same))
