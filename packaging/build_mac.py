@@ -9,7 +9,6 @@ macOS warns about the app until Apple has checked it. With a paid Apple Develope
     MAC_SIGN_NAME   the certificate in the keychain, "Developer ID Application: NAME (TEAM)"
     MAC_NOTARY_KEY, MAC_NOTARY_KEY_ID, MAC_NOTARY_ISSUER   an App Store Connect API key (path of the .p8 file, two ids)
 """
-import os
 import plistlib
 import re
 import shutil
@@ -20,6 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
+from mac_signing import choose_signer, program_files, run  # noqa: E402
 from pdfthai import LABEL, VERSION  # noqa: E402
 
 WORK = ROOT / "build" / "mac"
@@ -27,11 +27,6 @@ APP = WORK / "dist" / "PDF ไทย.app"
 MACOS = "12.0"
 WHEELS = ["PySide6-Essentials==6.9.3", "shiboken6==6.9.3", "uharfbuzz==0.57.0", "fonttools==4.69.1"]
 PYMUPDF = "pymupdf==1.28.2"  # has no single wheel for both chips, so the two are joined
-
-
-def run(*command, **more):
-    print("+", *command, flush=True)
-    return subprocess.run([str(c) for c in command], check=True, **more)
 
 
 def install():
@@ -73,64 +68,37 @@ def make_app():
             "LSItemContentTypes": ["com.adobe.pdf"]}],
     })
     plist.write_bytes(plistlib.dumps(info))
-    sign()
 
 
-def sign():
-    """Changing Info.plist broke the seal, so sign again, from the innermost files outwards."""
-    name = os.environ.get("MAC_SIGN_NAME")
-    if not name:  # "-" is a signature without a certificate; Apple silicon needs at least that
-        run("codesign", "--force", "--deep", "--sign", "-", APP)
-        return
-    seal = ("codesign", "--force", "--timestamp", "--options", "runtime", "--sign", name)
-    for f in sorted(APP.rglob("*"), key=lambda f: -len(f.parts)):
-        if not f.is_symlink() and f.is_file() and ".framework" not in str(f) and is_program(f):
-            run(*seal, f)
-    for f in APP.rglob("*.framework"):
-        if not f.is_symlink():
-            run(*seal, f)
-    run(*seal, "--entitlements", HERE / "mac.entitlements", APP)
+def problems(program):
+    """Why this file would not run on every Mac we promise; an empty list when it would."""
+    chips = read_output("lipo", "-archs", program).split()
+    if not {"x86_64", "arm64"} <= set(chips):
+        return [f"{program.name}: only {chips}"]
+    needs = re.findall(r"(?:minos|LC_VERSION_MIN_MACOSX\n\s+cmdsize \d+\n\s+version) (\S+)",
+                       read_output("otool", "-arch", "all", "-l", program))
+    return [f"{program.name}: needs macOS {need}" for need in needs if version_key(need) > version_key(MACOS)]
 
 
-def notarize(image):
-    """Let Apple look for malware, then fasten its approval to the image."""
-    if not os.environ.get("MAC_NOTARY_KEY"):
-        print("not checked by Apple: macOS will warn the first time the app is opened")
-        return
-    run("codesign", "--force", "--timestamp", "--sign", os.environ["MAC_SIGN_NAME"], image)
-    run("xcrun", "notarytool", "submit", image, "--wait", "--key", os.environ["MAC_NOTARY_KEY"],
-        "--key-id", os.environ["MAC_NOTARY_KEY_ID"], "--issuer", os.environ["MAC_NOTARY_ISSUER"])
-    run("xcrun", "stapler", "staple", image)
-    run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose", image)
+def read_output(*command):
+    return subprocess.run([str(part) for part in command], capture_output=True, text=True, check=True).stdout
 
 
-def is_program(f):
-    with f.open("rb") as file:
-        return file.read(4) in (b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe")
+def version_key(version):
+    return [int(number) for number in version.split(".")]
 
 
 def check():
-    """Every program file must hold both chips and accept the oldest macOS we promise."""
     run("codesign", "--verify", "--deep", "--strict", APP)
-    bad = [f"{f}: a link to nothing" for f in APP.rglob("*") if f.is_symlink() and not f.exists()]
-    count = 0
-    for f in APP.rglob("*"):
-        if f.is_symlink() or not f.is_file() or not is_program(f):
-            continue
-        count += 1
-        chips = subprocess.run(["lipo", "-archs", f], capture_output=True, text=True, check=True).stdout.split()
-        if not {"x86_64", "arm64"} <= set(chips):
-            bad.append(f"{f.name}: {chips}")
-        load = subprocess.run(["otool", "-arch", "all", "-l", f], capture_output=True, text=True, check=True).stdout
-        for m in re.findall(r"minos (\S+)|LC_VERSION_MIN_MACOSX\n\s+cmdsize \d+\n\s+version (\S+)", load):
-            need = m[0] or m[1]
-            if [int(n) for n in need.split(".")] > [int(n) for n in MACOS.split(".")]:
-                bad.append(f"{f.name}: needs macOS {need}")
-    if bad or not count:
-        sys.exit("not usable on every Mac:\n" + "\n".join(bad))
-    sizes = sorted(((f.stat().st_size, f.name) for f in APP.rglob("*") if f.is_file() and not f.is_symlink()), reverse=True)
-    print("largest files:", ", ".join(f"{name} {size / 1e6:.1f} MB" for size, name in sizes[:12]))
-    print(f"{count} program files, all for Intel and Apple silicon, macOS {MACOS} or later")
+    programs = list(program_files(APP))
+    if not programs:
+        sys.exit("no program files found in the app")
+    found = [f"{path}: a link to nothing" for path in APP.rglob("*") if path.is_symlink() and not path.exists()]
+    for program in programs:
+        found += problems(program)
+    if found:
+        sys.exit("not usable on every Mac:\n" + "\n".join(found))
+    print(f"{len(programs)} program files, all for Intel and Apple silicon, macOS {MACOS} or later")
 
 
 def make_image(out):
@@ -151,9 +119,12 @@ def main(out):
     install()
     make_icon()
     make_app()
+    signer = choose_signer()
+    signer.sign_app(APP)
     check()
-    make_image(Path(out).resolve())
-    notarize(Path(out).resolve())
+    image = Path(out).resolve()
+    make_image(image)
+    signer.approve_image(image)
 
 
 if __name__ == "__main__":

@@ -41,10 +41,9 @@ jobs:
           name=$(security find-identity -v -p codesigning "$chain" | sed -n 's/.*"\(Developer ID Application.*\)"/\1/p' | head -1)
           [ -n "$name" ] || { echo "the certificate is not a Developer ID Application certificate"; exit 1; }
           echo "MAC_SIGN_NAME=$name" >> "$GITHUB_ENV"
-          if [ -n "$NOTARY_KEY" ]; then
-            printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
-            echo "MAC_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
-          fi
+          [ -n "$NOTARY_KEY" ] || { echo "MAC_NOTARY_KEY_P8 is missing"; exit 1; }
+          printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          echo "MAC_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
       - run: python packaging/build_mac.py PDFThai-mac.dmg
         env:
           MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
