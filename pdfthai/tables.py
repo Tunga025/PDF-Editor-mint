@@ -26,7 +26,8 @@ MOST_ROOMS = 400_000    # more walls than this belong to a drawing, such as a ma
 SCAN_SCALE = 2          # dots per point
 LONGEST_LETTER = 24     # points
 THICKEST_RULE = 3       # points
-LARGEST_PICTURE = 100_000_000   # dots; unpacking a larger one again would keep people waiting for many seconds
+HUGGED = 1              # points between the ends of a text and those of the colour behind it, when that marks the text
+MOST_AREAS = 2000       # with more of them the page has a drawing, and looking for text in each would take long
 
 
 class Wall(NamedTuple):
@@ -116,8 +117,9 @@ class Table:
 def find(document, pno, direction) -> list[Table]:
     """The tables on a page."""
     with document.flat(pno) as page:
-        lines, areas = _walls_of_drawings(page)
+        lines, areas = _drawn_on(page)
     found = _tables(*lines, SAME)
+    areas = _walls_around(_without_marks(areas, document.text_rows(pno)) if len(areas) <= MOST_AREAS else areas)
     if any(areas):
         # Colours alone also make a table, such as one with a grey row after each white one.
         level, upright = (a + b for a, b in zip(lines, areas))
@@ -139,19 +141,79 @@ def _better(ruled, colored) -> list:
 # -- walls ---------------------------------------------------------------------
 
 
-def _walls_of_drawings(page) -> tuple:
-    """((level walls, upright walls) of the lines on a page, the same of its larger areas)."""
-    lines, areas = ([], []), ([], [])
+def _drawn_on(page) -> tuple:
+    """((level walls, upright walls) of the lines on a page, [box of every larger area])."""
+    lines, areas = ([], []), []
     for drawing in page.get_cdrawings():
         half = (drawing.get("width") or 0) / 2 if "s" in drawing["type"] else 0
-        for kind, *what in drawing["items"]:
-            if kind == "l":
-                _add_line(lines, *what[:2], half)
-            elif kind in ("re", "qu"):
-                box = pymupdf.Rect(what[0]) if kind == "re" else pymupdf.Quad(what[0]).rect
-                is_line = half or min(box.width, box.height) <= THIN
-                _add_box(lines if is_line else areas, box, half)
+        if half:
+            for a, b in (item[1:3] for item in drawing["items"] if item[0] == "l"):
+                _add_line(lines, a, b, half)
+        for box in _boxes_of(drawing["items"], with_polygons=not half):
+            if half or min(box.width, box.height) <= THIN:
+                _add_box(lines, box, half)
+            else:
+                areas.append(box)
     return lines, areas
+
+
+def _boxes_of(items, with_polygons) -> list:
+    """The rectangles in a drawing, if wanted with those that were filled as polygons."""
+    boxes = [pymupdf.Rect(what) if kind == "re" else pymupdf.Quad(what).rect for kind, what, *_ in items if kind in ("re", "qu")]
+    return boxes + [box for box in map(_box_of_corners, _polygons(items)) if box] if with_polygons else boxes
+
+
+def _polygons(items) -> list:
+    """The corners of every shape made of straight lines only."""
+    shapes, end = [], None
+    for kind, *what in items:
+        if kind != "l":
+            end = None
+            continue
+        a, b = what[:2]
+        if a != end:
+            shapes.append([a])
+        shapes[-1].append(b)
+        end = b
+    return shapes
+
+
+def _box_of_corners(corners) -> pymupdf.Rect | None:
+    """The rectangle with these corners, None for any other shape."""
+    xs, ys = [x for x, _ in corners], [y for _, y in corners]
+    box = pymupdf.Rect(min(xs), min(ys), max(xs), max(ys))
+    is_box = len({(round(x, 1), round(y, 1)) for x, y in corners}) == 4 and all(
+        min(x - box.x0, box.x1 - x) < 0.1 and min(y - box.y0, box.y1 - y) < 0.1 for x, y in corners)
+    return box if is_box else None
+
+
+def _walls_around(boxes) -> tuple:
+    walls = [], []
+    for box in boxes:
+        _add_box(walls, box, 0)
+    return walls
+
+
+def _without_marks(areas, rows) -> list:
+    """The areas without those that mark text, as a highlighter does. In a cell there is some space beside the text."""
+    texts = [(row["dir"], [char["bbox"] for span in row["spans"] for char in span["chars"] if char["bbox"]]) for row in rows]
+    texts = [(direction, boxes, _around(boxes)) for direction, boxes in texts if boxes]
+    return [area for area in areas if not any(area.intersects(whole) and _marks(area, direction, boxes)
+                                              for direction, boxes, whole in texts)]
+
+
+def _around(boxes) -> pymupdf.Rect:
+    return pymupdf.Rect(*(min(box[n] for box in boxes) for n in (0, 1)), *(max(box[n] for box in boxes) for n in (2, 3)))
+
+
+def _marks(area, direction, boxes) -> bool:
+    """Whether the letters of a line that lie on an area start and end where it does."""
+    inside = [box for box in boxes if area.contains(pymupdf.Point((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))]
+    if not inside:
+        return False
+    start, _, end, _ = Cell(*area).along(direction)
+    first, _, last, _ = Cell(*_around(inside)).along(direction)
+    return first - start < HUGGED and end - last < HUGGED
 
 
 def _add_line(walls, a, b, half):
@@ -169,10 +231,7 @@ def _add_box(walls, box, half):
 
 def _tables_in_picture(document, pno) -> list[list[Cell]]:
     """The tables of a scanned page. They are looked for as if the page were a sheet of paper, however large it is."""
-    page = document.doc[pno]
-    if any(picture["width"] * picture["height"] > LARGEST_PICTURE for picture in page.get_image_info()):
-        return []
-    times = enlarged(page.rect)
+    times = enlarged(document.doc[pno].rect)
     found = _tables(*_walls_in_picture(document, pno, SCAN_SCALE / times), SAME_IN_SCAN)
     return [[Cell(*(side * times for side in cell)) for cell in cells] for cells in found]
 

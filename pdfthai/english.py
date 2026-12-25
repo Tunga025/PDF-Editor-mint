@@ -191,6 +191,8 @@ _MESSAGES = {
     "ลบข้อความแล้ว": "Text deleted",
     "แก้ไขข้อความแล้ว": "Text edited",
     "แก้ไขเซลล์แล้ว": "Cell edited",
+    "ข้อความยาวเกินช่อง ตัวอักษรจึงเล็กลงมาก ลองใช้ข้อความที่สั้นกว่านี้":
+        "The text is too long for this cell, so its letters became very small. Try a shorter text.",
     "นี่คือแถวสุดท้ายของตาราง": "This is the last row of the table",
     "นี่คือเซลล์สุดท้ายของตาราง": "This is the last cell of the table",
     "นี่คือเซลล์แรกของตาราง": "This is the first cell of the table",

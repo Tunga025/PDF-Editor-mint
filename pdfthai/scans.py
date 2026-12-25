@@ -147,18 +147,18 @@ class Shades:
     """How a page looks, coarsely, to see later whether something has changed."""
 
     def __init__(self, document, pno):
-        self.width, self.height, self.stride, self.dots = document.render(pno, SHADE_SCALE, highlights=False)
+        self.scale = SHADE_SCALE / enlarged(document.doc[pno].rect)
+        self.width, self.height, self.stride, self.dots = document.render(pno, self.scale, highlights=False)
 
     def at(self, box) -> bytes:
-        x0, y0, x1, y1 = (int(v * SHADE_SCALE) for v in box)
+        x0, y0, x1, y1 = (int(v * self.scale) for v in box)
         x0, x1 = max(0, x0), min(self.width, x1 + 1)
         return b"".join(self.dots[y * self.stride + 3 * x0:y * self.stride + 3 * x1]
                         for y in range(max(0, y0), min(self.height, y1 + 1)))
 
-
     def is_plain(self, box) -> bool:
         """Whether there is nothing in a box but its colour, which may change slowly."""
-        x0, y0, x1, y1 = (int(v * SHADE_SCALE) for v in box)
+        x0, y0, x1, y1 = (int(v * self.scale) for v in box)
         rows = [self.dots[y * self.stride + 3 * x0 + 1:y * self.stride + 3 * x1:3] for y in range(max(0, y0), min(self.height, y1))]
         return not any(abs(a - b) > EDGE for row in rows for a, b in zip(row, row[1:]))
 

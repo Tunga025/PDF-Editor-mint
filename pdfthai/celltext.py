@@ -18,6 +18,9 @@ MOST_LINES = 12             # a cell with more is a part of the page's layout
 CLEAR = 0.3                 # points between the letters and the border
 CLEAR_FOR_LARGE = 0.025     # the same as a part of the size, for large letters
 SMALLEST_WHOLE = 0.6        # text that would have to be smaller than this to keep its words whole breaks them
+CLOSER_BELOW = 0.8          # text that is made smaller than this also gets less space between its lines
+BETWEEN = 0.06              # parts of the size that stay free between the ink of two lines then
+TINY = 0.5                  # text that had to become smaller than this is hard to read
 SMALLER, SMALLEST = 0.95, 0.08  # the steps in which text shrinks until it fits, and where that ends
 EMPTY_SIZE = 0.6            # the size of letters in a table without any, as a part of the height of the cell
 
@@ -70,6 +73,8 @@ class CellText:
             size = max((run.size for line in lines for run in line), default=self.style.size * scale)
             leading = (self.leading or self.style.size * LEADING) * size / self.style.size
             above, below = ink(cat, lines[0])[0], ink(cat, lines[-1])[1]
+            if scale < CLOSER_BELOW and len(lines) > 1:
+                leading = min(leading, max(_closest(cat, lines, size), (room - above - below) / (len(lines) - 1)))
             fits = (above + below + (len(lines) - 1) * leading <= room + 0.01
                     and max(measure(cat, line) for line in lines) <= self.width + 0.1
                     and (scale < SMALLEST_WHOLE or not self._breaks_words(cat, smaller)))
@@ -97,7 +102,7 @@ class CellText:
         _, top, _, bottom = self.cell.along(self.direction)
         wanted = self._wanted_baseline(size, count, (count - 1) * leading)
         highest, lowest = top + self.clear + above, bottom - self.clear - below - (count - 1) * leading
-        return max(highest, min(wanted, lowest)) if highest <= lowest else wanted
+        return max(min(highest, lowest), min(wanted, max(highest, lowest)))
 
     def _wanted_baseline(self, size, count, high) -> float:
         _, top, _, bottom = self.cell.along(self.direction)
@@ -112,6 +117,10 @@ class CellText:
         share = 0.5 if abs(above - below) < 0.4 * self.style.size else 0 if above < below else 1
         return first - (high - self.high) * share
 
+    def becomes_tiny(self, cat, paragraphs) -> bool:
+        """Whether new text is so long for the cell that it can hardly be read."""
+        return self.layout(cat, paragraphs).scale < TINY
+
     def lines(self, cat, paragraphs) -> list:
         """New text as [((x, y) of the start, runs), …], ready to be written on the page."""
         made = self.layout(cat, paragraphs)
@@ -120,6 +129,12 @@ class CellText:
 
     def _start_of(self, width) -> float:
         return self.start + (self.width - width) * {LEFT: 0, CENTER: 0.5, RIGHT: 1}[self.align]
+
+
+def _closest(cat, lines, size) -> float:
+    """The least distance between baselines at which no line touches the next."""
+    inks = [ink(cat, line) for line in lines]
+    return max(below + above for (_, below), (above, _) in zip(inks, inks[1:])) + BETWEEN * size
 
 
 def _without_end(line) -> list:

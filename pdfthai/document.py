@@ -22,6 +22,8 @@ from .writer import Run, measure, wrap, write_lines
 
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif", ".webp")
 UNDO_BYTES = 400 * 1024 * 1024
+HUGE_PICTURE = 100_000_000  # dots
+SMALL_VIEW = 1500           # dots; a page with such a picture is never drawn with a shorter long side
 RAISED = 0.4     # in ems; how far marks may stand from the baseline of their letters
 LETTER = 0.7     # in ems; about the width of a wide letter
 CELL_GAP = 0.22  # in ems; wider gaps without a space separate table cells
@@ -52,6 +54,17 @@ def open_pdf(path, password=None) -> pymupdf.Document:
         doc.close()
         raise ValueError(tr("ไฟล์นี้ไม่มีหน้าเลย"))
     return doc
+
+
+def _least_view(longest) -> float:
+    """How long to draw the long side of a picture with so many dots at least: a little more than a half, a quarter, …
+
+    MuPDF unpacks a picture once for all the sizes between two of these.
+    """
+    view = longest
+    while view >= 2 * SMALL_VIEW:
+        view /= 2
+    return 1.01 * view
 
 
 def whole(doc) -> bytes:
@@ -269,15 +282,33 @@ class Document:
         if not highlights:
             hidden += [mark.xref for mark in self.highlights(pno)]
         with self.flat(pno) as page, self._hidden(hidden):
-            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False,
-                                  clip=pymupdf.Rect(clip) if clip else None)
+            pix = self._draw(page, scale, pymupdf.csRGB, pymupdf.Rect(clip) if clip else None)
         return pix.width, pix.height, pix.stride, bytes(pix.samples)
 
     def gray(self, pno, scale):
         """Draw a page in shades of grey: (width, height, stride, a byte for each dot)."""
         with self.flat(pno) as page:
-            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False, colorspace=pymupdf.csGRAY)
+            pix = self._draw(page, scale, pymupdf.csGRAY)
         return pix.width, pix.height, pix.stride, bytes(pix.samples)
+
+    def _draw(self, page, scale, colors, clip=None) -> pymupdf.Pixmap:
+        """The picture of a page. Small ones of pages with a huge picture are made from a larger one.
+
+        MuPDF unpacks a picture again for every new range of sizes, which takes many seconds when it is that large.
+        """
+        least = 0 if clip else self._least_scale(page)
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(max(scale, least), max(scale, least)), alpha=False, colorspace=colors, clip=clip)
+        if scale >= least:
+            return pix
+        return pymupdf.Pixmap(pix, max(1, round(page.rect.width * scale)), max(1, round(page.rect.height * scale)), None)
+
+    def _least_scale(self, page) -> float:
+        key = (page.number, "least scale")
+        if key not in self._cache:
+            sizes = [(picture["width"], picture["height"]) for picture in page.get_image_info()]
+            longest = max((max(size) for size in sizes if math.prod(size) > HUGE_PICTURE), default=0)
+            self._cache[key] = _least_view(longest) / max(page.rect.width, page.rect.height)
+        return self._cache[key]
 
     @contextmanager
     def _hidden(self, annotations):
@@ -297,7 +328,7 @@ class Document:
         """What a click can choose on a page: the texts of the file, and those that were read from its pictures."""
         key = (pno, Unit(unit))
         if key not in self._cache:
-            lines = self._read_lines(pno)
+            lines = self.text_rows(pno)
             read = self._read_in_pictures(pno)
             self._cache[pno, Unit.LINE] = [self._item([ln]) for ln in lines] + [line.item() for line in read]
             self._cache[pno, Unit.PARAGRAPH] = [self._item(g) for g in _group_paragraphs(lines)] + [line.item() for line in read]
@@ -364,7 +395,7 @@ class Document:
     def _reading_direction(self, pno, table) -> tuple | None:
         """The way most text in a table runs, None when it has no text that runs straight."""
         ways = Counter()
-        for row in self._read_lines(pno):
+        for row in self.text_rows(pno):
             if any(cell.holds(*row["origin"]) for cell in table.cells):
                 ways[tuple(round(part, 2) + 0.0 for part in row["dir"])] += 1
         straight = [way for way, _ in ways.most_common(1) if 0 in way]
@@ -393,7 +424,7 @@ class Document:
         def holds(x, y):
             return cell.holds(x, y) and not any(other.holds(x, y) for other in without)
 
-        pieces = [self._piece(row, holds) for row in self._read_lines(pno)]
+        pieces = [self._piece(row, holds) for row in self.text_rows(pno)]
         pieces += [line.within(holds) for line in self._read_in_pictures(pno)]
         return [piece for piece in pieces if piece]
 
@@ -439,7 +470,8 @@ class Document:
     def has_text(self, pno):
         return bool(self.text_items(pno))
 
-    def _read_lines(self, pno):
+    def text_rows(self, pno) -> list[dict]:
+        """The lines of text as the file has them, with every letter."""
         key = (pno, "lines")
         if key not in self._cache:
             self._cache[key] = self._lines_of_file(pno)
@@ -787,7 +819,7 @@ class Document:
     def _strips_among_others(self, pno, item) -> list:
         """The strips of item, which know the letters of other texts that stand almost on their baselines."""
         own = {tuple(place) for strip in item.strips for place in strip.origins}
-        others = {tuple(char["origin"]) for row in self._read_lines(pno) for span in row["spans"] for char in span["chars"]} - own
+        others = {tuple(char["origin"]) for row in self.text_rows(pno) for span in row["spans"] for char in span["chars"]} - own
         return [replace(strip, foreign=[place for place in others if abs(strip.above(*place)) < 0.5 * strip.size])
                 for strip in item.strips]
 

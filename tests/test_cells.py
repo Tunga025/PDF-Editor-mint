@@ -1,5 +1,6 @@
 """Typing straight into the cells of a table."""
 import time
+from dataclasses import replace
 
 import pymupdf
 import pytest
@@ -10,7 +11,7 @@ from test_ui import close_unasked, qt  # noqa: F401 (qt is a fixture)
 from pdfthai import app as ui
 from pdfthai.document import Document
 from pdfthai.fonts import Catalogue
-from pdfthai.writer import Run
+from pdfthai.writer import Run, ink
 
 COLUMNS, ROWS = (60, 120, 260, 340), (80, 104, 128, 152)
 WORDS = (("ที่", "รายการ", "จำนวน"), ("1", "น้ำดื่ม", "20"), ("2", "", "5"))
@@ -231,3 +232,61 @@ def test_a_photo_of_a_table_does_not_keep_people_waiting(win, tmp_path):
     assert len(found) == len(win.document.cells(0))
     assert all(abs(side / 5 - other) < 3 for cell, same in zip(sorted(found), sorted(win.document.cells(0)))
                for side, other in zip(cell, same))
+
+
+@pytest.mark.parametrize("draw", [
+    lambda page, box: page.draw_rect(box, color=None, fill=(1, 1, 0)),
+    lambda page, box: page.draw_polyline([box.tl, box.tr, box.br, box.bl], color=None, fill=(1, 1, 0), closePath=True)])
+def test_text_that_another_program_highlighted_is_no_table(draw):
+    document = Document(Catalogue())
+    for n, words in enumerate(("หนึ่งสองสามสี่ห้า", "หนึ่งสองสามสี่ห้าหก", "หนึ่งสองสามสี่ห้า", "หนึ่งสอง")):
+        document.set_text(0, None, [[Run(words, size=14)]], (60, 100 + 18 * n))
+    for item in document.text_items(0):
+        x0, _, x1, _ = item.bbox
+        draw(document.doc[0], pymupdf.Rect(x0, item.origin[1] - 13, x1, item.origin[1] + 5))
+    document.forget_text()
+    assert document.cells(0) == []
+
+
+def test_a_highlighted_word_leaves_its_cell_whole(win):
+    before, item = win.document.cells(0), next(i for i in win.document.text_items(0) if i.text == "น้ำดื่ม")
+    win.document.doc[0].draw_rect(pymupdf.Rect(item.bbox), color=None, fill=(1, 1, 0), overlay=False)
+    win.document.forget_text()
+    assert win.document.cells(0) == before
+
+
+def test_low_and_high_marks_stay_between_the_borders(win):
+    """The cell is just as high as the word needs, so there is one place only."""
+    table, cell = win.document.cell_at(0, middle(1, 1))
+    text = win.document.cell_text(0, table, cell, Run(""))
+    word = [[Run("ผู้ใหญ่", size=60)]]
+    made = text.layout(win.cat, word)
+    above, below = ink(win.cat, made.lines[0])
+    assert made.first - above >= cell.y0 and made.first + below <= cell.y1
+
+
+def test_long_text_gets_closer_lines_before_it_gets_tiny(win):
+    table, cell = win.document.cell_at(0, middle(0, 1))
+    text = win.document.cell_text(0, table, cell, Run(""))
+    long = [[replace(text.style, text="office paper and blue pens and rulers and staples and envelopes")]]
+    made = text.layout(win.cat, long)
+    size = text.style.size * made.scale
+    assert len(made.lines) > 1 and made.leading < 1.3 * size
+    inks = [ink(win.cat, line) for line in made.lines]
+    assert all(below + above <= made.leading for (_, below), (above, _) in zip(inks, inks[1:]))
+    assert made.first + (len(inks) - 1) * made.leading + inks[-1][1] <= cell.y1
+    assert text.becomes_tiny(win.cat, [[replace(text.style, text="ใบเสนอราคาวัสดุสำนักงาน" * 6)]])
+    assert not text.becomes_tiny(win.cat, [[replace(text.style, text="12")]])
+
+
+def test_a_huge_picture_is_unpacked_for_one_size(win, monkeypatch, tmp_path):
+    """The small views of such a page are made from one that is a little larger, and look the same."""
+    with pymupdf.open(tmp_path / "ตาราง.pdf") as table, pymupdf.open() as scan:
+        page = scan.new_page(width=600, height=850)
+        page.insert_image(page.rect, stream=table[0].get_pixmap(matrix=pymupdf.Matrix(5, 5)).tobytes("jpg"))
+        scan.save(tmp_path / "scan.pdf")
+    usual = Document(Catalogue(), tmp_path / "scan.pdf").render(0, 0.5)
+    monkeypatch.setattr("pdfthai.document.HUGE_PICTURE", 1_000_000)
+    small = Document(Catalogue(), tmp_path / "scan.pdf").render(0, 0.5)
+    assert small[:3] == usual[:3]
+    assert sum(abs(a - b) for a, b in zip(small[3], usual[3])) / len(usual[3]) < 3

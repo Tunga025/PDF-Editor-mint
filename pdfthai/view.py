@@ -908,7 +908,11 @@ class PdfView(QGraphicsView):
         """Write what was typed in a cell into the PDF."""
         page, text = editor.page, editor.text
         lacking = missing_glyphs(self.cat, [run for runs in content for run in runs])
-        message = self._lacking_message(lacking) if lacking else tr("แก้ไขเซลล์แล้ว")
+        message = tr("แก้ไขเซลล์แล้ว")
+        if lacking:
+            message = self._lacking_message(lacking)
+        elif text.becomes_tiny(self.cat, content):
+            message = tr("ข้อความยาวเกินช่อง ตัวอักษรจึงเล็กลงมาก ลองใช้ข้อความที่สั้นกว่านี้")
         self._run(lambda: self.document.set_cell(page.number, text, content), message)
 
     def _open_editor(self, page, item, paragraphs, style, origin, direction, width, leading, indent, background):
