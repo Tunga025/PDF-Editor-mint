@@ -22,10 +22,34 @@ explain_hang() {  # what the program is doing, for the log
   osascript -e 'tell application "System Events" to get {name, role} of every window of (every process whose visible is true)' || true
   sample "$id" 3 -mayDie 2>/dev/null | sed -n '/Call graph/,/Total number/p' | cut -c1-170 | head -150
 }
+time_icon() {  # how long macOS itself needs to draw the icon of an app; Qt asks for one when a window opens
+  local begin=$SECONDS
+  osascript -l JavaScript - "$1" <<'JS' &
+ObjC.import("AppKit")
+function run(args) {
+  const icon = $.NSWorkspace.sharedWorkspace.iconForFile(args[0])
+  return icon.CGImageForProposedRectContextHints(null, $(), $()) ? "drawn" : "no image"
+}
+JS
+  local id=$!
+  for _ in $(seq 90); do kill -0 $id 2>/dev/null || break; sleep 1; done
+  if kill $id 2>/dev/null; then echo "icon of $1: nothing after 90 s"; else echo "icon of $1: $((SECONDS - begin)) s"; fi
+}
+windows() { osascript -e 'tell application "System Events" to count windows of (first process whose bundle identifier is "com.pdfthai.editor")' 2>/dev/null || echo 0; }
+wait_for_window() {  # a Mac that has just started can be very busy
+  local begin=$SECONDS
+  while [ $((SECONDS - begin)) -lt 240 ]; do
+    [ "$(windows)" -gt 0 ] && { echo "window after $((SECONDS - begin)) s"; return; }
+    sleep 2
+  done
+  explain_hang; time_icon /System/Applications/TextEdit.app; time_icon "$app"
+  echo "no window after 240 s"; exit 1
+}
 running() { pgrep -f "$app/Contents/MacOS/PDFThai" >/dev/null; }
 
 open "$app"
-shot start 12; echo "start: $(ps -o time=,%cpu= -p "$(pgrep -f "$app/Contents/MacOS/PDFThai" | head -1)")"
+wait_for_window
+shot start 5
 running || { echo "the program did not stay open"; exit 1; }
 open -a "$app" "$file"          # the same event Finder sends for a double click
 shot reading 6
