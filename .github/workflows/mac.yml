@@ -52,3 +52,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "pictures-${{ matrix.os }}", path: pictures}
+  publish:  # puts the tested image on the macOS download page, only when a commit message asks for it
+    needs: [unit, smoke]
+    if: contains(github.event.head_commit.message, '[publish mac]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: /tmp/got}
+      - run: python3 packaging/publish_mac.py /tmp/got

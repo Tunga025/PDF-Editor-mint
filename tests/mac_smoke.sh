@@ -25,7 +25,8 @@ shot reading 6
 osascript -e 'tell application "System Events" to keystroke "2" using command down' || echo "no keyboard access"
 shot editing 3
 running || { echo "the program stopped after opening a file"; exit 1; }
-osascript -e 'tell application id "com.pdfthai.editor" to quit'
+# Qt answers "cancelled" and then closes by itself, so what counts is whether the program is gone.
+osascript -e 'tell application id "com.pdfthai.editor" to quit' || true
 for _ in $(seq 20); do running || break; sleep 0.5; done
 if running; then echo "the program did not quit"; exit 1; fi
 defaults read com.pdfthai.PDFThai recent | tee "$out/recent.txt"

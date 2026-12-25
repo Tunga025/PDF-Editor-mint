@@ -52,13 +52,8 @@ def make_icon():
 
 
 def make_app():
-    data = []
-    for source, target in (("fonts", "fonts"), ("data", "data"), ("LICENSES.txt", ".")):
-        data += ["--add-data", f"{ROOT / source}:{target}"]
-    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--name", "PDFThai",
-        "--target-arch", "universal2", "--osx-bundle-identifier", "com.pdfthai.editor", "--icon", WORK / "icon.icns",
-        "--exclude-module", "tkinter", "--exclude-module", "PySide6.QtNetwork", "--exclude-module", "PySide6.QtQml",
-        "--distpath", WORK / "dist", "--workpath", WORK / "work", "--specpath", WORK, *data, ROOT / "main.py")
+    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", WORK / "dist",
+        "--workpath", WORK / "work", HERE / "mac.spec")
     (WORK / "dist" / "PDFThai.app").rename(APP)
     plist = APP / "Contents" / "Info.plist"
     info = plistlib.loads(plist.read_bytes())
@@ -95,6 +90,8 @@ def check():
                 bad.append(f"{f.name}: needs macOS {need}")
     if bad or not count:
         sys.exit("not usable on every Mac:\n" + "\n".join(bad))
+    sizes = sorted(((f.stat().st_size, f.name) for f in APP.rglob("*") if f.is_file() and not f.is_symlink()), reverse=True)
+    print("largest files:", ", ".join(f"{name} {size / 1e6:.1f} MB" for size, name in sizes[:12]))
     print(f"{count} program files, all for Intel and Apple silicon, macOS {MACOS} or later")
 
 
@@ -105,7 +102,9 @@ def make_image(out):
     (disk / "Applications").symlink_to("/Applications")
     shutil.copy(HERE / "mac-readme.txt", disk / "อ่านก่อนติดตั้ง.txt")
     out.unlink(missing_ok=True)
-    run("hdiutil", "create", "-volname", f"PDF ไทย {LABEL}", "-srcfolder", disk, "-fs", "HFS+", "-format", "UDZO", out)
+    run("hdiutil", "create", "-volname", f"PDF ไทย {LABEL}", "-srcfolder", disk, "-fs", "HFS+", "-format", "ULMO", out)
+    if out.stat().st_size >= 100_000_000:
+        sys.exit("GitHub takes no file of 100 MB or more")
 
 
 def main(out):
