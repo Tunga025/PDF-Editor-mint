@@ -1,0 +1,12 @@
+PDF ไทย ใช้ส่วนประกอบโอเพนซอร์สต่อไปนี้
+
+PyMuPDF / MuPDF      GNU AGPL 3.0 (หรือสัญญาอนุญาตเชิงพาณิชย์จาก Artifex)
+Qt / PySide6         GNU LGPL 3.0
+Python               PSF License
+HarfBuzz/uharfbuzz   Apache 2.0
+fontTools            MIT
+ฟอนต์ Sarabun, Kanit, Prompt, Mitr, Krub    SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\fonts)
+รายการคำภาษาไทย     PyThaiNLP
+
+เพราะ MuPDF ใช้ AGPL 3.0 หากนำโปรแกรมนี้ไปแจกจ่ายหรือขาย ต้องเปิดเผยซอร์สโค้ดของโปรแกรมภายใต้
+AGPL 3.0 ด้วย หรือซื้อสัญญาอนุญาตเชิงพาณิชย์จาก Artifex ซอร์สโค้ดของโปรแกรมอยู่ในโฟลเดอร์ app

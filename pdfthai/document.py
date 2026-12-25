@@ -1,0 +1,615 @@
+"""The open PDF: reading text, editing it, arranging pages, undo and saving."""
+import os
+import re
+import tempfile
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import pymupdf
+
+from . import thai
+from .writer import Run, measure, wrap, write_lines
+
+IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif", ".webp")
+UNDO_BYTES = 400 * 1024 * 1024
+CELL_GAP = 0.22  # in ems; wider gaps without a space separate table cells
+
+pymupdf.TOOLS.mupdf_display_errors(False)
+pymupdf.TOOLS.mupdf_display_warnings(False)
+
+
+class PasswordNeeded(Exception):
+    pass
+
+
+class NotAllowed(Exception):
+    pass
+
+
+@dataclass
+class TextItem:
+    """A piece of text on a page: one line, or a paragraph of several lines."""
+    bbox: tuple                 # unrotated page coordinates
+    origin: tuple               # baseline start of the first line
+    direction: tuple
+    lines: list                 # [[Run, ...], ...]
+    strips: list                # areas whose characters belong to this item
+    substituted: tuple = ()     # original font names that are not available here
+    leading: float = 0.0
+    indent: float = 0.0         # extra space before the first line of a paragraph
+    width: float = 0.0          # wrap width; 0 for a single line
+    paragraphs: list = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return "\n".join("".join(r.text for r in line) for line in self.lines)
+
+
+def open_pdf(path, password=None) -> pymupdf.Document:
+    path = Path(path)
+    # Read into memory so that Windows does not lock the file while it is open.
+    if path.suffix.lower() in IMAGE_TYPES:
+        with pymupdf.open(stream=path.read_bytes(), filetype=path.suffix[1:].lower()) as img:
+            return pymupdf.open("pdf", img.convert_to_pdf())
+    doc = pymupdf.open(stream=path.read_bytes(), filetype="pdf")
+    if doc.needs_pass and not (password and doc.authenticate(password)):
+        doc.close()
+        raise PasswordNeeded(path.name)
+    return doc
+
+
+def parse_ranges(text: str, count: int) -> list[int]:
+    """'1-3, 5' -> [0, 1, 2, 4]. Empty means every page. Raises ValueError."""
+    text = text.translate({0x0E50 + i: str(i) for i in range(10)}).strip()
+    if not text:
+        return list(range(count))
+    out = []
+    for part in re.split(r"[,\s]+(?!-)(?<!-)", re.sub(r"\s*-\s*", "-", text)):
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d+)(?:-(\d*))?", part)
+        if not m:
+            raise ValueError(part)
+        a = int(m[1])
+        b = a if m[2] is None else int(m[2] or count)
+        if not (1 <= a <= count and 1 <= b <= count):
+            raise ValueError(part)
+        out += range(a - 1, b) if a <= b else range(a - 1, b - 2, -1)
+    return out
+
+
+def merge(sources, target):
+    """Join [(path, ranges text, password), ...] into the PDF file target."""
+    out, toc = pymupdf.open(), []
+    for path, ranges, password in sources:
+        with open_pdf(path, password) as src:
+            pages = parse_ranges(ranges, src.page_count)
+            start = out.page_count
+            if pages == list(range(src.page_count)):
+                out.insert_pdf(src)
+            else:
+                for p in pages:
+                    out.insert_pdf(src, from_page=p, to_page=p)
+            toc.append([1, Path(path).stem, start + 1])
+            place = {p: start + i + 1 for i, p in reversed(list(enumerate(pages)))}
+            level = 1
+            for lvl, title, page, *_ in src.get_toc():
+                if page - 1 in place:
+                    level = min(lvl + 1, level + 1)
+                    toc.append([level, title, place[page - 1]])
+    if len(sources) > 1:
+        out.set_toc(toc)
+    save_atomically(out, target)
+    out.close()
+
+
+def save_atomically(doc, target):
+    """Write beside the target first, so a failed save never damages the old file."""
+    target = Path(target)
+    fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=target.parent)
+    os.close(fd)
+    try:
+        doc.save(tmp, garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_NONE)
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+class Document:
+    def __init__(self, catalogue, path=None, password=None):
+        self.cat = catalogue
+        self.path = Path(path) if path else None
+        self.doc = open_pdf(path, password) if path else pymupdf.open()
+        if self.doc.is_encrypted or not self.doc.permissions & pymupdf.PDF_PERM_MODIFY:
+            self.doc.close()
+            raise NotAllowed(str(path))
+        self.was_encrypted = bool(self.doc.metadata and self.doc.metadata.get("encryption"))
+        if not path:
+            self.doc.new_page(width=595.28, height=841.89)
+        elif self.path.suffix.lower() in IMAGE_TYPES:
+            self.path = None
+        self._undo, self._redo = [], []
+        self._saved = self._stamp = 0
+        self._next = 1
+        self._cache = {}
+
+    # -- change tracking -------------------------------------------------
+
+    @property
+    def dirty(self):
+        return self._stamp != self._saved
+
+    @property
+    def can_undo(self):
+        return bool(self._undo)
+
+    @property
+    def can_redo(self):
+        return bool(self._redo)
+
+    def _snapshot(self):
+        return self._stamp, self.doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE)
+
+    def _restore(self, snap):
+        self._stamp, data = snap
+        self.doc.close()
+        self.doc = pymupdf.open("pdf", data)
+        self._cache.clear()
+
+    @contextmanager
+    def change(self):
+        before = self._snapshot()
+        try:
+            yield
+        except BaseException:
+            self._restore(before)
+            raise
+        self._undo.append(before)
+        while len(self._undo) > 1 and sum(len(d) for _, d in self._undo) > UNDO_BYTES:
+            self._undo.pop(0)
+        self._redo.clear()
+        self._stamp, self._next = self._next, self._next + 1
+        self._cache.clear()
+
+    def undo(self):
+        if self._undo:
+            self._redo.append(self._snapshot())
+            self._restore(self._undo.pop())
+
+    def redo(self):
+        if self._redo:
+            self._undo.append(self._snapshot())
+            self._restore(self._redo.pop())
+
+    def save(self, path=None):
+        save_atomically(self.doc, path or self.path)
+        self.path = Path(path or self.path)
+        self._saved = self._stamp
+
+    # -- viewing ---------------------------------------------------------
+
+    @property
+    def page_count(self):
+        return self.doc.page_count
+
+    @contextmanager
+    def _flat(self, pno):
+        """A page with its rotation switched off; all coordinates here are unrotated."""
+        page = self.doc[pno]
+        rotation = page.rotation
+        if rotation:
+            page.set_rotation(0)
+        try:
+            yield page
+        finally:
+            if rotation:
+                page.set_rotation(rotation)
+
+    def geometry(self, pno):
+        """(width, height, rotation) with width and height before rotation."""
+        with self._flat(pno) as page:
+            size = page.rect
+        return size.width, size.height, self.doc[pno].rotation
+
+    def render(self, pno, scale, clip=None):
+        with self._flat(pno) as page:
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False,
+                                  clip=pymupdf.Rect(clip) if clip else None)
+        return pix.width, pix.height, pix.stride, bytes(pix.samples)
+
+    # -- reading text ----------------------------------------------------
+
+    def text_items(self, pno, paragraphs=False):
+        key = (pno, paragraphs)
+        if key not in self._cache:
+            lines = self._read_lines(pno)
+            self._cache[pno, False] = [self._item([ln]) for ln in lines]
+            self._cache[pno, True] = [self._item(g) for g in _group_paragraphs(lines)]
+        return self._cache[key]
+
+    def has_text(self, pno):
+        return bool(self.text_items(pno))
+
+    def _read_lines(self, pno):
+        with self._flat(pno) as page:
+            flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP | pymupdf.TEXT_PRESERVE_LIGATURES
+            data = page.get_text("rawdict", flags=flags)
+        rows = []
+        for bno, block in enumerate(data["blocks"]):
+            for direction, spans in _split_cells(block.get("lines", ())):
+                if not any(c["c"].strip() for s in spans for c in s["chars"]):
+                    continue
+                if rows and rows[-1]["block"] == bno and rows[-1]["dir"] == direction:
+                    gap = _gap(rows[-1], spans[0])
+                    if gap is not None:
+                        if gap > 0.15 * spans[0]["size"]:
+                            rows[-1]["spans"].append({**spans[0], "chars": [{"c": " ", "bbox": None}]})
+                        rows[-1]["spans"] += spans
+                        continue
+                rows.append({"block": bno, "dir": direction, "spans": spans})
+        ratios = self._size_ratios(rows)
+        for row in rows:
+            row["runs"], row["missing"] = self._runs(row["spans"], ratios)
+            row["space"] = row["spans"][-1]["chars"][-1]["c"].isspace()
+            row["origin"] = tuple(row["spans"][0]["origin"])
+        return [r for r in rows if any(x.text.strip() for x in r["runs"])]
+
+    def _style(self, span):
+        family, exact = self.cat.match(span["font"])
+        name = span["font"].lower()
+        bold = bool(span["flags"] & 16) or "bold" in name
+        italic = bool(span["flags"] & 2) or "italic" in name or "oblique" in name
+        return family, exact, bold, italic
+
+    def _size_ratios(self, rows):
+        """Scale for each unavailable font so its replacement takes the same width."""
+        totals = {}
+        for row in rows:
+            dx, dy = row["dir"]
+            for s in row["spans"]:
+                family, exact, bold, italic = self._style(s)
+                if exact:
+                    continue
+                text, real = "", 0.0
+                for c in s["chars"]:
+                    if c["bbox"] and c["c"].strip():
+                        x0, y0, x1, y1 = c["bbox"]
+                        text += c["c"]
+                        real += x1 - x0 if abs(dx) >= abs(dy) else y1 - y0
+                text = thai.normalize(text)
+                if text:
+                    got = totals.setdefault(_font_group(s["font"]), [0.0, 0.0])
+                    got[0] += real
+                    got[1] += measure(self.cat, [Run(text, family, s["size"], bold=bold, italic=italic)])
+        return {f: min(1.6, max(0.5, a / b)) for f, (a, b) in totals.items() if a > 0 and b > 0}
+
+    def _runs(self, spans, ratios):
+        runs, missing = [], []
+        for s in spans:
+            family, exact, bold, italic = self._style(s)
+            if not exact and s["font"] not in missing:
+                missing.append(s["font"])
+            c = s["color"]
+            color = ((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255)
+            size = round(s["size"] * ratios.get(_font_group(s["font"]), 1.0), 1)
+            run = Run("".join(ch["c"] for ch in s["chars"]), family, size, color, bold, italic)
+            if runs and replace(runs[-1], text="") == replace(run, text=""):
+                runs[-1] = replace(runs[-1], text=runs[-1].text + run.text)
+            else:
+                runs.append(run)
+        return _normalize_runs(runs), missing
+
+    def _item(self, rows):
+        boxes, strips = [], []
+        for row in rows:
+            box, strip = _boxes(row)
+            boxes.append(box)
+            strips += strip
+        full = pymupdf.Rect(boxes[0])
+        for b in boxes[1:]:
+            full |= b
+        first = rows[0]
+        dx, dy = first["dir"]
+        item = TextItem(tuple(full), first["origin"], first["dir"], [r["runs"] for r in rows], strips,
+                        tuple(dict.fromkeys(f for r in rows for f in r["missing"])))
+        size = max(r.size for r in first["runs"])
+        item.leading = size * 1.4
+        item.paragraphs = item.lines
+        if len(rows) > 1:
+            along = [r["origin"][0] * dx + r["origin"][1] * dy for r in rows]
+            down = [-r["origin"][0] * dy + r["origin"][1] * dx for r in rows]
+            steps = sorted(b - a for a, b in zip(down, down[1:]))
+            item.leading = steps[len(steps) // 2] or item.leading
+            item.width = abs(full.width * dx) + abs(full.height * dy) + 1
+            left = min(along[1:])
+            item.indent = along[0] - left
+            shift = left - along[0]
+            item.origin = (first["origin"][0] + shift * dx, first["origin"][1] + shift * dy)
+            joined = list(rows[0]["runs"])
+            for prev, row in zip(rows, rows[1:]):
+                a, b = joined[-1].text[-1:], row["runs"][0].text[:1]
+                if not a.isspace() and (prev["space"] or a.isascii() or b.isascii()):
+                    joined[-1] = replace(joined[-1], text=joined[-1].text + " ")
+                joined += row["runs"]
+            item.paragraphs = [_join_same(joined)]
+        return item
+
+    # -- editing text ----------------------------------------------------
+
+    def set_text(self, pno, item, paragraphs, origin, direction=(1.0, 0.0), width=0.0, leading=None,
+                 indent=0.0):
+        """Replace item (or add new text when item is None) with paragraphs of runs."""
+        lines = []
+        for i, runs in enumerate(paragraphs):
+            runs = [r for r in runs if r.text]
+            size = max((r.size for r in runs), default=16.0)
+            first = indent if i == 0 else 0.0
+            for ln in wrap(self.cat, runs, width, first) if width and runs else [runs]:
+                lines.append((size, first, ln))
+                first = 0.0
+        with self.change():
+            if item:
+                self._remove(pno, item.strips)
+            down, placed = 0.0, []
+            for i, (size, shift, runs) in enumerate(lines):
+                if i:
+                    down += leading or size * 1.4
+                if any(r.text.strip() for r in runs):
+                    dx, dy = direction
+                    placed.append(((origin[0] + shift * dx - down * dy, origin[1] + shift * dy + down * dx), runs))
+            if placed:
+                with self._flat(pno) as page:
+                    write_lines(self.cat, page, placed, direction)
+
+    def delete_text(self, pno, item):
+        with self.change():
+            self._remove(pno, item.strips)
+
+    def _remove(self, pno, strips):
+        with self._flat(pno) as page:
+            links = page.get_links()
+            for r in strips:
+                page.add_redact_annot(pymupdf.Rect(r), fill=False, cross_out=False)
+            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+                                  text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+            left = [tuple(ln["from"]) for ln in page.get_links()]
+            for ln in links:
+                if tuple(ln["from"]) not in left:
+                    ln.pop("xref", None)
+                    ln.pop("id", None)
+                    page.insert_link(ln)
+
+    def erase_area(self, pno, rect, color=(1, 1, 1)):
+        """Remove everything inside rect for good and fill it with color."""
+        with self.change(), self._flat(pno) as page:
+            page.add_redact_annot(pymupdf.Rect(rect), fill=color, cross_out=False)
+            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
+                                  graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+                                  text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+
+    # -- pages -----------------------------------------------------------
+
+    def delete_pages(self, pages):
+        if len(set(pages)) >= self.page_count:
+            raise ValueError("cannot delete every page")
+        with self.change():
+            self.doc.delete_pages(sorted(set(pages)))
+
+    def rotate_pages(self, pages, degrees):
+        with self.change():
+            for p in pages:
+                page = self.doc[p]
+                page.set_rotation((page.rotation + degrees) % 360)
+
+    def reorder(self, order):
+        if sorted(order) != list(range(self.page_count)):
+            raise ValueError("not a permutation")
+        with self.change():
+            self.doc.select(order)
+
+    def insert_blank(self, at):
+        w, h, rotation = self.geometry(max(0, at - 1))
+        with self.change():
+            self.doc.new_page(at, width=w, height=h).set_rotation(rotation)
+
+    def insert_file(self, path, at, password=None):
+        with open_pdf(path, password) as src:
+            count = src.page_count
+            with self.change():
+                self.doc.insert_pdf(src, start_at=at)
+        return count
+
+    def extract_pages(self, pages, target):
+        out = pymupdf.open()
+        for p in pages:
+            out.insert_pdf(self.doc, from_page=p, to_page=p)
+        save_atomically(out, target)
+        out.close()
+
+
+def _normalize_runs(runs):
+    """Normalise Thai across run boundaries: a mark always stays with its base."""
+    out = []
+    for run in runs:
+        text = run.text
+        if out:
+            n = 0
+            while n < len(text) and (0x0E30 < ord(text[n]) < 0x0E3B or 0x0E46 < ord(text[n]) < 0x0E4F
+                                     or 0xF700 <= ord(text[n]) <= 0xF71A and text[n] not in "\uf700\uf70f"):
+                n += 1
+            if n:
+                out[-1] = replace(out[-1], text=out[-1].text + text[:n])
+                text = text[n:]
+        if text:
+            out.append(replace(run, text=text))
+    out = [replace(r, text=thai.normalize(r.text)) for r in out]
+    while out and not out[-1].text.strip():
+        out.pop()
+    if out:
+        out[-1] = replace(out[-1], text=out[-1].text.rstrip())
+    while out and not out[0].text:
+        out.pop(0)
+    return out
+
+
+def _extent(spans, dx, dy):
+    """Start and end of spans along the writing direction."""
+    ends = []
+    for s in spans:
+        for c in s["chars"]:
+            if c["bbox"]:
+                x0, y0, x1, y1 = c["bbox"]
+                ends += [x * dx + y * dy for x in (x0, x1) for y in (y0, y1)]
+    return min(ends), max(ends)
+
+
+def _gap(row, span):
+    """Distance from row to span if span continues the same line, else None."""
+    dx, dy = row["dir"]
+    last = next(s for s in reversed(row["spans"]) if s["chars"][0]["bbox"])
+    size = max(last["size"], span["size"])
+    drop = (span["origin"][0] - last["origin"][0]) * -dy + (span["origin"][1] - last["origin"][1]) * dx
+    if abs(drop) > 0.15 * size or abs(abs(dx) + abs(dy) - 1) > 0.01:
+        return None
+    gap = _extent([span], dx, dy)[0] - _extent(row["spans"], dx, dy)[1]
+    return gap if -0.3 * size < gap < CELL_GAP * size else None
+
+
+def _boxes(row):
+    """The visible box of a line and the thin strips used to pick out its characters.
+
+    Strips cover only the body of the letters, so tightly set neighbouring lines,
+    whose boxes overlap this one, are left alone.
+    """
+    dx, dy = row["dir"]
+    full, strips = None, []
+    straight = abs(abs(dx) + abs(dy) - 1) < 0.01
+    for s in row["spans"]:
+        chars = [c for c in s["chars"] if c["bbox"]]
+        if not chars:
+            continue
+        size = s["size"]
+        for c in chars:
+            r = pymupdf.Rect(c["bbox"])
+            full = r if full is None else pymupdf.Rect(min(full.x0, r.x0), min(full.y0, r.y0),
+                                                       max(full.x1, r.x1), max(full.y1, r.y1))
+        if straight:
+            a, b = _extent([{"chars": chars}], dx, dy)
+            base = -s["origin"][0] * dy + s["origin"][1] * dx
+            corners = [(u * dx - v * dy, u * dy + v * dx) for u in (a, b) for v in (base - 0.3 * size, base - 0.2 * size)]
+        else:
+            for c in chars:
+                x, y = c["origin"]
+                x, y = x + dy * 0.25 * size + dx * 0.1 * size, y - dx * 0.25 * size + dy * 0.1 * size
+                t = 0.04 * size
+                strips.append((x - t, y - t, x + t, y + t))
+            continue
+        xs, ys = [p[0] for p in corners], [p[1] for p in corners]
+        strips.append((min(xs), min(ys), max(xs), max(ys)))
+    return full, strips
+
+
+def _font_group(name):
+    # Some programs scatter one typeface over many small, nameless Type 3 fonts.
+    return "Type3" if name.startswith("Type3") else name
+
+
+def _widen_sara_am(spans, dx, dy):
+    """Give SARA AM its real width.
+
+    Many programs draw it as two glyphs and name only the first, which has no width.
+    Without this the second glyph would be left behind when the text is removed.
+    """
+    chars = [(c, s["size"]) for s in spans for c in s["chars"]]
+    for i, (c, size) in enumerate(chars):
+        if c["c"] != "\u0e33":
+            continue
+        a, b = _extent([{"chars": [c]}], dx, dy)
+        if b - a > 0.2 * size:
+            continue
+        grow = 0.45 * size
+        if i + 1 < len(chars):
+            gap = _extent([{"chars": [chars[i + 1][0]]}], dx, dy)[0] - b
+            if 0.2 * size < gap < 0.8 * size:
+                grow = gap
+        x0, y0, x1, y1 = c["bbox"]
+        gx, gy = grow * dx, grow * dy
+        c["bbox"] = (x0 + min(gx, 0), y0 + min(gy, 0), x1 + max(gx, 0), y1 + max(gy, 0))
+
+
+def _split_cells(lines):
+    """Yield (direction, spans), cutting where a gap without a space marks a new cell."""
+    for line in lines:
+        dx, dy = (round(v, 4) for v in line["dir"])
+        _widen_sara_am(line["spans"], dx, dy)
+        spans, end = [], None
+        for s in line["spans"]:
+            part = None
+            for c in s["chars"]:
+                a, b = _extent([{"chars": [c]}], dx, dy)
+                blank = not c["c"].strip()
+                if end is not None and not blank and a - end > CELL_GAP * s["size"]:
+                    yield (dx, dy), spans
+                    spans, part = [], None
+                if part is None:
+                    part = {**s, "chars": [], "origin": c["origin"]}
+                    spans.append(part)
+                part["chars"].append(c)
+                end = max(b, end) if end is not None and spans[0]["chars"][0] is not c else b
+        if spans:
+            yield (dx, dy), spans
+
+
+def _join_same(runs):
+    out = []
+    for r in runs:
+        if out and replace(out[-1], text="") == replace(r, text=""):
+            out[-1] = replace(out[-1], text=out[-1].text + r.text)
+        else:
+            out.append(r)
+    return out
+
+
+def _group_paragraphs(rows):
+    """Collect lines that belong to one paragraph, judged by their layout."""
+    groups = []
+    for row in rows:
+        dx, dy = row["dir"]
+        row["start"], row["end"] = _extent(row["spans"], dx, dy)
+        row["down"] = -row["origin"][0] * dy + row["origin"][1] * dx
+        row["size"] = max(r.size for r in row["runs"])
+        row["bold"] = all(r.bold for r in row["runs"])
+    for row in rows:
+        row["cell"] = any(o is not row and o["dir"] == row["dir"] and abs(o["down"] - row["down"]) < 0.3 * row["size"]
+                          for o in rows)
+        for g in reversed(groups):
+            last = g[-1]
+            size = row["size"]
+            step = row["down"] - last["down"]
+            steady = len(g) < 2 or abs(step - (last["down"] - g[-2]["down"])) < 0.3 * size
+            if (not row["cell"] and not last["cell"] and last["dir"] == row["dir"] and 0.5 * size < step < 2.2 * size and steady
+                    and abs(size - last["size"]) < 0.1 * size and row["bold"] == last["bold"]
+                    and row["start"] < last["end"] and row["end"] > last["start"]
+                    and abs(row["start"] - g[-1]["start"]) < 8 * size):
+                g.append(row)
+                break
+        else:
+            groups.append([row])
+    out = []
+    for g in groups:
+        left, right = min(r["start"] for r in g), max(r["end"] for r in g)
+        out.append([g[0]])
+        for prev, row in zip(g, g[1:]):
+            size = row["size"]
+            # A short line ends a paragraph; an indented line starts one. The body
+            # lines of a paragraph share the same left edge.
+            short = right - prev["end"] > max(2.5 * size, 0.12 * (right - left))
+            indented = row["start"] - left > 0.8 * size
+            shifted = len(out[-1]) > 1 and abs(row["start"] - prev["start"]) > 0.5 * size
+            if short or indented or shifted:
+                out.append([row])
+            else:
+                out[-1].append(row)
+    return out

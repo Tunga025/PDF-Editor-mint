@@ -1,0 +1,352 @@
+"""Write shaped text into PDF pages.
+
+MuPDF's own text insertion either skips Thai shaping or loses the characters when
+the text is copied out again, so glyphs are shaped here with HarfBuzz and embedded
+with a ToUnicode table that keeps the text searchable and editable.
+"""
+import io
+from dataclasses import dataclass, replace
+
+import pymupdf
+import uharfbuzz as hb
+from fontTools import subset
+from fontTools.ttLib import TTFont
+
+from . import fonts, thai
+
+
+@dataclass(frozen=True)
+class Run:
+    text: str
+    family: str = fonts.DEFAULT_FAMILY
+    size: float = 16.0
+    color: tuple = (0.0, 0.0, 0.0)
+    bold: bool = False
+    italic: bool = False
+
+
+@dataclass
+class Glyph:
+    gid: int
+    x: float       # position relative to the line start, in points
+    y: float       # upwards
+    text: str      # characters this glyph stands for
+    advance: float
+
+
+@dataclass
+class Shaped:
+    face: fonts.Face
+    size: float
+    color: tuple
+    glyphs: list
+    fake_bold: bool
+    fake_italic: bool
+
+
+_TALL = "\u0e1b\u0e1d\u0e1f\u0e2c"
+
+
+def _itemize(cat: fonts.Catalogue, run: Run):
+    """Split a run where the chosen font has no glyph and a fallback is needed."""
+    main = cat.face(run.family, run.bold, run.italic)
+    back = [cat.face(fonts.DEFAULT_FAMILY, run.bold, run.italic)]
+    back += [cat.face(f, run.bold, run.italic) for f in ("Tahoma", "Segoe UI Symbol") if f in cat.faces]
+    out = []
+    for ch in run.text:
+        combining = 0x0E30 < ord(ch) < 0x0E3B or 0x0E46 < ord(ch) < 0x0E4F
+        if out and (combining or ch == " "):
+            out[-1][1] += ch
+            continue
+        face = next((f for f in [main, *back] if ord(ch) in fonts.coverage(f.path, f.index)), main)
+        if out and out[-1][0] == face:
+            out[-1][1] += ch
+        else:
+            out.append([face, ch])
+    return out
+
+
+def shape(cat: fonts.Catalogue, runs: list[Run]) -> tuple[list[Shaped], float]:
+    pen, result = 0.0, []
+    for run in runs:
+        for face, text in _itemize(cat, run):
+            font, upem = fonts.hb_font(face.path, face.index)
+            cmap = fonts.coverage(face.path, face.index)
+            buf = hb.Buffer()
+            buf.add_str(text)
+            buf.guess_segment_properties()
+            hb.shape(font, buf)
+            k = run.size / upem
+            glyphs, x = [], pen
+            for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
+                glyphs.append([info.codepoint, x + pos.x_offset * k, pos.y_offset * k,
+                               info.cluster, pos.x_advance * k])
+                x += pos.x_advance * k
+            result.append(Shaped(face, run.size, run.color,
+                                 _attach_text(text, glyphs, font, cmap, k),
+                                 run.bold and not face.bold, run.italic and not face.italic))
+            pen = x
+    return result, pen
+
+
+def _attach_text(text, glyphs, font, cmap, k) -> list[Glyph]:
+    """Give each glyph its characters, in reading order."""
+    out = []
+    starts = sorted({g[3] for g in glyphs}) + [len(text)]
+    for a, b in zip(starts, starts[1:]):
+        group = [g for g in glyphs if g[3] == a]
+        chars = list(text[a:b])
+        if len(group) == len(chars) + 1 and "\u0e33" in chars:
+            # HarfBuzz splits SARA AM into NIKHAHIT + SARA AA. Draw the font's own
+            # SARA AM glyph instead so that the text still reads as one character.
+            nik = font.get_nominal_glyph(0x0E4D)
+            i = next((i for i, g in enumerate(group) if g[0] == nik), None)
+            am = font.get_nominal_glyph(0x0E33)
+            if i is not None and am and chars[0] not in _TALL and cmap.get(0x0E33):
+                aa = group[-1]
+                aa[0] = am
+                group.pop(i)
+            else:
+                at = chars.index("\u0e33")
+                chars[at:at + 1] = ["\u0e4d", "\u0e32"]
+                # glyph order is base, NIKHAHIT, tone, AA
+                if at > 1:
+                    chars[1:at + 1] = ["\u0e4d"] + chars[1:at]
+        if len(group) == len(chars):
+            texts = _pair(group, chars, font)
+        else:  # ligature: the first glyph carries all the characters
+            texts = ["".join(chars)] + [""] * (len(group) - 1)
+        out += [Glyph(g[0], g[1], g[2], t, g[4]) for g, t in zip(group, texts)]
+    return out
+
+
+def _pair(group, chars, font):
+    """Match glyphs to characters; exact cmap hits win over position."""
+    left, texts = list(chars), [None] * len(group)
+    for i, g in enumerate(group):
+        for ch in left:
+            if font.get_nominal_glyph(ord(ch)) == g[0]:
+                texts[i] = ch
+                left.remove(ch)
+                break
+    return [t if t is not None else left.pop(0) for t in texts]
+
+
+def measure(cat, runs) -> float:
+    return shape(cat, runs)[1]
+
+
+def wrap(cat, runs: list[Run], width: float, indent: float = 0.0) -> list[list[Run]]:
+    """Break one paragraph into lines no wider than width, at Thai word boundaries.
+
+    The first line is indent narrower.
+    """
+    text = "".join(r.text for r in runs)
+    owner = [r for r in runs for _ in r.text]
+
+    def cut(a, b):
+        out = []
+        for i in range(a, b):
+            if out and out[-1][0] is owner[i]:
+                out[-1][1] += text[i]
+            else:
+                out.append([owner[i], text[i]])
+        return [replace(r, text=t) for r, t in out]
+
+    lines, start, pos = [], 0, 0
+
+    def room():
+        return width if lines else width - indent
+
+    for seg in thai.segments(text):
+        end = pos + len(seg)
+        if pos > start and not seg.isspace() and measure(cat, cut(start, end)) > room():
+            lines.append((start, pos))
+            start = pos
+        while end - start > 1 and pos == start and measure(cat, cut(start, end)) > room():
+            n = next((m for m in range(end - 1, start + 1, -1)
+                      if measure(cat, cut(start, m)) <= room() and not _joins(text[m])), None)
+            if n is None:
+                break
+            lines.append((start, n))
+            start = pos = n
+        pos = end
+    lines.append((start, len(text)))
+    out = []
+    for a, b in lines:
+        while b > a and text[b - 1] == " " and b < len(text):
+            b -= 1
+        out.append(cut(a, b))
+    return out
+
+
+def _joins(ch):
+    return ch in "\u0e30\u0e45" or 0x0E30 < ord(ch) < 0x0E3B or 0x0E46 < ord(ch) < 0x0E4F
+
+
+def _assign_codes(face: fonts.Face, pairs: list[tuple[int, str]]) -> dict:
+    """Choose a character code for each (glyph, text) pair.
+
+    One glyph can stand for different characters (the tail of SARA AM looks exactly
+    like SARA AA). TrueType fonts get a second code for it; CFF fonts cannot, so the
+    caller marks those glyphs with ActualText.
+    """
+    font = TTFont(face.path, fontNumber=face.index, lazy=True)
+    cff, spare = "CFF " in font, font["maxp"].numGlyphs
+    codes, taken = {}, set()
+    for gid, text in pairs:
+        if (gid, text) in codes:
+            continue
+        if gid not in taken:
+            codes[gid, text] = gid
+            taken.add(gid)
+        elif cff:
+            codes[gid, text] = None
+        elif spare < 0xFFFF:
+            codes[gid, text] = spare
+            spare += 1
+        else:
+            codes[gid, text] = gid
+    return codes
+
+
+def _embed(doc, face: fonts.Face, codes: dict) -> int:
+    """Embed the glyphs in use and return the xref of a Type0 font."""
+    used = {gid for gid, _ in codes}
+    options = subset.Options(retain_gids=True, notdef_outline=True, layout_features=[], hinting=False,
+                             name_IDs=[1, 2, 3, 4, 5, 6], drop_tables=["GSUB", "GPOS", "GDEF", "DSIG", "kern", "BASE", "JSTF", "MATH"])
+    font = TTFont(face.path, fontNumber=face.index)
+    tool = subset.Subsetter(options)
+    tool.populate(gids=sorted(used), unicodes=[])
+    metrics = font["hmtx"].metrics
+    order = font.getGlyphOrder()
+    upem = font["head"].unitsPerEm
+    widths = {c: metrics[order[g]][0] * 1000 / upem for (g, _), c in codes.items() if c is not None}
+    head, hhea = font["head"], font["hhea"]
+    box = [round(v * 1000 / upem) for v in (head.xMin, head.yMin, head.xMax, head.yMax)]
+    ascent, descent = (round(v * 1000 / upem) for v in (hhea.ascent, hhea.descent))
+    ps = font["name"].getDebugName(6) or face.family.replace(" ", "")
+    ps = "".join(c for c in ps if c.isascii() and (c.isalnum() or c in "-_")) or "Font"
+    cff = "CFF " in font
+    tool.subset(font)
+    data = io.BytesIO()
+    font.save(data)
+
+    tag = "".join(chr(65 + (sum(used) // 26 ** i + len(used)) % 26) for i in range(6))
+    name = f"{tag}+{ps}"
+    file_x = doc.get_new_xref()
+    doc.update_object(file_x, "<</Subtype/OpenType>>" if cff else f"<</Length1 {data.tell()}>>")
+    doc.update_stream(file_x, data.getvalue(), new=True)
+
+    desc = doc.get_new_xref()
+    flags = 4 | (64 if face.italic else 0) | (1 << 18 if face.bold else 0)
+    doc.update_object(desc, f"<</Type/FontDescriptor/FontName/{name}/Flags {flags}/FontBBox[{' '.join(map(str, box))}]"
+                      f"/ItalicAngle {-12 if face.italic else 0}/Ascent {ascent}/Descent {descent}/CapHeight {ascent}"
+                      f"/StemV {140 if face.bold else 80}/{'FontFile3' if cff else 'FontFile2'} {file_x} 0 R>>")
+
+    rows = [f"<{c:04X}> <{t.encode('utf-16-be').hex().upper()}>" for (_, t), c in codes.items() if t and c is not None]
+    parts = [f"{len(rows[i:i + 100])} beginbfchar\n" + "\n".join(rows[i:i + 100]) + "\nendbfchar"
+             for i in range(0, len(rows), 100)]
+    cmap = ("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+            "/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n"
+            "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+            "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n" + "\n".join(parts) +
+            "\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n")
+    uni = doc.get_new_xref()
+    doc.update_object(uni, "<<>>")
+    doc.update_stream(uni, cmap.encode("ascii"), new=True)
+
+    w = "".join(f"{g}[{v:.2f}]" for g, v in sorted(widths.items()))
+    gid_map = "/Identity"
+    extra = {c: g for (g, _), c in codes.items() if c is not None and c != g}
+    if extra:
+        table = bytearray()
+        for c in range(max(extra) + 1):
+            table += extra.get(c, c).to_bytes(2, "big")
+        map_x = doc.get_new_xref()
+        doc.update_object(map_x, "<<>>")
+        doc.update_stream(map_x, bytes(table), new=True)
+        gid_map = f" {map_x} 0 R"
+    cid = doc.get_new_xref()
+    doc.update_object(cid, f"<</Type/Font/Subtype/{'CIDFontType0' if cff else 'CIDFontType2'}/BaseFont/{name}"
+                      "/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+                      f"/FontDescriptor {desc} 0 R/DW 0/W[{w}]{'' if cff else '/CIDToGIDMap' + gid_map}>>")
+    top = doc.get_new_xref()
+    doc.update_object(top, f"<</Type/Font/Subtype/Type0/BaseFont/{name}/Encoding/Identity-H"
+                      f"/DescendantFonts[{cid} 0 R]/ToUnicode {uni} 0 R>>")
+    return top
+
+
+def _add_font_resource(page, xref: int) -> str:
+    """Register a font on the page under a free name, leaving shared resources intact."""
+    doc = page.parent
+    name = f"PT{xref}"
+    kind, value = doc.xref_get_key(page.xref, "Resources")
+    if kind == "null":  # inherited from a parent node: copy it down to this page
+        node, value = page.xref, "<<>>"
+        while True:
+            t, parent = doc.xref_get_key(node, "Parent")
+            if t != "xref":
+                break
+            node = int(parent.split()[0])
+            t, v = doc.xref_get_key(node, "Resources")
+            if t != "null":
+                value = v if t == "dict" else doc.xref_object(int(v.split()[0]), compressed=True)
+                break
+        doc.xref_set_key(page.xref, "Resources", value)
+        kind, value = doc.xref_get_key(page.xref, "Resources")
+    owner, prefix = (int(value.split()[0]), "") if kind == "xref" else (page.xref, "Resources/")
+    kind, value = doc.xref_get_key(owner, prefix + "Font")
+    if kind == "xref":
+        owner, prefix = int(value.split()[0]), ""
+    else:
+        if kind == "null":
+            doc.xref_set_key(owner, prefix + "Font", "<<>>")
+        prefix += "Font/"
+    doc.xref_set_key(owner, prefix + name, f"{xref} 0 R")
+    return name
+
+
+def write_lines(cat, page, lines, direction=(1.0, 0.0)):
+    """Draw [(origin, runs), ...] on the page.
+
+    Origins are baseline starts in PyMuPDF's unrotated page coordinates.
+    """
+    doc = page.parent
+    shaped = [(pymupdf.Point(o), shape(cat, runs)[0]) for o, runs in lines]
+    used: dict[fonts.Face, list] = {}
+    for _, parts in shaped:
+        for part in parts:
+            used.setdefault(part.face, []).extend((g.gid, g.text) for g in part.glyphs)
+    if not used:
+        return
+    codes = {face: _assign_codes(face, pairs) for face, pairs in used.items()}
+    names = {face: _add_font_resource(page, _embed(doc, face, table)) for face, table in codes.items()}
+
+    to_pdf = ~page.transformation_matrix
+    dx, dy = direction[0], -direction[1]  # PDF's y axis points up
+    out = ["q"]
+    for origin, parts in shaped:
+        p = origin * to_pdf
+        for part in parts:
+            r, g, b = part.color
+            slant = 0.21 if part.fake_italic else 0
+            out.append(f"BT {r:.4f} {g:.4f} {b:.4f} rg /{names[part.face]} {part.size:.4f} Tf")
+            if part.fake_bold:
+                out.append(f"2 Tr {part.size * 0.03:.4f} w {r:.4f} {g:.4f} {b:.4f} RG")
+            for gl in part.glyphs:
+                x, y = p.x + gl.x * dx - gl.y * dy, p.y + gl.x * dy + gl.y * dx
+                out.append(f"{dx:.5f} {dy:.5f} {slant * dx - dy:.5f} {slant * dy + dx:.5f} {x:.4f} {y:.4f} Tm")
+                code = codes[part.face][gl.gid, gl.text]
+                if code is None:
+                    out.append(f"/Span<</ActualText<FEFF{gl.text.encode('utf-16-be').hex()}>>>BDC <{gl.gid:04X}> Tj EMC")
+                else:
+                    out.append(f"<{code:04X}> Tj")
+            out.append("ET")
+    out.append("Q\n")
+    page.wrap_contents()
+    xref = doc.get_new_xref()
+    doc.update_object(xref, "<<>>")
+    doc.update_stream(xref, "\n".join(out).encode("ascii"), new=True)
+    kids = [*page.get_contents(), xref]
+    doc.xref_set_key(page.xref, "Contents", "[" + " ".join(f"{k} 0 R" for k in kids) + "]")
