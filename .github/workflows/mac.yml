@@ -1,0 +1,54 @@
+name: macOS
+on:
+  push:
+    paths: ["pdfthai/**", "packaging/**", "tests/**", "fonts/**", "data/**", "main.py", ".github/workflows/mac.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHON: "3.13.17"
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python for both chips
+        run: |
+          curl -fsSLo /tmp/python.pkg "https://www.python.org/ftp/python/$PYTHON/python-$PYTHON-macos11.pkg"
+          sudo installer -pkg /tmp/python.pkg -target /
+          /Library/Frameworks/Python.framework/Versions/3.13/bin/python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - run: pip install -q pyinstaller==6.22.3 delocate==0.13.0
+      - run: python packaging/build_mac.py PDFThai-mac.dmg
+      - uses: actions/upload-artifact@v4
+        with: {name: dmg, path: PDFThai-mac.dmg, compression-level: 0}
+  unit:
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15-intel, macos-26]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q pymupdf==1.28.2 PySide6-Essentials==6.9.3 uharfbuzz==0.57.0 fonttools==4.69.1 pytest
+      - run: python -m pytest -q tests
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15-intel, macos-26-intel, macos-15, macos-26]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: dmg}
+      - run: tests/mac_smoke.sh PDFThai-mac.dmg pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "pictures-${{ matrix.os }}", path: pictures}

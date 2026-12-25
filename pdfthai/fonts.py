@@ -53,7 +53,7 @@ def _read_faces(path: str) -> list[Face]:
         family = names.getName(1, 3, 1, 0x409) or names.getName(1, 3, 0, 0x409)
         family = family.toUnicode() if family else names.getDebugName(1)
         cmap = f.getBestCmap()
-        if not family or not cmap or 0x41 not in cmap:
+        if not family or family.startswith(".") or not cmap or 0x41 not in cmap:  # a dot marks macOS's private fonts
             continue
         faces.append(Face(family, bool(os2.fsSelection & 32), bool(os2.fsSelection & 1),
                           path, i, 0x0E01 in cmap and 0x0E48 in cmap))
@@ -66,6 +66,8 @@ def system_dirs() -> list[Path]:
         if os.environ.get("LOCALAPPDATA"):
             dirs.append(Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Windows" / "Fonts")
         return dirs
+    if sys.platform == "darwin":
+        return [Path("/System/Library/Fonts"), Path("/Library/Fonts"), Path.home() / "Library" / "Fonts"]
     return [Path("/usr/share/fonts")]
 
 

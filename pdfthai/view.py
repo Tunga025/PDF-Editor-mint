@@ -1,7 +1,7 @@
 """The page area: shows pages and handles selecting, typing, moving and erasing."""
 import math
 
-from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySequence, QPainter, QPen, QPixmap,
                            QTextBlockFormat, QTextCharFormat, QTextCursor, QTransform)
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
@@ -426,6 +426,12 @@ class PdfView(QGraphicsView):
         if n != self._current:
             self._current = n
             self.currentPage.emit(n)
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.Type.NativeGesture and event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture:
+            self.set_zoom(self.zoom * (1 + event.value()))  # pinching on a Mac trackpad
+            return True
+        return super().viewportEvent(event)
 
     def wheelEvent(self, event):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
