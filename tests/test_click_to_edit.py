@@ -545,3 +545,29 @@ def test_tone_marks_right_below_a_ruled_line_are_read(cat, tmp_path):
         page.insert_image(page.rect, pixmap=d.doc[0].get_pixmap(dpi=300))
         out.save(tmp_path / "scan.pdf")
     assert [i.text for i in with_letters_read(cat, tmp_path / "scan.pdf").text_items(0)] == ["รวมทั้งสิ้น"]
+
+
+def test_a_line_right_above_a_heading_stays_a_line(cat, tmp_path):
+    d = Document(cat)
+    d.set_text(0, None, [[Run("เปิดไฟล์แล้วจะเห็นหน้าจอนี้ แบ่งเป็น 6 ส่วน", "Sarabun", 11)]], (60, 100))
+    d.set_text(0, None, [[Run("แถบเครื่องมือ", "Sarabun", 24, bold=True)]], (60, 129))
+    with pymupdf.open() as out:
+        page = out.new_page(width=d.doc[0].rect.width, height=d.doc[0].rect.height)
+        page.insert_image(page.rect, pixmap=d.doc[0].get_pixmap(dpi=200))
+        out.save(tmp_path / "scan.pdf")
+    read = [i.text.replace(" ", "") for i in with_letters_read(cat, tmp_path / "scan.pdf").text_items(0)]
+    assert len(read) == 2 and read[0] == "เปิดไฟล์แล้วจะเห็นหน้าจอนี้แบ่งเป็น6ส่วน"
+
+
+def test_an_address_close_to_a_logo_is_read(cat, tmp_path):
+    d = Document(cat)
+    for n, text in enumerate(("โรงเรียนบ้านตัวอย่าง", "123 ถนนสุขใจ อำเภอเมือง", "www.example.com")):
+        d.set_text(0, None, [[Run(text, "Sarabun", 11)]], (120, 60 + 17 * n))
+    with d.flat(0) as page:
+        page.draw_rect((60, 48, 111, 98), color=None, fill=(0.3, 0.3, 0.3))
+    with pymupdf.open() as out:
+        page = out.new_page(width=d.doc[0].rect.width, height=d.doc[0].rect.height)
+        page.insert_image(page.rect, pixmap=d.doc[0].get_pixmap(dpi=200))
+        out.save(tmp_path / "scan.pdf")
+    read = "".join(i.text for i in with_letters_read(cat, tmp_path / "scan.pdf").text_items(0))
+    assert "โรงเรียน" in read and "123" in read and "example" in read

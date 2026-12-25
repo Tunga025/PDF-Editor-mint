@@ -343,7 +343,7 @@ def _stripes(picture, box) -> list[Box]:
         if joined and joined[-1][1] > a:  # taken in already by the marks above it
             continue
         up = a - above[1] if above and _is_mark(b - a, a - above[1], line) else math.inf
-        body = _letters_below(found, n)
+        body = _letters_below(picture, box, found[n + 1:n + 3])
         down = below[0] - b if below and _is_mark(b - a, below[0] - b, body) else math.inf
         if min(up, down) < math.inf and _is_full_line(picture, Box(box.x0, a, box.x1, b)):
             up = down = math.inf
@@ -358,12 +358,11 @@ def _stripes(picture, box) -> list[Box]:
     return [Box(box.x0, a, box.x1, b) for a, b in joined]
 
 
-def _letters_below(stripes, n) -> tuple | None:
+def _letters_below(picture, box, following) -> tuple | None:
     """The stripe that follows, or the one after it when there are only marks in between, as below a tone mark."""
-    following = stripes[n + 1:n + 3]
     if len(following) == 2:
         (first, end), (start, last) = following
-        if _is_mark(end - first, start - end, (start, last)):
+        if _is_mark(end - first, start - end, (start, last)) and not _is_full_line(picture, Box(box.x0, first, box.x1, end)):
             return start, last
     return following[0] if following else None
 
@@ -382,9 +381,17 @@ def _is_full_line(picture, box) -> bool:
 
 
 def _side_by_side(picture, box) -> list[Box]:
-    """Cut at wide empty columns, as between the cells of a table."""
+    """Cut at wide empty columns, as between the cells of a table. A narrower one is enough beside several lines,
+    as between a logo and the address next to it."""
     high = box.y1 - box.y0
-    gap = max(picture.points(5), min(high, picture.points(12)))
+    if high > picture.points(32):
+        parts = _cut_at_columns(picture, box, picture.points(6))
+        if len(parts) > 1 and any(len(_stripes(picture, part)) > 1 for part in parts):
+            return parts
+    return _cut_at_columns(picture, box, max(picture.points(5), min(high, picture.points(12))))
+
+
+def _cut_at_columns(picture, box, gap) -> list[Box]:
     return [Box(a, box.y0, b, box.y1) for a, b in _stretches(picture.columns(box), gap, box.x0)]
 
 
@@ -458,7 +465,8 @@ def _share_marks(picture, lines, rows) -> list:
     usual = sorted(end - first for first, end in rows)[len(rows) // 2]  # a line of dots has nothing but its baseline
     kept = [n for n, line in enumerate(lines) if not _is_loose(line, lines, usual)]
     lines, rows = [lines[n] for n in kept], [(min(rows[n][0], rows[n][1] - usual), rows[n][1], 2 * usual) for n in kept]
-    pieces = inkparts.parts(picture.dark, picture.width, area)
+    pieces = [piece for piece in inkparts.parts(picture.dark, picture.width, area)
+              if any(_overlap(piece.box, line) for line in lines)]  # there may be drawings between the lines
     for line in lines:
         pieces = [half for piece in pieces for half in (piece.cut(line.y0) if _joins_lines(piece, line.y0, rows) else [piece])]
     own = [[] for _ in lines]
