@@ -8,7 +8,7 @@ from . import fonts
 USUAL_WIDTH = 0.55   # in ems, for letters that the font used for comparison does not have
 SPACE = 0.17         # in ems; a wider gap is a space
 SPACE_IN_NUMBER = 0.32
-CROWDED = 1.3        # in letters; ink wider than this may hold several that touch
+CROWDED = 1.1        # in letters; ink wider than this may hold several that touch
 TOUCHING = 0.02      # what it costs to cut through ink
 
 
