@@ -1,5 +1,6 @@
 """Making a signature: drawn with the mouse or a pen, typed, or taken from a picture."""
 from abc import abstractmethod
+from functools import lru_cache
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QImageReader, QPainter, QPainterPath, QPen
@@ -46,19 +47,44 @@ def _paper_shade(gray: bytes) -> int:
     return 255
 
 
+def _local_papers(gray: bytes, stride: int, width: int, height: int, side: int) -> list[list[int]]:
+    """The shade of the paper in each square of the picture, because a shadow makes one side darker."""
+    step = max(1, side // 24)
+    lightest = []
+    for top in range(0, height, side):
+        rows = [gray[y * stride:y * stride + width] for y in range(top, min(top + side, height), step)]
+        dots = [sorted(b"".join(row[x:x + side:step] for row in rows)) for x in range(0, width, side)]
+        lightest.append([square[len(square) * 9 // 10] for square in dots])
+    # A square that is full of ink borrows from the ones around it, and never goes far below the whole picture.
+    lowest = _paper_shade(gray) // 2
+    return [[max(lowest, *(shade for row in lightest[max(0, r - 1):r + 2] for shade in row[max(0, c - 1):c + 2]))
+             for c in range(len(lightest[r]))] for r in range(len(lightest))]
+
+
+@lru_cache(maxsize=256)
+def _solidity(paper: int) -> bytes:
+    """How solid to draw each shade: from ink to nothing well below the shade of the paper, so that edges stay smooth."""
+    ink, clear = paper * 110 // 255, paper * 200 // 255
+    return bytes(min(255, max(0, (clear - shade) * 255 // (clear - ink))) for shade in range(256))
+
+
 def without_paper(image: QImage) -> QImage:
     """Turn the light paper of a photographed or scanned signature see-through."""
     image = image.convertToFormat(QImage.Format.Format_ARGB32)
-    shades = image.convertToFormat(QImage.Format.Format_Grayscale8)
     width, height = image.width(), image.height()
+    on_white = QImage(image.size(), QImage.Format.Format_RGB32)
+    on_white.fill(Qt.GlobalColor.white)
+    painter = QPainter(on_white)
+    painter.drawImage(0, 0, image)
+    painter.end()
+    shades = on_white.convertToFormat(QImage.Format.Format_Grayscale8)
     gray, gray_stride = bytes(shades.constBits()), shades.bytesPerLine()
-    # From solid ink to nothing well below the shade of the paper, so that the edges of the strokes stay smooth.
-    paper = _paper_shade(gray)
-    ink, clear = paper * 110 // 255, paper * 200 // 255
-    solid = bytes(min(255, max(0, (clear - shade) * 255 // (clear - ink))) for shade in range(256))
+    side = max(24, width // 24, height // 24)
+    papers = _local_papers(gray, gray_stride, width, height, side)
     data, stride = bytearray(image.constBits()), image.bytesPerLine()
     for y in range(height):
-        line = gray[y * gray_stride:y * gray_stride + width].translate(solid)
+        line = b"".join(gray[y * gray_stride + x:y * gray_stride + min(x + side, width)].translate(_solidity(paper))
+                        for x, paper in zip(range(0, width, side), papers[y // side]))
         old = data[y * stride + 3:y * stride + width * 4:4]
         data[y * stride + 3:y * stride + width * 4:4] = bytes(map(min, line, old))
     return QImage(bytes(data), width, height, stride, QImage.Format.Format_ARGB32).copy()

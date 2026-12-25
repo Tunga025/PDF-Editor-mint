@@ -4,7 +4,7 @@
 
 | ระบบ | เวอร์ชัน | ดาวน์โหลด |
 |---|---|---|
-| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.2.2 Demo | [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.2-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.2-demo.zip) |
+| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.2.3 Demo | [.exe](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.3-demo.exe) หรือ [.zip](https://github.com/Tunga025/PDF-Editor-mint/raw/download/PDF-Editor-Mint-Setup-1.2.3-demo.zip) |
 | **สำหรับ macOS** 12 ขึ้นไป ทั้งชิป Intel และชิป M | กำลังทดสอบ | ยังไม่เปิดให้ดาวน์โหลด |
 
 โปรแกรมอ่านและแก้ไข PDF ภาษาไทยและอังกฤษ ทำงานในเครื่องทั้งหมด ไม่ส่งไฟล์ขึ้นอินเทอร์เน็ต

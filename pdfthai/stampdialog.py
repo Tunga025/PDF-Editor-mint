@@ -31,12 +31,27 @@ class StampSource(QWidget):
         """What is missing, in words for the person."""
 
 
+class _WordsBox(QComboBox):
+    """The common words to choose from, or words of one's own."""
+    entered = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setEditable(True)
+        self.setCompleter(None)  # it would add letters to the words that the person types
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.entered.emit()
+            return
+        super().keyPressEvent(event)
+
+
 class WordsSource(StampSource):
     def __init__(self, catalogue):
         super().__init__()
         self._catalogue = catalogue
-        self.words, self.color = QComboBox(), QComboBox()
-        self.words.setEditable(True)
+        self.words, self.color = _WordsBox(), QComboBox()
         self.words.addItems(WORDS)
         self.words.lineEdit().setClearButtonEnabled(True)
         self.words.lineEdit().setPlaceholderText("พิมพ์ข้อความของคุณ")
@@ -136,6 +151,7 @@ class StampDialog(ToolDialog):
                        self.size_slider.valueChanged, self.opacity.valueChanged, self.layer.currentIndexChanged, self.layout_box.currentIndexChanged):
             signal.connect(lambda *_: self._wait.start())
         self.refresh()
+        self.words.words.entered.connect(self.go.click)
         self.words.words.setFocus()
         self.words.words.lineEdit().selectAll()  # so that typing replaces the example
 
