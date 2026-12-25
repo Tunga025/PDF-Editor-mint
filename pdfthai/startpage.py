@@ -140,15 +140,15 @@ class StartPage(QWidget):
         """The maker's name, set like the signature at the end of a Thai letter."""
         dots = QFrame()
         dots.setObjectName("dots")
-        dots.setFixedHeight(3)
+        dots.setFixedSize(150, 3)
         signature = _label(MAKER.replace(" ", "  "), "signature")  # the script letters need a wider gap
         signature.setAccessibleName(f"จัดทำโดย {MAKER}")
         lines = QVBoxLayout()
-        lines.setSpacing(3)
+        lines.setSpacing(1)
         lines.addWidget(signature, 0, Qt.AlignmentFlag.AlignHCenter)
-        lines.addWidget(dots)
-        lines.addWidget(_label(f"({MAKER})", "small"), 0, Qt.AlignmentFlag.AlignHCenter)
-        lines.addWidget(_label("ผู้จัดทำ", "small"), 0, Qt.AlignmentFlag.AlignHCenter)
+        lines.addWidget(dots, 0, Qt.AlignmentFlag.AlignHCenter)
+        lines.addWidget(_label(f"({MAKER})", "signedName"), 0, Qt.AlignmentFlag.AlignHCenter)
+        lines.addWidget(_label("ผู้จัดทำ", "signedName"), 0, Qt.AlignmentFlag.AlignHCenter)
         return lines
 
     def _work_area(self, tools):

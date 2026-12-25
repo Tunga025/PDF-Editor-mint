@@ -111,8 +111,9 @@ QMenu::separator { height: 1px; background: LINE; margin: 5px 6px; }
 QWidget#cover { background: PANEL; border-right: 1px solid LINE; }
 QLabel#title { font-size: 17pt; font-weight: 600; }
 QLabel#small { font-size: 9pt; color: SOFT; }
-QLabel#signature { font-family: 'Allura'; font-size: 18pt; color: BLUE; }
-QFrame#dots { border: 0; border-bottom: 2px dotted #8b9994; }
+QLabel#signature { font-family: 'Allura'; font-size: 12pt; color: BLUE; }
+QLabel#signedName { font-size: 7pt; color: SOFT; }
+QFrame#dots { border: 0; border-bottom: 1px dotted #8b9994; }
 QFrame#rule { background: #55636b; border: 0; }
 QWidget#start { background: #ffffff; }
 QLabel#heading { font-size: 13pt; font-weight: 600; }
