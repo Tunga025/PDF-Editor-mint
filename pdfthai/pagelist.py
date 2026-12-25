@@ -3,6 +3,8 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap, QTransform
 from PySide6.QtWidgets import QAbstractItemView, QListView, QListWidget, QListWidgetItem
 
+from .language import tr
+
 DRAWN = Qt.ItemDataRole.UserRole
 
 
@@ -22,7 +24,7 @@ class PageList(QListWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.setAccessibleName("รายการหน้า")
+        self.setAccessibleName(tr("รายการหน้า"))
         self._document = None
         self.verticalScrollBar().valueChanged.connect(self._draw_visible)
 

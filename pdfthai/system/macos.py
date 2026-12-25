@@ -5,8 +5,9 @@ from pathlib import Path
 
 from .. import NAME
 from .base import System
+from ..language import tr
 
-_ALERT = ('on run argv', 'display alert "เปิดโปรแกรมไม่สำเร็จ" message (item 1 of argv)', 'end run')
+_ALERT = ("on run argv", "display alert (item 1 of argv) message (item 2 of argv)", "end run")
 
 
 class MacOS(System):
@@ -31,7 +32,7 @@ class MacOS(System):
         if not getattr(sys, "frozen", False):  # started from a terminal, which shows the error itself
             return False
         script = [part for line in _ALERT for part in ("-e", line)]
-        return subprocess.run(["osascript", *script, text], check=False).returncode == 0
+        return subprocess.run(["osascript", *script, tr("เปิดโปรแกรมไม่สำเร็จ"), text], check=False).returncode == 0
 
     def shortcut_text(self, sequence):
         return sequence.toString(sequence.SequenceFormat.NativeText)
@@ -50,5 +51,5 @@ class MacOS(System):
     def choose_default_program(self, window):
         """macOS lets only the person choose, in Finder."""
         from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(window, NAME, "ใน Finder คลิกขวาที่ไฟล์ PDF แล้วเลือก รับข้อมูล (Get Info)\n"
-                                f"ที่หัวข้อ เปิดด้วย (Open with) เลือก {NAME} แล้วกด เปลี่ยนทั้งหมด (Change All)")
+        QMessageBox.information(window, NAME, tr("ใน Finder คลิกขวาที่ไฟล์ PDF แล้วเลือก รับข้อมูล (Get Info)\n"
+                                                 "ที่หัวข้อ เปิดด้วย (Open with) เลือก {} แล้วกด เปลี่ยนทั้งหมด (Change All)", NAME))

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .. import NAME
 from .base import System
+from ..language import tr
 
 
 class Windows(System):
@@ -20,7 +21,9 @@ class Windows(System):
 
     def show_start_error(self, text):
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, f"เปิดโปรแกรมไม่สำเร็จ\n\n{text}", NAME, 0x10)
+        ctypes.windll.user32.MessageBoxW(None, tr("เปิดโปรแกรมไม่สำเร็จ\n"
+                                                  "\n"
+                                                  "{}", text), NAME, 0x10)
         return True
 
     def create_application(self, arguments):
@@ -31,5 +34,6 @@ class Windows(System):
     def choose_default_program(self, window):
         """Windows lets only the person choose; open its page for that."""
         from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(window, NAME, f"หน้าตั้งค่าของ Windows จะเปิดขึ้น\nค้นหา .pdf ในหน้านั้น แล้วเลือก {NAME}")
+        QMessageBox.information(window, NAME, tr("หน้าตั้งค่าของ Windows จะเปิดขึ้น\n"
+                                                 "ค้นหา .pdf ในหน้านั้น แล้วเลือก {}", NAME))
         os.startfile("ms-settings:defaultapps")

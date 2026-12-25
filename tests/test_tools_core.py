@@ -197,3 +197,21 @@ def test_repeated_watermark_covers_the_page_and_comes_off(tmp_path, kind, rotati
     assert len(marks) == 1 and marks[0].sure
     document.remove_watermarks(marks, [0])
     assert document.render(0, 0.5) == before
+
+
+@pytest.mark.parametrize("dark", (0.3, 0.5, 0.65))
+def test_a_sharp_shadow_is_taken_away_with_the_paper(dark):
+    from PySide6.QtGui import QColor, QImage, QPainter, QPen
+    from pdfthai.signature import without_paper
+    photo = QImage(900, 500, QImage.Format.Format_RGB32)
+    photo.fill(QColor(240, 236, 225))
+    shade = QColor.fromRgbF((1 - dark) * 0.94, (1 - dark) * 0.92, (1 - dark) * 0.88)
+    painter = QPainter(photo)
+    painter.fillRect(450, 0, 450, 500, shade)
+    for left, ink in ((0, QColor("#1f3a93")), (450, QColor(12, 18, 50))):
+        painter.setPen(QPen(ink, 8))
+        painter.drawLine(left + 60, 250, left + 390, 260)
+    painter.end()
+    clean = without_paper(photo)
+    assert all(clean.pixelColor(x, y).alpha() == 0 for x in range(0, 900, 7) for y in (*range(0, 235, 9), *range(275, 500, 9)))
+    assert clean.pixelColor(200, 254).alpha() > 240 and clean.pixelColor(650, 254).alpha() > 240

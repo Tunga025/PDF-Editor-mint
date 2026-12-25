@@ -10,6 +10,7 @@ import pymupdf
 
 from . import thai
 from .contentfilter import differs_outside, filter_page, prepare, separate_annotations
+from .language import tr
 from .reader import PageText, search_pattern
 from .writer import Run, measure, wrap, write_lines
 
@@ -62,7 +63,7 @@ def open_pdf(path, password=None) -> pymupdf.Document:
         raise PasswordNeeded(path.name)
     if not doc.page_count:
         doc.close()
-        raise ValueError("ไฟล์นี้ไม่มีหน้าเลย")
+        raise ValueError(tr("ไฟล์นี้ไม่มีหน้าเลย"))
     return doc
 
 
@@ -316,7 +317,7 @@ class Document:
                 rows.append({"block": bno, "dir": direction, "spans": spans})
         # Fonts that write Thai on this page; the others get a Latin replacement.
         self._thai_fonts = {_font_group(s["font"]) for r in rows for s in r["spans"]
-                            if any("\u0e01" <= c["c"] <= "\u0e5b" or "\uf700" <= c["c"] <= "\uf71a" for c in s["chars"])}
+                            if any("ก" <= c["c"] <= "๛" or "\uf700" <= c["c"] <= "\uf71a" for c in s["chars"])}
         ratios = self._size_ratios(rows)
         for row in rows:
             row["runs"], row["missing"] = self._runs(row["spans"], ratios)
@@ -512,7 +513,7 @@ class Document:
         areas = [pymupdf.Rect(r) for s in item.strips for r in s.areas()] + [pymupdf.Rect(item.bbox)]
         box = (min(r.x0 for r in areas) - 3, min(r.y0 for r in areas) - 3, max(r.x1 for r in areas) + 3, max(r.y1 for r in areas) + 3)
         if differs_outside(before, self.render(pno, 1.0), box):
-            self._warning = "ส่วนอื่นของหน้านี้อาจเปลี่ยนไปด้วย ตรวจดูก่อนบันทึก"
+            self._warning = tr("ส่วนอื่นของหน้านี้อาจเปลี่ยนไปด้วย ตรวจดูก่อนบันทึก")
 
     def take_warning(self) -> str | None:
         """Something the person should know about the last change, told once."""
@@ -812,7 +813,7 @@ def _boxes(row):
 
 
 def _thai(ch):
-    return "\u0e01" <= ch <= "\u0e5b"
+    return "ก" <= ch <= "๛"
 
 
 def _font_group(name):
@@ -828,7 +829,7 @@ def _widen_sara_am(spans, dx, dy):
     """
     chars = [(c, s["size"]) for s in spans for c in s["chars"]]
     for i, (c, size) in enumerate(chars):
-        if c["c"] != "\u0e33":
+        if c["c"] != "ำ":
             continue
         a, b = _extent([{"chars": [c]}], dx, dy)
         if b - a > 0.2 * size:

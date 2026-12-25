@@ -1,12 +1,12 @@
 """Making a signature: drawn with the mouse or a pen, typed, or taken from a picture."""
 from abc import abstractmethod
-from functools import lru_cache
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QImageReader, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QTabWidget, QVBoxLayout, QWidget)
 
+from .language import tr
 from .messages import PICTURE_FILTER
 from .settings import last_folder, remember_folder
 from .tooldialog import ToolDialog
@@ -14,7 +14,8 @@ from .tooldialog import ToolDialog
 INKS = (("น้ำเงิน", "#1f3a93"), ("ดำ", "#111111"))
 SHARPNESS = 4           # picture dots for each dot on the screen
 LARGEST_PICTURE = 1600  # dots along the longer side
-DARKEST_PAPER = 120     # a shade below this is not paper
+PAPER_MAP = 240         # dots along the longer side of the small picture that shows only the paper
+THICKEST_LINE = 9       # dots in that small picture; half the width of ink that is told from a shadow
 
 
 def png_bytes(image: QImage) -> bytes:
@@ -37,57 +38,69 @@ def trimmed(image: QImage) -> QImage | None:
     return image.copy(QRect(left, used[0], right - left, used[-1] - used[0] + 1))
 
 
-def _paper_shade(gray: bytes) -> int:
-    """How light the paper is, from 0 to 255. Photos taken indoors have grey paper."""
-    left = len(gray) * 3 // 10
-    for shade in range(255, DARKEST_PAPER, -1):
-        left -= gray.count(shade)
-        if left <= 0:
-            return shade
-    return 255
+def _spread(gray: bytes, width: int, height: int, reach: int, pick) -> bytes:
+    """Give every dot the lightest (pick is max) or darkest (min) shade within reach of it."""
+    def along(data, length):
+        lines = (data[at:at + length] for at in range(0, len(data), length))
+        return b"".join(bytes(pick(line[max(0, x - reach):x + reach + 1]) for x in range(length)) for line in lines)
+
+    def turned(data, length):
+        return b"".join(data[x::length] for x in range(length))
+
+    across = along(gray, width)
+    return turned(along(turned(across, width), height), height)
 
 
-def _local_papers(gray: bytes, stride: int, width: int, height: int, side: int) -> list[list[int]]:
-    """The shade of the paper in each square of the picture, because a shadow makes one side darker."""
-    step = max(1, side // 24)
-    lightest = []
-    for top in range(0, height, side):
-        rows = [gray[y * stride:y * stride + width] for y in range(top, min(top + side, height), step)]
-        dots = [sorted(b"".join(row[x:x + side:step] for row in rows)) for x in range(0, width, side)]
-        lightest.append([square[len(square) * 9 // 10] for square in dots])
-    # A square that is full of ink borrows from the ones around it, and never goes far below the whole picture.
-    lowest = _paper_shade(gray) // 2
-    return [[max(lowest, *(shade for row in lightest[max(0, r - 1):r + 2] for shade in row[max(0, c - 1):c + 2]))
-             for c in range(len(lightest[r]))] for r in range(len(lightest))]
+def _bare_paper(gray: QImage) -> QImage:
+    """The paper as it would look without the ink, shadows included.
+
+    Lines of ink are thin: when the light dots grow they cover the ink, and when the dark
+    ones grow back by as much, the shadows stand where they were and the ink is gone.
+    """
+    small = gray.scaled(PAPER_MAP, PAPER_MAP, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    small = small.convertToFormat(QImage.Format.Format_Grayscale8)
+    width, height, stride = small.width(), small.height(), small.bytesPerLine()
+    data = bytes(small.constBits())
+    shades = b"".join(data[y * stride:y * stride + width] for y in range(height))
+    lightest = sorted(shades)[len(shades) * 7 // 10]
+    paper = _spread(_spread(shades, width, height, THICKEST_LINE, max), width, height, THICKEST_LINE, min)
+    paper = bytes(max(shade, lightest * 2 // 5) for shade in paper)  # a large blot of ink is not a shadow
+    picture = QImage(paper, width, height, width, QImage.Format.Format_Grayscale8)
+    return picture.scaled(gray.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
 
-@lru_cache(maxsize=256)
-def _solidity(paper: int) -> bytes:
-    """How solid to draw each shade: from ink to nothing well below the shade of the paper, so that edges stay smooth."""
-    ink, clear = paper * 110 // 255, paper * 200 // 255
-    return bytes(min(255, max(0, (clear - shade) * 255 // (clear - ink))) for shade in range(256))
+def _evenly_lit(image: QImage) -> QImage:
+    """The picture in grey with the light of the paper divided out, so that all of the paper is white."""
+    even = QImage(image.size(), QImage.Format.Format_RGB32)
+    even.fill(Qt.GlobalColor.white)
+    painter = QPainter(even)
+    painter.drawImage(0, 0, image)
+    painter.end()
+    gray = even.convertToFormat(QImage.Format.Format_Grayscale8)
+    light = _bare_paper(gray).convertToFormat(QImage.Format.Format_RGB32)
+    light.invertPixels()
+    even = gray.convertToFormat(QImage.Format.Format_RGB32)
+    painter = QPainter(even)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_ColorDodge)  # divides by the inverse
+    painter.drawImage(0, 0, light)
+    painter.end()
+    return even.convertToFormat(QImage.Format.Format_Grayscale8)
+
+
+# How solid to draw each shade: from ink to nothing well below white, so that edges stay smooth.
+_SOLID = bytes(min(255, max(0, (200 - shade) * 255 // 90)) for shade in range(256))
 
 
 def without_paper(image: QImage) -> QImage:
     """Turn the light paper of a photographed or scanned signature see-through."""
     image = image.convertToFormat(QImage.Format.Format_ARGB32)
-    width, height = image.width(), image.height()
-    on_white = QImage(image.size(), QImage.Format.Format_RGB32)
-    on_white.fill(Qt.GlobalColor.white)
-    painter = QPainter(on_white)
-    painter.drawImage(0, 0, image)
-    painter.end()
-    shades = on_white.convertToFormat(QImage.Format.Format_Grayscale8)
-    gray, gray_stride = bytes(shades.constBits()), shades.bytesPerLine()
-    side = max(24, width // 24, height // 24)
-    papers = _local_papers(gray, gray_stride, width, height, side)
-    data, stride = bytearray(image.constBits()), image.bytesPerLine()
-    for y in range(height):
-        line = b"".join(gray[y * gray_stride + x:y * gray_stride + min(x + side, width)].translate(_solidity(paper))
-                        for x, paper in zip(range(0, width, side), papers[y // side]))
-        old = data[y * stride + 3:y * stride + width * 4:4]
-        data[y * stride + 3:y * stride + width * 4:4] = bytes(map(min, line, old))
-    return QImage(bytes(data), width, height, stride, QImage.Format.Format_ARGB32).copy()
+    even = _evenly_lit(image)
+    solid, solid_stride = bytes(even.constBits()).translate(_SOLID), even.bytesPerLine()
+    data, stride, width = bytearray(image.constBits()), image.bytesPerLine(), image.width()
+    for y in range(image.height()):
+        dots = slice(y * stride + 3, y * stride + 4 * width, 4)
+        data[dots] = bytes(map(min, data[dots], solid[y * solid_stride:y * solid_stride + width]))
+    return QImage(bytes(data), width, image.height(), stride, QImage.Format.Format_ARGB32).copy()
 
 
 class SignatureSource(QWidget):
@@ -113,9 +126,9 @@ class DrawnSignature(SignatureSource):
         super().__init__()
         self.setMinimumSize(440, 190)
         self.setCursor(Qt.CursorShape.CrossCursor)
-        self.setAccessibleName("พื้นที่เซ็นชื่อ")
+        self.setAccessibleName(tr("พื้นที่เซ็นชื่อ"))
         self._strokes = []
-        clear = QPushButton("ล้าง", self)
+        clear = QPushButton(tr("ล้าง"), self)
         clear.clicked.connect(self.clear)
         clear.setAutoDefault(False)
         row = QHBoxLayout()
@@ -153,7 +166,7 @@ class DrawnSignature(SignatureSource):
         painter.drawLine(24, line, self.width() - 24, line)
         if not self._strokes:
             painter.setPen(QColor("#55636b"))
-            painter.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignCenter, "เซ็นชื่อที่นี่ด้วยเมาส์ ปากกา หรือนิ้ว")
+            painter.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignCenter, tr("เซ็นชื่อที่นี่ด้วยเมาส์ ปากกา หรือนิ้ว"))
         self._draw_strokes(painter)
 
     def _draw_strokes(self, painter):
@@ -193,10 +206,10 @@ class TypedSignature(SignatureSource):
     def __init__(self):
         super().__init__()
         self.name = QLineEdit()
-        self.name.setPlaceholderText("พิมพ์ชื่อ")
+        self.name.setPlaceholderText(tr("พิมพ์ชื่อ"))
         self.name.setMinimumHeight(34)
         self.style_box = QComboBox()
-        self.style_box.addItems([title for title, _, _ in self.STYLES])
+        self.style_box.addItems([tr(title) for title, _, _ in self.STYLES])
         self.style_box.setCurrentIndex(1)
         self.style_box.setMinimumHeight(34)
         self._sample = QLabel()
@@ -257,13 +270,16 @@ class PictureSignature(SignatureSource):
         super().__init__()
         self._original = None
         self.setAcceptDrops(True)
-        choose = QPushButton("เลือกรูปลายเซ็นจากเครื่อง…")
+        choose = QPushButton(tr("เลือกรูปลายเซ็นจากเครื่อง…"))
         choose.setAutoDefault(False)
         choose.clicked.connect(self._choose)
-        self.clear_paper = QCheckBox("ลบพื้นกระดาษสีขาวออก ให้เหลือแต่ลายเซ็น")
+        self.clear_paper = QCheckBox(tr("ลบพื้นกระดาษสีขาวออก ให้เหลือแต่ลายเซ็น"))
         self.clear_paper.setChecked(True)
         self.clear_paper.toggled.connect(self._show)
-        self._sample = QLabel("หรือลากรูปมาวางที่นี่\n\nเซ็นบนกระดาษขาว แล้วถ่ายรูปหรือสแกน\nใช้ไฟล์ PNG หรือ JPG")
+        self._sample = QLabel(tr("หรือลากรูปมาวางที่นี่\n"
+                                 "\n"
+                                 "เซ็นบนกระดาษขาว แล้วถ่ายรูปหรือสแกน\n"
+                                 "ใช้ไฟล์ PNG หรือ JPG"))
         self._sample.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._sample.setMinimumHeight(120)
         area = QFrame()
@@ -285,7 +301,7 @@ class PictureSignature(SignatureSource):
         event.acceptProposedAction()
 
     def _choose(self):
-        path, _ = QFileDialog.getOpenFileName(self, "เลือกรูปลายเซ็น", last_folder(), PICTURE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, tr("เลือกรูปลายเซ็น"), last_folder(), tr(PICTURE_FILTER))
         if path:
             self.load(path)
 
@@ -295,7 +311,7 @@ class PictureSignature(SignatureSource):
         image = reader.read()
         if image.isNull():
             self._original = None
-            self._sample.setText("เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ PNG หรือ JPG")
+            self._sample.setText(tr("เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ PNG หรือ JPG"))
             self.changed.emit()
             return
         remember_folder(path)
@@ -321,22 +337,23 @@ class PictureSignature(SignatureSource):
 
 class SignatureDialog(ToolDialog):
     def __init__(self, parent):
-        super().__init__(parent, "ใส่ลายเซ็น", "เลือกตำแหน่ง",
-                         "วาด พิมพ์ชื่อ หรือใช้รูปลายเซ็นที่มีอยู่\nแล้วกด เลือกตำแหน่ง เพื่อวางบนหน้าเอกสาร")
+        super().__init__(parent, tr("ใส่ลายเซ็น"), tr("เลือกตำแหน่ง"),
+                         tr("วาด พิมพ์ชื่อ หรือใช้รูปลายเซ็นที่มีอยู่\n"
+                            "แล้วกด เลือกตำแหน่ง เพื่อวางบนหน้าเอกสาร"))
         self.sources = QTabWidget()
         self.drawn, self.typed, self.from_picture = DrawnSignature(), TypedSignature(), PictureSignature()
-        self.sources.addTab(self.drawn, "วาด")
-        self.sources.addTab(self.typed, "พิมพ์ชื่อ")
-        self.sources.addTab(self.from_picture, "ใช้รูปลายเซ็นของฉัน")
+        self.sources.addTab(self.drawn, tr("วาด"))
+        self.sources.addTab(self.typed, tr("พิมพ์ชื่อ"))
+        self.sources.addTab(self.from_picture, tr("ใช้รูปลายเซ็นของฉัน"))
         self.ink = QComboBox()
         self.ink.setMinimumHeight(30)
         for title, color in INKS:
-            self.ink.addItem(title, color)
+            self.ink.addItem(tr(title), color)
         self.ink.currentIndexChanged.connect(self._ink_changed)
         self.sources.currentChanged.connect(lambda _: self.ink.setEnabled(self.current() is not self.from_picture))
         self.form.addRow(self.sources)
-        self.form.addRow("สีหมึก", self.ink)
-        self.add_note("เป็นรูปลายเซ็นบนหน้าเอกสาร ไม่ใช่ลายเซ็นดิจิทัลแบบมีใบรับรอง")
+        self.form.addRow(tr("สีหมึก"), self.ink)
+        self.add_note(tr("เป็นรูปลายเซ็นบนหน้าเอกสาร ไม่ใช่ลายเซ็นดิจิทัลแบบมีใบรับรอง"))
 
     def _ink_changed(self):
         for source in (self.drawn, self.typed):
@@ -349,4 +366,4 @@ class SignatureDialog(ToolDialog):
         return self.current().picture()
 
     def problem(self):
-        return None if self.picture() is not None else "ยังไม่มีลายเซ็น วาด พิมพ์ชื่อ หรือเลือกรูปก่อน"
+        return None if self.picture() is not None else tr("ยังไม่มีลายเซ็น วาด พิมพ์ชื่อ หรือเลือกรูปก่อน")

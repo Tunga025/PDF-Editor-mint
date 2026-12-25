@@ -3,6 +3,7 @@ from abc import abstractmethod
 
 from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
+from .language import tr
 from .messages import NAME
 
 
@@ -20,7 +21,7 @@ class ToolDialog(QDialog):
         self.form = QFormLayout()
         self.form.setVerticalSpacing(12)
         self.form.setHorizontalSpacing(16)
-        self.go, self.stop = QPushButton(go_text), QPushButton("ยกเลิก")
+        self.go, self.stop = QPushButton(go_text), QPushButton(tr("ยกเลิก"))
         self.go.setDefault(True)
         self.stop.setAutoDefault(False)  # Enter goes on, it never cancels
         self.go.clicked.connect(self.accept)

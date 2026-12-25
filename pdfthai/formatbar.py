@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QColorDialog, QComboBox, QDoubleSpinBox, QPushButt
 
 from .fontbox import FontBox
 from .fonts import DEFAULT_FAMILY
+from .language import tr
 from .system import SYSTEM
 
 
@@ -13,30 +14,30 @@ class FormatBar(QToolBar):
     unitWanted = Signal(bool)       # True to choose whole paragraphs, False to choose lines
 
     def __init__(self, families, sample, delete_action):
-        super().__init__("รูปแบบ")
+        super().__init__(tr("รูปแบบ"))
         self.setObjectName("format")
         self.setMovable(False)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self._rgb = (0, 0, 0)
         self._build_unit()
         self._build_font(families, sample)
-        self.bold = self._toggle("B", "ตัวหนา", "bold")
-        self.italic = self._toggle("I", "ตัวเอียง", "italic")
+        self.bold = self._toggle("B", tr("ตัวหนา"), "bold")
+        self.italic = self._toggle("I", tr("ตัวเอียง"), "italic")
         self.color = QToolButton()
-        self.color.setText("สีตัวอักษร")
+        self.color.setText(tr("สีตัวอักษร"))
         self.color.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.color.clicked.connect(self._pick_color)
-        self.done, self.drop = QPushButton("เสร็จ"), QPushButton("ยกเลิก")
+        self.done, self.drop = QPushButton(tr("เสร็จ")), QPushButton(tr("ยกเลิก"))
         self.done.setObjectName("main")
-        self.done.setToolTip(f"{SYSTEM.finish_key} หรือคลิกนอกกรอบ")
+        self.done.setToolTip(tr("{} หรือคลิกนอกกรอบ", SYSTEM.finish_key))
         self.drop.setToolTip("Esc")
         self._lay_out(delete_action)
         self._show_color(self._rgb)
 
     def _build_unit(self):
         self.unit = QComboBox()
-        self.unit.addItems(["เลือกทีละบรรทัด", "เลือกทั้งย่อหน้า"])
-        self.unit.setToolTip("ทั้งย่อหน้า: ข้อความจะตัดบรรทัดใหม่ให้เองเมื่อแก้")
+        self.unit.addItems([tr("เลือกทีละบรรทัด"), tr("เลือกทั้งย่อหน้า")])
+        self.unit.setToolTip(tr("ทั้งย่อหน้า: ข้อความจะตัดบรรทัดใหม่ให้เองเมื่อแก้"))
         self.unit.currentIndexChanged.connect(lambda index: self.unitWanted.emit(index == 1))
 
     def _build_font(self, families, sample):
@@ -49,7 +50,7 @@ class FormatBar(QToolBar):
         self.size_box.setDecimals(1)
         self.size_box.setValue(16)
         self.size_box.setKeyboardTracking(False)
-        self.size_box.setAccessibleName("ขนาดตัวอักษร")
+        self.size_box.setAccessibleName(tr("ขนาดตัวอักษร"))
         self.size_box.valueChanged.connect(lambda size: self.styleWanted.emit({"size": size}))
 
     def _toggle(self, letter, tip, part):
@@ -115,6 +116,6 @@ class FormatBar(QToolBar):
         self._rgb = rgb
 
     def _pick_color(self):
-        color = QColorDialog.getColor(QColor.fromRgbF(*self._rgb), self, "เลือกสีตัวอักษร")
+        color = QColorDialog.getColor(QColor.fromRgbF(*self._rgb), self, tr("เลือกสีตัวอักษร"))
         if color.isValid():
             self.styleWanted.emit({"color": (color.redF(), color.greenF(), color.blueF())})

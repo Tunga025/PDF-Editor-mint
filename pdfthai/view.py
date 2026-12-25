@@ -7,7 +7,8 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySeq
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
                                QGraphicsTextItem, QGraphicsView)
 
-from .messages import UNDO_HINT
+from .language import tr
+from .messages import undo_hint
 from .placement import Placement
 from .signature import png_bytes
 from .system import SYSTEM
@@ -278,7 +279,7 @@ class PageItem(QGraphicsObject):
             on_text = not link and self.view.document.page_text(self.number).on_text(p.x(), p.y())
             self.setCursor(Qt.CursorShape.PointingHandCursor if link else
                            Qt.CursorShape.IBeamCursor if on_text else Qt.CursorShape.ArrowCursor)
-            self.setToolTip((link[2] or f"ไปหน้า {link[1] + 1}") if link else "")
+            self.setToolTip((link[2] or tr("ไปหน้า {}", link[1] + 1)) if link else "")
             return
         self.setToolTip("")
         if self.view.mode == SELECT and not self.view.editor:
@@ -586,22 +587,22 @@ class PdfView(QGraphicsView):
                 color = self._background(page, (rect.left(), rect.top(), rect.right(), rect.bottom()))
                 self._run(lambda: self.document.erase_area(
                     page.number, (rect.left(), rect.top(), rect.right(), rect.bottom()),
-                    (color.redF(), color.greenF(), color.blueF())), "ลบพื้นที่แล้ว")
+                    (color.redF(), color.greenF(), color.blueF())), tr("ลบพื้นที่แล้ว"))
         else:
             item = self.selection[1]
             page.setZValue(0)
             onto = self._page_at(self.mapToScene(event.position().toPoint()))
             if onto is None:
-                self.edited.emit("ย้ายออกนอกหน้ากระดาษไม่ได้ ข้อความอยู่ที่เดิม")
+                self.edited.emit(tr("ย้ายออกนอกหน้ากระดาษไม่ได้ ข้อความอยู่ที่เดิม"))
                 return
             o = (item.origin[0] + step.x(), item.origin[1] + step.y())
             if onto is not page:
                 p = onto.mapFromItem(page, QPointF(*o))
                 d = onto.mapFromItem(page, QPointF(o[0] + item.direction[0], o[1] + item.direction[1])) - p
                 self._run(lambda: self.document.move_text(page.number, item, onto.number, (p.x(), p.y()), (d.x(), d.y())),
-                          f"ย้ายข้อความไปหน้า {onto.number + 1} แล้ว")
+                          tr("ย้ายข้อความไปหน้า {} แล้ว", onto.number + 1))
                 return
-            self._run(lambda: self._rewrite(page.number, item, item.paragraphs, o), "ย้ายข้อความแล้ว")
+            self._run(lambda: self._rewrite(page.number, item, item.paragraphs, o), tr("ย้ายข้อความแล้ว"))
 
     def mouseDoubleClickEvent(self, event):
         if self.editor or self.placement:
@@ -756,7 +757,7 @@ class PdfView(QGraphicsView):
             return False
         self.show_document(self.document, True)
         warning = self.document.take_warning()
-        self.edited.emit(f"{warning} {UNDO_HINT}" if warning else message)
+        self.edited.emit(f"{warning} {undo_hint()}" if warning else message)
         return True
 
     def _rewrite(self, number, item, paragraphs, origin):
@@ -765,13 +766,13 @@ class PdfView(QGraphicsView):
     def delete_selection(self):
         if self.selection and not self.editor:
             number, item = self.selection
-            self._run(lambda: self.document.delete_text(number, item), "ลบข้อความแล้ว")
+            self._run(lambda: self.document.delete_text(number, item), tr("ลบข้อความแล้ว"))
 
     def restyle_selection(self, **change):
         from dataclasses import replace
         number, item = self.selection
         paras = [[replace(r, **change) for r in p] for p in item.paragraphs]
-        if self._run(lambda: self._rewrite(number, item, paras, item.origin), "เปลี่ยนรูปแบบแล้ว"):
+        if self._run(lambda: self._rewrite(number, item, paras, item.origin), tr("เปลี่ยนรูปแบบแล้ว")):
             page = self.pages[number]
             items = self.document.text_items(number, self.paragraphs)
             page.items = items
@@ -853,18 +854,18 @@ class PdfView(QGraphicsView):
         if not keep or (blank and item is None) or (item is not None and content == ed.initial):
             self.select(self.selection if keep else None)
         elif blank:
-            self._run(lambda: self.document.delete_text(page.number, item), "ลบข้อความแล้ว")
+            self._run(lambda: self.document.delete_text(page.number, item), tr("ลบข้อความแล้ว"))
         else:
-            width, message = ed.wrap, "แก้ไขข้อความแล้ว" if item else "เพิ่มข้อความแล้ว"
+            width, message = ed.wrap, tr("แก้ไขข้อความแล้ว") if item else tr("เพิ่มข้อความแล้ว")
             room = self._room(page, ed.origin, ed.direction)
             if not width and max(measure(self.cat, p) for p in content) > room:
                 if item is None and room > 60:
                     width = room - 20
                 else:
-                    message = "ข้อความยาวเกินขอบหน้า ลองเลือกแบบทั้งย่อหน้า หรือกด Enter เพื่อขึ้นบรรทัดใหม่"
+                    message = tr("ข้อความยาวเกินขอบหน้า ลองเลือกแบบทั้งย่อหน้า หรือกด Enter เพื่อขึ้นบรรทัดใหม่")
             lacking = missing_glyphs(self.cat, [r for p in content for r in p])
             if lacking:
-                message = f"ไม่มีฟอนต์ในเครื่องที่แสดง {' '.join(lacking[:8])} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด {SYSTEM.undo_key} เพื่อเอาคืน"
+                message = tr("ไม่มีฟอนต์ในเครื่องที่แสดง {} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด {} เพื่อเอาคืน", ' '.join(lacking[:8]), SYSTEM.undo_key)
             self._run(lambda: self.document.set_text(page.number, item, content, ed.origin, ed.direction,
                                                      width, ed.leading or None, ed.indent), message)
 

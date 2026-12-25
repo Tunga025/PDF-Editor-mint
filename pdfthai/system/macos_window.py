@@ -3,6 +3,8 @@ from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication
 
+from ..language import tr
+
 
 class MacApplication(QApplication):
     """macOS hands over double-clicked files as events, sometimes before the window exists."""
@@ -35,14 +37,14 @@ class MacApplication(QApplication):
 
 def build_menu_bar(window):
     """A Mac keeps the menus at the top of the screen, whatever the window shows."""
-    close = QAction("ปิดหน้าต่าง", window, shortcut="Ctrl+W", triggered=lambda *_: window.close())
+    close = QAction(tr("ปิดหน้าต่าง"), window, shortcut="Ctrl+W", triggered=lambda *_: window.close())
     w = window
     menus = {
-        "ไฟล์": ([w.a_open, w.a_new], [w.a_save, w.a_save_as], [w.a_print], [w.a_default], [close]),
-        "แก้ไข": ([w.a_undo, w.a_redo], [w.a_find, w.a_next, w.a_prev], [w.a_read, w.a_select, w.a_text, w.a_erase]),
-        "มุมมอง": ([w.a_in, w.a_out, w.a_fit, w.a_fit_page], [w.a_full]),
-        "หน้า": ([w.a_rotate, w.a_blank, w.a_insert, w.a_extract, w.a_drop],),
-        "เครื่องมือ": (list(w.tool_actions.values()),),
+        tr("ไฟล์"): ([w.a_open, w.a_new], [w.a_save, w.a_save_as], [w.a_print], [w.a_default], [close]),
+        tr("แก้ไข"): ([w.a_undo, w.a_redo], [w.a_find, w.a_next, w.a_prev], [w.a_read, w.a_select, w.a_text, w.a_erase]),
+        tr("มุมมอง"): ([w.a_in, w.a_out, w.a_fit, w.a_fit_page], [w.a_full]),
+        tr("หน้า"): ([w.a_rotate, w.a_blank, w.a_insert, w.a_extract, w.a_drop],),
+        tr("เครื่องมือ"): (list(w.tool_actions.values()),),
     }
     for title, groups in menus.items():
         _fill(window.menuBar().addMenu(title), groups)

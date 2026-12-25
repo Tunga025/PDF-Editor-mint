@@ -3,6 +3,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QGraphicsObject, QHBoxLayout, QLabel, QPushButton, QWidget
 
+from .language import tr
+
 BLUE = QColor("#2b3fae")
 HANDLE = 9          # dots on the screen
 SMALLEST = 12.0     # points
@@ -90,8 +92,8 @@ class PlacementBar(QWidget):
         super().__init__()
         self.setObjectName("findbar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        hint = QLabel("ลากเพื่อย้าย ลากมุมล่างขวาเพื่อปรับขนาด คลิกหน้าอื่นเพื่อย้ายไปหน้านั้น")
-        self.place, stop = QPushButton("วางตรงนี้"), QPushButton("ยกเลิก")
+        hint = QLabel(tr("ลากเพื่อย้าย ลากมุมล่างขวาเพื่อปรับขนาด คลิกหน้าอื่นเพื่อย้ายไปหน้านั้น"))
+        self.place, stop = QPushButton(tr("วางตรงนี้")), QPushButton(tr("ยกเลิก"))
         self.place.setObjectName("main")
         self.place.setToolTip("Enter")
         stop.setToolTip("Esc")

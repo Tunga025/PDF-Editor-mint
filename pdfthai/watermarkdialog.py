@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QGridLayout, QHBoxLayout, QLab
 
 import pymupdf
 
+from .language import tr
 from .watermark import Mark, remove_from_page
 
 WIDTH, HEIGHT = 300, 400
@@ -13,18 +14,18 @@ WIDTH, HEIGHT = 300, 400
 class WatermarkDialog(QDialog):
     def __init__(self, parent, document, marks, current):
         super().__init__(parent)
-        self.setWindowTitle("ลบลายน้ำ")
+        self.setWindowTitle(tr("ลบลายน้ำ"))
         self.document, self.marks, self.current = document, marks, current
         self.shown = current if any(current in m.places for m in marks) else min(min(m.places) for m in marks)
         box = QVBoxLayout(self)
         box.setContentsMargins(18, 18, 18, 18)
         box.setSpacing(10)
-        head = QLabel("พบสิ่งที่น่าจะเป็นลายน้ำ เลือกรายการที่ต้องการลบ")
+        head = QLabel(tr("พบสิ่งที่น่าจะเป็นลายน้ำ เลือกรายการที่ต้องการลบ"))
         head.setObjectName("heading")
         box.addWidget(head)
         self.checks = []
         for m in marks:
-            c = QCheckBox(f"{m.label.replace('&', '&&')} ({len(m.places)} หน้า){'' if m.sure else ' ไม่แน่ใจ ดูตัวอย่างก่อน'}")
+            c = QCheckBox(tr("{} ({} หน้า){}", m.label.replace('&', '&&'), len(m.places), '' if m.sure else tr(" ไม่แน่ใจ ดูตัวอย่างก่อน")))
             c.setChecked(m.sure)
             c.toggled.connect(self._refresh)
             self.checks.append(c)
@@ -32,8 +33,8 @@ class WatermarkDialog(QDialog):
         self.before, self.after = QLabel(), QLabel()
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
-        for column, (title, picture) in enumerate(((f"หน้า {self.shown + 1} ตอนนี้ ส่วนที่จะลบเป็นสีแดง", self.before),
-                                                   ("หลังลบ", self.after))):
+        for column, (title, picture) in enumerate(((tr("หน้า {} ตอนนี้ ส่วนที่จะลบเป็นสีแดง", self.shown + 1), self.before),
+                                                   (tr("หลังลบ"), self.after))):
             name = QLabel(title)
             name.setObjectName("quiet")
             picture.setFixedSize(WIDTH, HEIGHT)
@@ -42,14 +43,14 @@ class WatermarkDialog(QDialog):
             grid.addWidget(name, 0, column)
             grid.addWidget(picture, 1, column)
         box.addLayout(grid)
-        self.every = QRadioButton("ทุกหน้า")
-        self.this = QRadioButton(f"เฉพาะหน้าที่กำลังดู (หน้า {current + 1})")
+        self.every = QRadioButton(tr("ทุกหน้า"))
+        self.this = QRadioButton(tr("เฉพาะหน้าที่กำลังดู (หน้า {})", current + 1))
         self.every.setChecked(True)
         self.this.toggled.connect(self._refresh)
-        self.go = QPushButton("ลบลายน้ำ")
+        self.go = QPushButton(tr("ลบลายน้ำ"))
         self.go.setDefault(True)
         self.go.clicked.connect(self.accept)
-        stop = QPushButton("ยกเลิก")
+        stop = QPushButton(tr("ยกเลิก"))
         stop.setAutoDefault(False)
         stop.clicked.connect(self.reject)
         foot = QHBoxLayout()

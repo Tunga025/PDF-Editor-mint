@@ -5,6 +5,7 @@ from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrinterInfo
 from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QMessageBox, QPushButton,
                                QSpinBox, QVBoxLayout)
 
+from .language import tr
 from .pagescope import PageScope
 from .system import SYSTEM
 
@@ -21,14 +22,14 @@ def print_pages(document, printer, pages, progress=lambda done: True):
     turn(pages[0])  # the orientation has to be set before each page begins
     painter = QPainter()
     if not painter.begin(printer):
-        raise OSError("เครื่องพิมพ์ไม่พร้อมใช้งาน")
+        raise OSError(tr("เครื่องพิมพ์ไม่พร้อมใช้งาน"))
     try:
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         for n, pno in enumerate(pages):
             if n:
                 turn(pno)
                 if not printer.newPage():
-                    raise OSError("เครื่องพิมพ์หยุดทำงานระหว่างพิมพ์")
+                    raise OSError(tr("เครื่องพิมพ์หยุดทำงานระหว่างพิมพ์"))
             w, h, rotation = document.geometry(pno)
             if rotation in (90, 270):
                 w, h = h, w
@@ -56,7 +57,7 @@ class PrintDialog(QDialog):
 
     def __init__(self, parent, count, current, chosen):
         super().__init__(parent)
-        self.setWindowTitle("พิมพ์")
+        self.setWindowTitle(tr("พิมพ์"))
         self.count, self.current, self.chosen = count, current, chosen
         self.printer, self.pages = None, []
         self.device = QComboBox()
@@ -68,25 +69,25 @@ class PrintDialog(QDialog):
         self.scope = PageScope(count, current, chosen)
         self.some, self.ranges = self.scope.some, self.scope.ranges
         self.sides = QComboBox()
-        for text, value in (("ตามที่เครื่องพิมพ์ตั้งไว้", None), ("หน้าเดียว", QPrinter.DuplexMode.DuplexNone),
-                            ("สองหน้า พลิกด้านยาว", QPrinter.DuplexMode.DuplexLongSide),
-                            ("สองหน้า พลิกด้านสั้น", QPrinter.DuplexMode.DuplexShortSide)):
+        for text, value in ((tr("ตามที่เครื่องพิมพ์ตั้งไว้"), None), (tr("หน้าเดียว"), QPrinter.DuplexMode.DuplexNone),
+                            (tr("สองหน้า พลิกด้านยาว"), QPrinter.DuplexMode.DuplexLongSide),
+                            (tr("สองหน้า พลิกด้านสั้น"), QPrinter.DuplexMode.DuplexShortSide)):
             self.sides.addItem(text, value)
         self.tint = QComboBox()
-        for text, value in (("ตามที่เครื่องพิมพ์ตั้งไว้", None), ("สี", QPrinter.ColorMode.Color),
-                            ("ขาวดำ", QPrinter.ColorMode.GrayScale)):
+        for text, value in ((tr("ตามที่เครื่องพิมพ์ตั้งไว้"), None), (tr("สี"), QPrinter.ColorMode.Color),
+                            (tr("ขาวดำ"), QPrinter.ColorMode.GrayScale)):
             self.tint.addItem(text, value)
         for w in (self.device, self.copies, self.sides, self.tint):
             w.setMinimumHeight(30)
         form = QFormLayout()
         form.setVerticalSpacing(12)
-        form.addRow("เครื่องพิมพ์", self.device)
-        form.addRow("หน้า", self.scope)
-        form.addRow("จำนวนชุด", self.copies)
-        form.addRow("พิมพ์ด้าน", self.sides)
-        form.addRow("สี", self.tint)
-        more, stop, go = QPushButton(f"หน้าต่างพิมพ์ของ {SYSTEM.name}…"), QPushButton("ยกเลิก"), QPushButton("พิมพ์")
-        more.setToolTip("สำหรับตัวเลือกเฉพาะของเครื่องพิมพ์ เช่น ถาดกระดาษ")
+        form.addRow(tr("เครื่องพิมพ์"), self.device)
+        form.addRow(tr("หน้า"), self.scope)
+        form.addRow(tr("จำนวนชุด"), self.copies)
+        form.addRow(tr("พิมพ์ด้าน"), self.sides)
+        form.addRow(tr("สี"), self.tint)
+        more, stop, go = QPushButton(tr("หน้าต่างพิมพ์ของ {}…", SYSTEM.name)), QPushButton(tr("ยกเลิก")), QPushButton(tr("พิมพ์"))
+        more.setToolTip(tr("สำหรับตัวเลือกเฉพาะของเครื่องพิมพ์ เช่น ถาดกระดาษ"))
         go.setDefault(True)
         stop.setAutoDefault(False)
         more.setAutoDefault(False)
@@ -115,7 +116,7 @@ class PrintDialog(QDialog):
 
     def _go(self):
         if self.scope.problem():
-            QMessageBox.warning(self, "พิมพ์", self.scope.problem())
+            QMessageBox.warning(self, tr("พิมพ์"), self.scope.problem())
             return
         self.printer, self.pages = self._make(), self.scope.pages()
         self.accept()

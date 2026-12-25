@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import pymupdf
 
 from .document import NotAllowed, save_atomically
+from .language import tr
 
 LONGEST_PASSWORD = 40  # characters; MuPDF takes no more
 
@@ -19,9 +20,9 @@ class Protection:
     def problem(self) -> str | None:
         """What is wrong with the password, in words for the person."""
         if not self.password:
-            return "ใส่รหัสผ่านก่อน"
+            return tr("ใส่รหัสผ่านก่อน")
         if len(self.password) > LONGEST_PASSWORD or len(self.password.encode()) > 127:
-            return f"รหัสผ่านยาวเกินไป ใช้ได้ไม่เกิน {LONGEST_PASSWORD} ตัวอักษร"
+            return tr("รหัสผ่านยาวเกินไป ใช้ได้ไม่เกิน {} ตัวอักษร", LONGEST_PASSWORD)
         return None
 
     @property

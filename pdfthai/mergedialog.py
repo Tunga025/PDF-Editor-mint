@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHBoxLay
 from . import document as pdf
 from .document import NotAllowed
 from .icons import icon
-from .messages import NAME, OPEN_FILTER, ask_password, show_error
+from .language import tr
+from .messages import NAME, OPEN_FILTER, PDF_FILTER, ask_password, show_error
 from .settings import last_folder, remember_folder
 
 
@@ -17,35 +18,35 @@ class MergeDialog(QDialog):
 
     def __init__(self, parent, paths=()):
         super().__init__(parent)
-        self.setWindowTitle("รวมไฟล์ PDF")
+        self.setWindowTitle(tr("รวมไฟล์ PDF"))
         self.resize(760, 470)
         self.target = None
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["ไฟล์ (เรียงจากบนลงล่าง)", "จำนวนหน้า", "หน้าที่ใช้"])
+        self.table.setHorizontalHeaderLabels([tr("ไฟล์ (เรียงจากบนลงล่าง)"), tr("จำนวนหน้า"), tr("หน้าที่ใช้")])
         head = self.table.horizontalHeader()
         head.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(1, 110)
         self.table.setColumnWidth(2, 170)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        add, remove, up, down = (QPushButton(t) for t in ("เพิ่มไฟล์…", "เอาออก", "เลื่อนขึ้น", "เลื่อนลง"))
+        add, remove, up, down = (QPushButton(t) for t in (tr("เพิ่มไฟล์…"), tr("เอาออก"), tr("เลื่อนขึ้น"), tr("เลื่อนลง")))
         up.setIcon(icon("up"))
         down.setIcon(icon("down"))
         add.clicked.connect(self._pick)
         remove.clicked.connect(self._remove)
         up.clicked.connect(lambda: self._move(-1))
         down.clicked.connect(lambda: self._move(1))
-        about = QLabel("เพิ่มไฟล์ที่ต้องการ เรียงลำดับ แล้วกด รวมไฟล์ จะได้ PDF ไฟล์ใหม่ 1 ไฟล์ ไฟล์เดิมไม่เปลี่ยน")
+        about = QLabel(tr("เพิ่มไฟล์ที่ต้องการ เรียงลำดับ แล้วกด รวมไฟล์ จะได้ PDF ไฟล์ใหม่ 1 ไฟล์ ไฟล์เดิมไม่เปลี่ยน"))
         side = QHBoxLayout()
         for b in (add, remove, up, down):
             b.setAutoDefault(False)
             side.addWidget(b)
         side.addStretch()
-        hint = QLabel("ช่อง “หน้าที่ใช้” เว้นว่างไว้เพื่อใช้ทุกหน้า หรือพิมพ์ เช่น 1-3, 5")
-        self.go = QPushButton("รวมไฟล์")
+        hint = QLabel(tr("ช่อง “หน้าที่ใช้” เว้นว่างไว้เพื่อใช้ทุกหน้า หรือพิมพ์ เช่น 1-3, 5"))
+        self.go = QPushButton(tr("รวมไฟล์"))
         self.go.setObjectName("main")
         self.go.clicked.connect(self._merge)
-        close = QPushButton("ยกเลิก")
+        close = QPushButton(tr("ยกเลิก"))
         close.clicked.connect(self.reject)
         close.setAutoDefault(False)
         foot = QHBoxLayout()
@@ -62,7 +63,7 @@ class MergeDialog(QDialog):
         self.add(paths)
 
     def _pick(self):
-        self.add(QFileDialog.getOpenFileNames(self, "เลือกไฟล์ที่จะรวม", last_folder(), OPEN_FILTER)[0])
+        self.add(QFileDialog.getOpenFileNames(self, tr("เลือกไฟล์ที่จะรวม"), last_folder(), tr(OPEN_FILTER))[0])
 
     def add(self, paths):
         for path in paths:
@@ -74,10 +75,12 @@ class MergeDialog(QDialog):
                     count = doc.page_count
                 pdf.open_source(path, password).close()
             except NotAllowed:
-                QMessageBox.warning(self, NAME, f"เจ้าของไฟล์นี้ไม่อนุญาตให้นำหน้าไปรวมกับไฟล์อื่น\n{path}")
+                QMessageBox.warning(self, NAME, tr("เจ้าของไฟล์นี้ไม่อนุญาตให้นำหน้าไปรวมกับไฟล์อื่น\n"
+                                                   "{}", path))
                 continue
             except Exception:
-                QMessageBox.warning(self, NAME, f"เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF\n{path}")
+                QMessageBox.warning(self, NAME, tr("เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF\n"
+                                                   "{}", path))
                 continue
             remember_folder(path)
             row = self.table.rowCount()
@@ -119,8 +122,8 @@ class MergeDialog(QDialog):
             try:
                 pdf.parse_ranges(text, count)
             except ValueError:
-                raise ValueError(f"หน้าที่ใช้ของ {Path(path).name} ไม่ถูกต้อง: {text}\n"
-                                 f"ไฟล์นี้มี {count} หน้า พิมพ์ได้ เช่น 1-3, 5") from None
+                raise ValueError(tr("หน้าที่ใช้ของ {} ไม่ถูกต้อง: {}\n"
+                                    "ไฟล์นี้มี {} หน้า พิมพ์ได้ เช่น 1-3, 5", Path(path).name, text, count)) from None
             out.append((path, text, password))
         return out
 
@@ -130,14 +133,14 @@ class MergeDialog(QDialog):
         except ValueError as error:
             QMessageBox.warning(self, NAME, str(error))
             return
-        target, _ = QFileDialog.getSaveFileName(self, "บันทึกไฟล์ที่รวมแล้ว", str(Path(last_folder()) / "ไฟล์รวม.pdf"),
-                                                "ไฟล์ PDF (*.pdf)")
+        target, _ = QFileDialog.getSaveFileName(self, tr("บันทึกไฟล์ที่รวมแล้ว"), str(Path(last_folder()) / tr("ไฟล์รวม.pdf")),
+                                                tr(PDF_FILTER))
         if not target:
             return
         try:
             pdf.merge(sources, target)
         except Exception as error:
-            show_error(self, "รวมไฟล์ไม่สำเร็จ", error)
+            show_error(self, tr("รวมไฟล์ไม่สำเร็จ"), error)
             return
         self.target = target
         self.accept()

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScroll
 
 from . import LABEL
 from .icons import icon
+from .language import tr
 from .messages import MAKER, NAME
 from .settings import recent_files
 from .signature import trimmed
@@ -38,17 +39,17 @@ class ToolTile(QPushButton):
     def __init__(self, tool):
         super().__init__()
         self.setObjectName("tile")
-        self.setAccessibleName(tool.title)
-        self.setAccessibleDescription(tool.description)
+        self.setAccessibleName(tr(tool.title))
+        self.setAccessibleDescription(tr(tool.description))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.setAutoDefault(False)
         picture = QLabel()
         picture.setPixmap(icon(tool.icon).pixmap(QSize(24, 24), self.devicePixelRatioF()))
-        about = _label(tool.description, "about")
+        about = _label(tr(tool.description), "about")
         about.setWordWrap(True)
         words = QVBoxLayout()
         words.setSpacing(2)
-        words.addWidget(_label(tool.title, "tool"))
+        words.addWidget(_label(tr(tool.title), "tool"))
         words.addWidget(about)
         words.addStretch()
         row = QHBoxLayout(self)
@@ -117,7 +118,7 @@ class StartPage(QWidget):
         logo.setPixmap(page)
         name = _label(NAME, "title")
         name.setWordWrap(True)
-        opener = QPushButton("เปิดไฟล์ PDF")
+        opener = QPushButton(tr("เปิดไฟล์ PDF"))
         opener.setObjectName("main")
         opener.setMinimumHeight(42)
         opener.clicked.connect(self.openWanted)
@@ -127,10 +128,10 @@ class StartPage(QWidget):
         column.addWidget(logo)
         column.addSpacing(6)
         column.addWidget(name)
-        column.addWidget(_label(f"เวอร์ชัน {LABEL}", "small"))
+        column.addWidget(_label(tr("เวอร์ชัน {}", LABEL), "small"))
         column.addSpacing(18)
         column.addWidget(opener)
-        column.addWidget(_label("หรือลากไฟล์มาวางในหน้าต่างนี้", "small"))
+        column.addWidget(_label(tr("หรือลากไฟล์มาวางในหน้าต่างนี้"), "small"))
         column.addStretch()
         column.addLayout(self._sign_off())
         return cover
@@ -142,13 +143,13 @@ class StartPage(QWidget):
         dots.setObjectName("dots")
         dots.setFixedSize(150, 3)
         signature = _label(MAKER.replace(" ", "  "), "signature")  # the script letters need a wider gap
-        signature.setAccessibleName(f"จัดทำโดย {MAKER}")
+        signature.setAccessibleName(tr("จัดทำโดย {}", MAKER))
         lines = QVBoxLayout()
         lines.setSpacing(1)
         lines.addWidget(signature, 0, Qt.AlignmentFlag.AlignHCenter)
         lines.addWidget(dots, 0, Qt.AlignmentFlag.AlignHCenter)
         lines.addWidget(_label(f"({MAKER})", "signedName"), 0, Qt.AlignmentFlag.AlignHCenter)
-        lines.addWidget(_label("ผู้จัดทำ", "signedName"), 0, Qt.AlignmentFlag.AlignHCenter)
+        lines.addWidget(_label(tr("ผู้จัดทำ"), "signedName"), 0, Qt.AlignmentFlag.AlignHCenter)
         return lines
 
     def _work_area(self, tools):
@@ -159,7 +160,7 @@ class StartPage(QWidget):
         column.setSpacing(0)
         recent = [path for path, _ in recent_files() if os.path.exists(path)][:RECENT_ROWS]
         if recent:
-            column.addWidget(_label("เปิดล่าสุด", "heading"))
+            column.addWidget(_label(tr("เปิดล่าสุด"), "heading"))
             column.addSpacing(6)
             column.addWidget(_rule())
             column.addLayout(self._recent_rows(recent))
@@ -187,7 +188,7 @@ class StartPage(QWidget):
         for kind, members in groupby(tools, key=lambda tool: tool.kind):
             column = QVBoxLayout()
             column.setSpacing(0)
-            column.addWidget(_label(kind, "heading"))
+            column.addWidget(_label(tr(kind), "heading"))
             column.addSpacing(6)
             column.addWidget(_rule())
             for tool in members:
