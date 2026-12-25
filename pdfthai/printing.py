@@ -2,9 +2,10 @@
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage, QPageLayout, QPainter, QTransform
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrinterInfo
-from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QMessageBox, QPushButton,
-                               QSpinBox, QVBoxLayout)
+from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QMessageBox, QPushButton,
+                               QSpinBox, QVBoxLayout, QWidget)
 
+from .fitting import FittingArea, FittingDialog
 from .language import tr
 from .pagescope import PageScope
 from .system import SYSTEM
@@ -52,7 +53,7 @@ def printer_names():
     return QPrinterInfo.availablePrinterNames()
 
 
-class PrintDialog(QDialog):
+class PrintDialog(FittingDialog):
     """Choose the printer, pages and copies. The driver's own dialog is one button away."""
 
     def __init__(self, parent, count, current, chosen):
@@ -63,7 +64,7 @@ class PrintDialog(QDialog):
         self.device = QComboBox()
         self.device.addItems(printer_names())
         self.device.setCurrentText(QPrinterInfo.defaultPrinterName())
-        self.device.setMinimumWidth(320)
+        self.device.setMinimumWidth(240)
         self.copies = QSpinBox()
         self.copies.setRange(1, 999)
         self.scope = PageScope(count, current, chosen)
@@ -80,6 +81,7 @@ class PrintDialog(QDialog):
         for w in (self.device, self.copies, self.sides, self.tint):
             w.setMinimumHeight(30)
         form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
         form.setVerticalSpacing(12)
         form.addRow(tr("เครื่องพิมพ์"), self.device)
         form.addRow(tr("หน้า"), self.scope)
@@ -99,9 +101,11 @@ class PrintDialog(QDialog):
         foot.addStretch()
         foot.addWidget(stop)
         foot.addWidget(go)
+        options = QWidget()
+        options.setLayout(form)
         box = QVBoxLayout(self)
         box.setContentsMargins(18, 18, 18, 18)
-        box.addLayout(form)
+        box.addWidget(FittingArea(options), 1)
         box.addSpacing(10)
         box.addLayout(foot)
 

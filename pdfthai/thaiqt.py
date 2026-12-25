@@ -1,6 +1,8 @@
 """Thai wording for the buttons and menus that Qt itself provides (Qt ships no Thai)."""
 from PySide6.QtCore import QTranslator
 
+from .language import THAI, current_language
+
 _TEXT = {
     "OK": "ตกลง", "&OK": "ตกลง", "Cancel": "ยกเลิก", "&Cancel": "ยกเลิก", "Close": "ปิด", "&Close": "ปิด",
     "Save": "บันทึก", "&Save": "บันทึก", "Discard": "ไม่บันทึก", "Open": "เปิด",
@@ -24,4 +26,4 @@ class ThaiTranslator(QTranslator):
         return False
 
     def translate(self, context, source, disambiguation=None, n=-1):
-        return _TEXT.get(source)
+        return _TEXT.get(source) if current_language() == THAI else None

@@ -14,6 +14,7 @@ from .signature import png_bytes
 from .system import SYSTEM
 from .writer import Run, measure, missing_glyphs
 
+READING_ZOOM = 1.25  # a good size for reading
 GAP = 18
 READ, SELECT, TEXT, ERASE = "read", "select", "text", "erase"
 COPY_BLUE, FOUND, FOUND_NOW = QColor("#b5d3f2"), QColor("#ffe69a"), QColor("#ffb45c")
@@ -331,6 +332,7 @@ class PdfView(QGraphicsView):
         self.new_style = Run("")
         self.placement = None           # a picture that is waiting to be put on a page
         self.zoom, self._current = 1.0, 0
+        self.fit, self._fitted_size = None, None  # the name of the method that chose the zoom, if one did
         self._queue, self._drag = [], None
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._render_next)
@@ -373,7 +375,7 @@ class PdfView(QGraphicsView):
         for p in self.pages:
             self.scene().addItem(p)
         self.setSceneRect(-widest / 2 - GAP, 0, widest + 2 * GAP, y)
-        self.set_zoom(self.zoom)
+        self._scale(self.zoom)
         self.verticalScrollBar().setValue(place if keep_place else 0)
         self.selectionChanged.emit()
         self._find_current()
@@ -406,6 +408,11 @@ class PdfView(QGraphicsView):
             self._timer.start()
 
     def set_zoom(self, zoom):
+        """Zoom to a size of the person's choice, which stays when the window changes."""
+        self.fit = None
+        self._scale(zoom)
+
+    def _scale(self, zoom):
         self.zoom = min(6.0, max(0.1, zoom))
         s = self.zoom * 96 / 72
         self.setTransform(QTransform.fromScale(s, s))
@@ -413,15 +420,37 @@ class PdfView(QGraphicsView):
         self._find_current()
 
     def fit_width(self):
+        self.fit = self.fit_width.__name__
         if self.pages:
-            self.set_zoom((self.viewport().width() - 4) / self.sceneRect().width() * 72 / 96)
+            self._scale(self._whole_width())
+
+    def fit_readable(self):
+        """A good size for reading, or smaller where the window is narrow."""
+        self.fit = self.fit_readable.__name__
+        if self.pages:
+            self._scale(min(READING_ZOOM, self._whole_width()))
+
+    def _whole_width(self):
+        return (self.viewport().width() - 4) / self.sceneRect().width() * 72 / 96
 
     def fit_page(self):
+        self.fit = self.fit_page.__name__
         if self.pages:
             w, h = self.pages[self._current].shown_size()
             page = self._current
-            self.set_zoom(min((self.viewport().width() - 24) / w, (self.viewport().height() - 24) / h) * 72 / 96)
+            self._scale(min((self.viewport().width() - 24) / w, (self.viewport().height() - 24) / h) * 72 / 96)
             self.go_to(page)
+
+    def resizeEvent(self, event):
+        """Keep the pages fitted, with the same lines in view."""
+        super().resizeEvent(event)
+        if not self.fit or not self.pages or self.size() == self._fitted_size:
+            return  # the same size means that only a scroll bar came or went
+        self._fitted_size = self.size()
+        top = self.mapToScene(0, 0).y()
+        getattr(self, self.fit)()
+        if self.fit != self.fit_page.__name__:
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() + self.mapFromScene(QPointF(0, top)).y())
 
     def go_to(self, number):
         if 0 <= number < len(self.pages):

@@ -1,24 +1,26 @@
 """Shows which watermarks were found, and the page with and without them, before anything is removed."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import QCheckBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 import pymupdf
 
+from .fitting import FittedPicture, FittingArea, FittingDialog
 from .language import tr
 from .watermark import Mark, remove_from_page
 
 WIDTH, HEIGHT = 300, 400
 
 
-class WatermarkDialog(QDialog):
+class WatermarkDialog(FittingDialog):
     def __init__(self, parent, document, marks, current):
         super().__init__(parent)
         self.setWindowTitle(tr("ลบลายน้ำ"))
         self.document, self.marks, self.current = document, marks, current
         self.shown = current if any(current in m.places for m in marks) else min(min(m.places) for m in marks)
-        box = QVBoxLayout(self)
-        box.setContentsMargins(18, 18, 18, 18)
+        body = QWidget()
+        box = QVBoxLayout(body)
+        box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
         head = QLabel(tr("พบสิ่งที่น่าจะเป็นลายน้ำ เลือกรายการที่ต้องการลบ"))
         head.setObjectName("heading")
@@ -30,15 +32,15 @@ class WatermarkDialog(QDialog):
             c.toggled.connect(self._refresh)
             self.checks.append(c)
             box.addWidget(c)
-        self.before, self.after = QLabel(), QLabel()
+        largest = QSize(WIDTH, HEIGHT)
+        self.before, self.after = FittedPicture(largest), FittedPicture(largest)
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
         for column, (title, picture) in enumerate(((tr("หน้า {} ตอนนี้ ส่วนที่จะลบเป็นสีแดง", self.shown + 1), self.before),
                                                    (tr("หลังลบ"), self.after))):
             name = QLabel(title)
             name.setObjectName("quiet")
-            picture.setFixedSize(WIDTH, HEIGHT)
-            picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            name.setWordWrap(True)
             picture.setObjectName("sheet")
             grid.addWidget(name, 0, column)
             grid.addWidget(picture, 1, column)
@@ -53,13 +55,19 @@ class WatermarkDialog(QDialog):
         stop = QPushButton(tr("ยกเลิก"))
         stop.setAutoDefault(False)
         stop.clicked.connect(self.reject)
-        foot = QHBoxLayout()
-        foot.addWidget(self.every)
-        foot.addWidget(self.this)
+        scope, foot = QHBoxLayout(), QHBoxLayout()
+        scope.addWidget(self.every)
+        scope.addWidget(self.this)
+        scope.addStretch()
         foot.addStretch()
         foot.addWidget(stop)
         foot.addWidget(self.go)
-        box.addLayout(foot)
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(18, 18, 18, 18)
+        whole.setSpacing(10)
+        whole.addWidget(FittingArea(body), 1)
+        whole.addLayout(scope)
+        whole.addLayout(foot)
         self._refresh()
 
     def chosen(self) -> list[Mark]:

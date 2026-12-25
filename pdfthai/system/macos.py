@@ -16,6 +16,7 @@ class MacOS(System):
     finish_key = "⌘↩"
     pixels_per_point = 4 / 3  # a Mac shows a point as 1 pixel; the design was made for 4/3
     can_choose_default_program = True
+    sets_window_icon = False  # the Dock shows the icon of the app itself
     # Qt calls the Command key Ctrl and the Control key Meta. Cmd+M and the F keys belong to macOS.
     shortcuts = {
         "merge": "Ctrl+Shift+M", "next": "Ctrl+G", "previous": "Ctrl+Shift+G", "full screen": "Meta+Ctrl+F",

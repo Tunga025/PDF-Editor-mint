@@ -1,12 +1,13 @@
 """The window for joining several files into one."""
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from . import document as pdf
 from .document import NotAllowed
+from .fitting import FRAME
 from .icons import icon
 from .language import tr
 from .messages import NAME, OPEN_FILTER, PDF_FILTER, ask_password, show_error
@@ -19,7 +20,7 @@ class MergeDialog(QDialog):
     def __init__(self, parent, paths=()):
         super().__init__(parent)
         self.setWindowTitle(tr("รวมไฟล์ PDF"))
-        self.resize(760, 470)
+        self.setMinimumSize(520, 320)
         self.target = None
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([tr("ไฟล์ (เรียงจากบนลงล่าง)"), tr("จำนวนหน้า"), tr("หน้าที่ใช้")])
@@ -37,12 +38,14 @@ class MergeDialog(QDialog):
         up.clicked.connect(lambda: self._move(-1))
         down.clicked.connect(lambda: self._move(1))
         about = QLabel(tr("เพิ่มไฟล์ที่ต้องการ เรียงลำดับ แล้วกด รวมไฟล์ จะได้ PDF ไฟล์ใหม่ 1 ไฟล์ ไฟล์เดิมไม่เปลี่ยน"))
+        about.setWordWrap(True)
         side = QHBoxLayout()
         for b in (add, remove, up, down):
             b.setAutoDefault(False)
             side.addWidget(b)
         side.addStretch()
         hint = QLabel(tr("ช่อง “หน้าที่ใช้” เว้นว่างไว้เพื่อใช้ทุกหน้า หรือพิมพ์ เช่น 1-3, 5"))
+        hint.setWordWrap(True)
         self.go = QPushButton(tr("รวมไฟล์"))
         self.go.setObjectName("main")
         self.go.clicked.connect(self._merge)
@@ -60,6 +63,7 @@ class MergeDialog(QDialog):
         box.addLayout(side)
         box.addWidget(self.table)
         box.addLayout(foot)
+        self.resize(QSize(760, 470).boundedTo(self.screen().availableGeometry().size() - FRAME))
         self.add(paths)
 
     def _pick(self):

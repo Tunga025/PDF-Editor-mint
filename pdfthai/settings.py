@@ -4,6 +4,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths
 
+from .language import THAI
+
 
 def last_folder():
     saved = QSettings().value("folder", "")
@@ -14,6 +16,14 @@ def last_folder():
 
 def remember_folder(path):
     QSettings().setValue("folder", str(Path(path).parent))
+
+
+def saved_language():
+    return str(QSettings().value("language", THAI))
+
+
+def remember_language(code):
+    QSettings().setValue("language", code)
 
 
 def recent_files():

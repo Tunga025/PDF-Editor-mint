@@ -10,9 +10,10 @@ from PySide6.QtWidgets import QApplication, QDialog
 from . import theme
 from .crashguard import CrashGuard
 from .fonts import BUNDLED, Catalogue
+from .language import use_language
 from .mainwindow import MainWindow
 from .mergedialog import MergeDialog
-from .settings import recent_files, remember_file
+from .settings import recent_files, remember_file, saved_language
 from .system import SYSTEM
 from .thaiqt import ThaiTranslator
 from .watermarkdialog import WatermarkDialog
@@ -42,8 +43,10 @@ def main(argv=None):
     for f in (*BUNDLED.glob("Sarabun-*.ttf"), *BUNDLED.glob("Krub-*.ttf")):
         QFontDatabase.addApplicationFont(str(f))
     theme.apply(app)
+    use_language(saved_language())
     picture = Path(__file__).resolve().parent.parent / "data" / "icon.png"
-    app.setWindowIcon(QIcon(str(picture)))
+    if SYSTEM.sets_window_icon:
+        app.setWindowIcon(QIcon(str(picture)))
     window = MainWindow(Catalogue())
     CrashGuard(window).install()
     window.show()

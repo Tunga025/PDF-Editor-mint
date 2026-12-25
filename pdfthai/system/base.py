@@ -11,6 +11,7 @@ class System:
     finish_key = "Ctrl+Enter"
     pixels_per_point = None  # None: the screen decides
     can_choose_default_program = False
+    sets_window_icon = True
     shortcuts = {
         "merge": "Ctrl+M", "next": "F3", "previous": "Shift+F3", "full screen": "F11",
         "read": "F5", "select": "F6", "text": "F7", "erase": "F8",

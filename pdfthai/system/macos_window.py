@@ -39,6 +39,7 @@ def build_menu_bar(window):
     """A Mac keeps the menus at the top of the screen, whatever the window shows."""
     close = QAction(tr("ปิดหน้าต่าง"), window, shortcut="Ctrl+W", triggered=lambda *_: window.close())
     w = window
+    window.menuBar().clear()
     menus = {
         tr("ไฟล์"): ([w.a_open, w.a_new], [w.a_save, w.a_save_as], [w.a_print], [w.a_default], [close]),
         tr("แก้ไข"): ([w.a_undo, w.a_redo], [w.a_find, w.a_next, w.a_prev], [w.a_read, w.a_select, w.a_text, w.a_erase]),
@@ -48,6 +49,8 @@ def build_menu_bar(window):
     }
     for title, groups in menus.items():
         _fill(window.menuBar().addMenu(title), groups)
+    languages = window.menuBar().addMenu(tr("ภาษา (Language)"))
+    languages.addActions(w.language_actions)
     for action in window.findChildren(QAction):  # keep Qt from moving items by guessing from their names
         action.setMenuRole(QAction.MenuRole.NoRole)
 

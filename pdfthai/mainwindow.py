@@ -9,27 +9,31 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QIcon, QKeySequence
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox,
-                               QSpinBox, QSplitter, QStackedWidget, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
+                               QSpinBox, QSplitter, QStackedWidget, QStatusBar, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from . import LABEL, printing
 from . import document as pdf
 from .contentstree import ContentsTree
 from .document import Document
 from .findbar import FindBar
+from .fitting import FRAME, FittingToolBar, ShortenedLabel
 from .fonts import Catalogue
 from .formatbar import FormatBar
 from .icons import icon
-from .language import tr
+from .language import LANGUAGES, current_language, tr, use_language
 from .mergedialog import MergeDialog
 from .messages import (MAKER, NAME, OPEN_FILTER, PDF_FILTER, undo_hint, ProgressWindow, ask_password,
                        show_error)
 from .pagelist import PageList
 from .placement import PlacementBar
-from .settings import last_folder, recent_files, remember_file, remember_folder
+from .settings import last_folder, recent_files, remember_file, remember_folder, remember_language
 from .startpage import StartPage
 from .system import SYSTEM
 from .tools import TOOLS, Merge, RemoveWatermark
 from .view import ERASE, READ, SELECT, TEXT, PdfView, font_sample
+
+
+NARROW = 760  # a window below this width shows less around the page
 
 
 class FontLoader(QObject):
@@ -40,12 +44,19 @@ class MainWindow(QMainWindow):
     def __init__(self, catalogue, load_fonts=True):
         super().__init__()
         self.cat, self.document = catalogue, None
-        self.resize(1240, 820)
-        self.view = PdfView(catalogue)
+        self.setMinimumSize(680, 440)
+        self.resize(QSize(1240, 820).boundedTo(self.screen().availableGeometry().size() - FRAME))
+        self.setAcceptDrops(True)
+        self._build()
+        if load_fonts:
+            self._load_fonts()
+
+    def _build(self):
+        """Make everything in the window, in the language in use."""
+        self.view = PdfView(self.cat)
         self.pages, self.contents = PageList(), ContentsTree()
         self.find, self.placement_bar = FindBar(self.view), PlacementBar()
         self.setCentralWidget(self._build_center())
-        self.setAcceptDrops(True)
         self._build_actions()
         self._build_tool_bar()
         self._build_format_bar()
@@ -55,8 +66,41 @@ class MainWindow(QMainWindow):
         self._connect_side()
         self._sync()
         self.stack.setFocus()
-        if load_fonts:
-            self._load_fonts()
+
+    def change_language(self, code):
+        """Show the window in another language. The open document stays as it is."""
+        if code == current_language():
+            return
+        self.view.cancel() if self.view.placement else self.view.commit()
+        use_language(code)
+        remember_language(code)
+        QTimer.singleShot(0, self._build_again)  # after the button that asked for it has done its work
+
+    def _build_again(self):
+        old = self.view
+        page, mode, new_style, paragraphs = old.current(), old.mode, old.new_style, old.paragraphs
+        zoom, fit = old.zoom, old.fit
+        self._take_down()
+        self._build()
+        self.view.new_style = new_style
+        if not self.document:
+            return
+        self._show_document()
+        self.format_bar.unit.setCurrentIndex(int(paragraphs))
+        self.mode_actions[mode].trigger()
+        self.view.set_zoom(zoom)
+        self.view.fit = fit
+        self.view.go_to(page)
+
+    def _take_down(self):
+        for bar in (self.tool_bar, self.format_bar):
+            self.removeToolBarBreak(bar)
+            self.removeToolBar(bar)
+            bar.deleteLater()
+        for action in self.findChildren(QAction, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            self.removeAction(action)
+            action.deleteLater()
+        self.setStatusBar(QStatusBar())
 
     def _load_fonts(self):
         """Read the fonts of this computer without keeping the person waiting."""
@@ -79,7 +123,7 @@ class MainWindow(QMainWindow):
     def _build_center(self):
         self.side = QTabWidget()
         self.side.setObjectName("side")
-        self.side.setMinimumWidth(190)
+        self.side.setMinimumWidth(176)
         self.side.setMaximumWidth(420)
         self.side.setDocumentMode(True)
         self.side.tabBar().setDrawBase(False)
@@ -102,6 +146,7 @@ class MainWindow(QMainWindow):
         start.openWanted.connect(self.open)
         start.fileWanted.connect(self.open)
         start.toolWanted.connect(lambda tool: tool.start(self))
+        start.languageWanted.connect(self.change_language)
         self.stack = QStackedWidget()
         self.stack.addWidget(start)
         self.stack.addWidget(split)
@@ -175,6 +220,8 @@ class MainWindow(QMainWindow):
         for a in (self.a_read, self.a_select, self.a_text, self.a_erase):
             group.addAction(a)
         self.a_read.setChecked(True)
+        self.mode_actions = {READ: self.a_read, SELECT: self.a_select, TEXT: self.a_text, ERASE: self.a_erase}
+        self.language_actions = [self._language_action(code, name) for code, name in LANGUAGES.items()]
         self.a_rotate = A("rotate", tr("หมุนหน้า"), lambda: self.apply_change(
             lambda: self.document.rotate_pages(self.chosen_pages(), 90), tr("หมุนหน้าแล้ว")), "Ctrl+R")
         self.a_blank = A("blank", tr("แทรกหน้าเปล่า"), lambda: self.apply_change(
@@ -193,12 +240,15 @@ class MainWindow(QMainWindow):
         self.doc_actions = [*self.edit_actions, self.a_read, self.a_print, self.a_find, self.a_next, self.a_prev,
                             self.a_full, self.a_in, self.a_out, self.a_fit, self.a_fit_page]
 
+    def _language_action(self, code, name):
+        action = QAction(name, self, checkable=True, checked=code == current_language())
+        action.triggered.connect(lambda *_: self.change_language(code))
+        return action
+
     def _build_tool_bar(self):
-        bar = QToolBar(tr("เครื่องมือ"))
-        bar.setMovable(False)
+        bar = FittingToolBar(tr("เครื่องมือ"))
         bar.setIconSize(QSize(22, 22))
         bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        bar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self.addToolBar(bar)
         bar.addAction(self.a_open)
         self.open_menu = self._attach_menu(bar, self.a_open, ())
@@ -219,6 +269,8 @@ class MainWindow(QMainWindow):
             if number and tool.kind != TOOLS[number - 1].kind:
                 self.tools_menu.addSeparator()
             self.tools_menu.addAction(self.tool_actions[type(tool)])
+        self.tools_menu.addSeparator()
+        self.tools_menu.addMenu(tr("ภาษา (Language)")).addActions(self.language_actions)
         bar.addWidget(self.page_button)
         bar.addWidget(self.tools_button)
         self.tool_bar = bar
@@ -281,23 +333,27 @@ class MainWindow(QMainWindow):
         self.page_box.setToolTip(tr("พิมพ์เลขหน้าแล้วกด Enter"))
         self.page_box.valueChanged.connect(lambda n: self.view.go_to(n - 1))
         bar = self.statusBar()
-        self.credit = QLabel(tr("จัดทำโดย {}", MAKER))
+        self.credit = ShortenedLabel(tr("จัดทำโดย {}", MAKER))
         self.credit.setObjectName("credit")
-        self.note = QLabel()
+        self.note = ShortenedLabel()
         self.note.setObjectName("note")
         self.note.setContentsMargins(8, 0, 0, 0)
         bar.addWidget(self.credit)
         bar.addWidget(self.note)
         bar.messageChanged.connect(self._show_left)
+        bar.messageChanged.connect(lambda message: bar.setToolTip(message))  # a small window has no room for a long message
+        bar.setContentsMargins(0, 0, 10, 0)
+        self.status_buttons = {}
         for a in (self.a_out, self.a_in, self.a_fit, self.a_fit_page, self.a_full):
             b = QToolButton()
             b.setDefaultAction(a)
             b.setIconSize(QSize(18, 18))
             b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             bar.addPermanentWidget(b)
+            self.status_buttons[a] = b
             if a is self.a_out:
                 bar.addPermanentWidget(self.zoom_label)
-        self.page_word = QLabel(tr("หน้า"))
+        self.page_word = QLabel(tr("หน้าที่"))
         for w in (self.page_word, self.page_box, self.page_label):
             bar.addPermanentWidget(w)
 
@@ -344,8 +400,21 @@ class MainWindow(QMainWindow):
         for bar in (self.tool_bar, self.statusBar()):
             bar.setVisible(shown)
         self.format_bar.setVisible(shown and self.view.mode != READ)
-        for widget in (self.page_word, self.page_box, self.page_label):
+        for widget in (self.page_box, self.page_label):
             widget.setVisible(self.document is not None)
+        self._fit_window()
+
+    def _fit_window(self):
+        """Leave out what a narrow window has no room for."""
+        reading = not self.isFullScreen()
+        self.side.setVisible(reading and self.width() >= NARROW)
+        for action in (self.a_fit, self.a_fit_page):
+            self.status_buttons[action].setVisible(self.width() >= NARROW)
+        self.page_word.setVisible(self.document is not None and self.width() >= NARROW)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_window()
 
     def _style_in_hand(self):
         """(style, names of fonts that are missing) of the text being typed or selected."""
@@ -473,6 +542,12 @@ class MainWindow(QMainWindow):
 
     def _use(self, document):
         self.document = document
+        self._show_document()
+        self.view.fit_readable()
+        self.view.go_to(0)
+
+    def _show_document(self):
+        document = self.document
         self.stack.setCurrentIndex(1)
         self.find.leave()
         self.a_read.trigger()
@@ -486,10 +561,6 @@ class MainWindow(QMainWindow):
         self._sync()
         QApplication.processEvents()
         self.view.setFocus()
-        self.view.set_zoom(1.25)
-        if self.view.sceneRect().width() * 1.25 * 96 / 72 > self.view.viewport().width():
-            self.view.fit_width()
-        self.view.go_to(0)
 
     def save(self) -> bool:
         self.view.commit()
@@ -703,14 +774,16 @@ class MainWindow(QMainWindow):
     def full_screen(self):
         on = not self.isFullScreen()
         self.showFullScreen() if on else self.showNormal()
-        for w in (self.tool_bar, self.statusBar(), self.side):
+        for w in (self.tool_bar, self.statusBar()):
             w.setVisible(not on)
         if on:
             self.statusBar().clearMessage()
-            self._zoom_before = self.view.zoom
+            self._zoom_before = self.view.zoom, self.view.fit
             QTimer.singleShot(0, self.view.fit_page)
         else:
-            self.view.set_zoom(self._zoom_before)
+            zoom, fit = self._zoom_before
+            self.view.set_zoom(zoom)
+            self.view.fit = fit
         self._sync()
         self.view.setFocus()
 

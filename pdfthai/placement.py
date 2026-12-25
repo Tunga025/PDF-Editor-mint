@@ -93,6 +93,7 @@ class PlacementBar(QWidget):
         self.setObjectName("findbar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         hint = QLabel(tr("ลากเพื่อย้าย ลากมุมล่างขวาเพื่อปรับขนาด คลิกหน้าอื่นเพื่อย้ายไปหน้านั้น"))
+        hint.setWordWrap(True)
         self.place, stop = QPushButton(tr("วางตรงนี้")), QPushButton(tr("ยกเลิก"))
         self.place.setObjectName("main")
         self.place.setToolTip("Enter")

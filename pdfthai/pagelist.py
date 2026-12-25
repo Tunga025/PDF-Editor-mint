@@ -79,6 +79,7 @@ class PageList(QListWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.setViewportMargins(max(0, (self.width() - 172) // 2), 0, 0, 0)
+        self._draw_visible()
 
     def dropEvent(self, event):
         # Work out the new order here; the list is rebuilt from the document afterwards.

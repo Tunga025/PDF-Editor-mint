@@ -115,6 +115,11 @@ QLabel#signature { font-family: 'Allura'; font-size: 12pt; color: BLUE; }
 QLabel#signedName { font-size: 7pt; color: SOFT; }
 QFrame#dots { border: 0; border-bottom: 1px dotted #8b9994; }
 QFrame#rule { background: #55636b; border: 0; }
+QPushButton#language { background: transparent; border: 1px solid transparent; padding: 3px 8px; color: SOFT; font-size: 9.5pt; }
+QPushButton#language:hover { background: #e5ebe8; }
+QPushButton#language:checked { background: WASH; color: BLUE; font-weight: 500; }
+QPushButton#language:focus { border-color: BLUE; }
+QScrollArea#fitting, QWidget#fittingBody { background: transparent; }
 QWidget#start { background: #ffffff; }
 QLabel#heading { font-size: 13pt; font-weight: 600; }
 QLabel#sheet { background: DESK; border-radius: 4px; }

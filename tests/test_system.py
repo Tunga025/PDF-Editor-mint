@@ -41,7 +41,7 @@ def mac_window(qt, monkeypatch):  # noqa: F811
 
 def test_mac_menus_hold_every_command_once_and_no_shortcut_twice(mac_window):
     menus = [a.menu() for a in mac_window.menuBar().actions()]
-    assert [m.title() for m in menus] == ["ไฟล์", "แก้ไข", "มุมมอง", "หน้า", "เครื่องมือ"]
+    assert [m.title() for m in menus] == ["ไฟล์", "แก้ไข", "มุมมอง", "หน้า", "เครื่องมือ", "ภาษา (Language)"]
     actions = [a for m in menus for a in m.actions() if not a.isSeparator()]
     assert len(actions) == len(set(map(id, actions)))
     assert set(map(id, mac_window.edit_actions)) <= set(map(id, actions))

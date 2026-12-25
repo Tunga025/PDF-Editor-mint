@@ -1,23 +1,22 @@
 """The bar for the look of the text: font, size, bold, italic and colour."""
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QColorDialog, QComboBox, QDoubleSpinBox, QPushButton, QToolBar, QToolButton
+from PySide6.QtWidgets import QColorDialog, QComboBox, QDoubleSpinBox, QPushButton, QToolButton
 
+from .fitting import FittingToolBar
 from .fontbox import FontBox
 from .fonts import DEFAULT_FAMILY
 from .language import tr
 from .system import SYSTEM
 
 
-class FormatBar(QToolBar):
+class FormatBar(FittingToolBar):
     styleWanted = Signal(dict)      # the parts of the style that the person changed
     unitWanted = Signal(bool)       # True to choose whole paragraphs, False to choose lines
 
     def __init__(self, families, sample, delete_action):
         super().__init__(tr("รูปแบบ"))
         self.setObjectName("format")
-        self.setMovable(False)
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self._rgb = (0, 0, 0)
         self._build_unit()
         self._build_font(families, sample)
@@ -42,7 +41,7 @@ class FormatBar(QToolBar):
 
     def _build_font(self, families, sample):
         self.family = FontBox(families, sample)
-        self.family.setMinimumWidth(210)
+        self.family.setMinimumWidth(130)
         self.family.show_family(DEFAULT_FAMILY)
         self.family.textActivated.connect(lambda name: self.styleWanted.emit({"family": name}))
         self.size_box = QDoubleSpinBox()
@@ -69,7 +68,8 @@ class FormatBar(QToolBar):
     def _lay_out(self, delete_action):
         for box in (self.unit, self.family, self.size_box):
             box.setMinimumHeight(30)
-        for widget in (self.unit, self.family, self.size_box, self.bold, self.italic, self.color):
+        self._unit_action = self.addWidget(self.unit)
+        for widget in (self.family, self.size_box, self.bold, self.italic, self.color):
             self.addWidget(widget)
         self.addAction(delete_action)
         self.widgetForAction(delete_action).setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -89,6 +89,14 @@ class FormatBar(QToolBar):
             widget.setEnabled(style is not None)
         if style:
             self._show_style(style)
+        self.fit()
+
+    def fit(self):
+        """While typing, finishing and cancelling come before choosing lines or paragraphs."""
+        self._unit_action.setVisible(True)
+        super().fit()
+        typing = self._done_action.isVisible()
+        self._unit_action.setVisible(not typing or self.sizeHint().width() <= self.width())
 
     def _show_style(self, style):
         boxes = (self.family, self.size_box)

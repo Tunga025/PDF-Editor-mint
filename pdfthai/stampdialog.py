@@ -1,9 +1,9 @@
 """Choosing the look of a new watermark, with the page as it will be."""
 from abc import abstractmethod
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSlider, QSpinBox,
+from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFileDialog, QFormLayout, QLabel, QPushButton, QSlider, QSpinBox,
                                QTabWidget, QVBoxLayout, QWidget)
 
 from .language import ENGLISH_CODE, THAI, current_language, tr
@@ -18,6 +18,7 @@ WORDS = {THAI: _THAI_WORDS + _ENGLISH_WORDS, ENGLISH_CODE: _ENGLISH_WORDS + _THA
 COLORS = (("เทา", (0.45, 0.45, 0.45)), ("แดง", (0.8, 0.1, 0.1)), ("น้ำเงิน", (0.17, 0.25, 0.68)))
 LAYOUTS = (("เล็ก ซ้ำทั่วทั้งหน้า", Repeated()), ("ใหญ่ อันเดียวกลางหน้า", Once()))
 WIDTH, HEIGHT = 300, 420
+SIDE_BY_SIDE = 720
 
 
 class StampSource(QWidget):
@@ -123,7 +124,6 @@ class StampDialog(ToolDialog):
     def __init__(self, parent, document, current, marked):
         super().__init__(parent, tr("ใส่ลายน้ำ"), tr("ใส่ลายน้ำ"),
                          tr("พิมพ์ข้อความหรือเลือกรูป ที่จะใส่จาง ๆ บนหน้าเอกสาร ภาพด้านขวาคือผลที่จะได้"))
-        self.setMinimumWidth(780)
         self._document, self._current = document, current
         self.words, self.from_picture = WordsSource(document.cat), PictureSource()
         self.sources = QTabWidget()
@@ -175,11 +175,20 @@ class StampDialog(ToolDialog):
         self.add_note(tr("ไฟล์สแกนให้เลือก ทับบนเนื้อหา\n"
                          "เพราะภาพสแกนจะบังลายน้ำที่อยู่ข้างหลัง"))
         self.column.removeItem(self.form)
-        both = QHBoxLayout()
-        both.setSpacing(22)
-        both.addLayout(self.form, 1)
-        both.addWidget(self._preview, 0, Qt.AlignmentFlag.AlignTop)
-        self.column.insertLayout(2, both)
+        self._both = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._both.setSpacing(22)
+        self._both.addLayout(self.form, 1)
+        self._both.addWidget(self._preview, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        self.column.insertLayout(2, self._both)
+
+    def resizeEvent(self, event):
+        """In a narrow window the page goes below the options."""
+        super().resizeEvent(event)
+        wide = self.width() >= SIDE_BY_SIDE
+        self._both.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
+
+    def sizeHint(self):
+        return super().sizeHint().expandedTo(QSize(780, 0))
 
     def _source(self) -> StampSource:
         return self.sources.currentWidget()
