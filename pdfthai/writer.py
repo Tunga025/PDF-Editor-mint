@@ -55,7 +55,9 @@ def _itemize(cat: fonts.Catalogue, run: Run):
     main = cat.face(run.family, run.bold, run.italic)
     back = [cat.face(fonts.DEFAULT_FAMILY, run.bold, run.italic)]
     back += [cat.face(f, run.bold, run.italic) for f in ("Tahoma", "Segoe UI Symbol", "Segoe UI Emoji",
-                                                                "Microsoft YaHei", "Yu Gothic", "Malgun Gothic") if f in cat.faces]
+                                                                "Microsoft YaHei", "Yu Gothic", "Malgun Gothic",
+                                                                "Thonburi", "Arial Unicode MS", "Apple Symbols", "PingFang SC",
+                                                                "Hiragino Sans GB", "Apple SD Gothic Neo") if f in cat.faces]
     out = []
     for ch in run.text:
         combining = 0x0E30 < ord(ch) < 0x0E3B or 0x0E46 < ord(ch) < 0x0E4F

@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QColorDialog, QComboBox, QDoubleSpinBox, QPushButton, QToolBar, QToolButton
 
-from .messages import MAC
+from .system import SYSTEM
 
 
 class FormatBar(QToolBar):
@@ -26,7 +26,7 @@ class FormatBar(QToolBar):
         self.color.clicked.connect(self._pick_color)
         self.done, self.drop = QPushButton("เสร็จ"), QPushButton("ยกเลิก")
         self.done.setObjectName("main")
-        self.done.setToolTip(f"{'⌘↩' if MAC else 'Ctrl+Enter'} หรือคลิกนอกกรอบ")
+        self.done.setToolTip(f"{SYSTEM.finish_key} หรือคลิกนอกกรอบ")
         self.drop.setToolTip("Esc")
         self._lay_out(delete_action)
         self._show_color(self._rgb)

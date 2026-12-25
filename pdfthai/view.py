@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem
 
 from .placement import Placement
 from .signature import png_bytes
+from .system import SYSTEM
 from .writer import Run, measure, missing_glyphs
 
 GAP = 18
@@ -855,7 +856,7 @@ class PdfView(QGraphicsView):
                     message = "ข้อความยาวเกินขอบหน้า ลองเลือกแบบทั้งย่อหน้า หรือกด Enter เพื่อขึ้นบรรทัดใหม่"
             lacking = missing_glyphs(self.cat, [r for p in content for r in p])
             if lacking:
-                message = f"ไม่มีฟอนต์ในเครื่องที่แสดง {' '.join(lacking[:8])} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด Ctrl+Z เพื่อเอาคืน"
+                message = f"ไม่มีฟอนต์ในเครื่องที่แสดง {' '.join(lacking[:8])} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด {SYSTEM.undo_key} เพื่อเอาคืน"
             self._run(lambda: self.document.set_text(page.number, item, content, ed.origin, ed.direction,
                                                      width, ed.leading or None, ed.indent), message)
 

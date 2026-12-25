@@ -1,19 +1,16 @@
 """Names, file filters and the message windows that every part of the program shares."""
-import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMessageBox, QProgressDialog
 
 from . import document as pdf
 from .document import PasswordNeeded
+from .system import SYSTEM
 
 NAME = "PDF ไทย"
 MAKER = "Nuttachat Kumnerdpetch"
-MAC = sys.platform == "darwin"
-NATIVE = QKeySequence.SequenceFormat.NativeText if MAC else QKeySequence.SequenceFormat.PortableText
-UNDO_HINT = f"กด {QKeySequence('Ctrl+Z').toString(NATIVE)} เพื่อเอาคืน"
+UNDO_HINT = f"กด {SYSTEM.undo_key} เพื่อเอาคืน"
 OPEN_FILTER = "ไฟล์ PDF และรูปภาพ (*.pdf *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;ไฟล์ PDF (*.pdf)"
 PDF_FILTER = "ไฟล์ PDF (*.pdf)"
 PICTURE_FILTER = "ไฟล์รูปภาพ (*.png *.jpg *.jpeg *.bmp *.webp)"

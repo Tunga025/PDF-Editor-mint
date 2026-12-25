@@ -4,12 +4,12 @@ import sys
 import threading
 import traceback
 from datetime import datetime
-from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Signal
+from PySide6.QtCore import QObject, Signal
 
 from . import LABEL
 from .messages import show_error
+from .system import SYSTEM
 
 LARGEST_LOG = 1_000_000  # bytes
 
@@ -25,7 +25,7 @@ class CrashGuard(QObject):
 
     @staticmethod
     def _open_log():
-        folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
+        folder = SYSTEM.log_folder()
         path = folder / "error.log"
         try:
             folder.mkdir(parents=True, exist_ok=True)

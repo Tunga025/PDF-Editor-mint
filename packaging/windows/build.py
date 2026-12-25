@@ -1,4 +1,4 @@
-"""Build the Windows installer on Linux: python3 packaging/build.py OUTPUT.exe
+"""Build the Windows installer on Linux: python3 packaging/windows/build.py OUTPUT.exe
 
 Needs: pip, makensis (nsis), x86_64-w64-mingw32-gcc.
 """
@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
 from pdfthai import LABEL, VERSION  # noqa: E402
 
@@ -94,7 +94,7 @@ def add_wheels(wheels):
 
 def add_app():
     for part in ("pdfthai", "fonts", "data"):
-        shutil.copytree(ROOT / part, STAGE / "app" / part, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / part, STAGE / "app" / part, ignore=shutil.ignore_patterns("__pycache__", "macos*.py"))
     shutil.copy(ROOT / "main.py", STAGE / "app")
     shutil.copy(ROOT / "LICENSES.txt", STAGE / "licenses" / "README.txt")
     # Paths Python may use; nothing outside this folder is ever searched.

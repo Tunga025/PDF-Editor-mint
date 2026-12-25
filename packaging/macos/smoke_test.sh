@@ -1,6 +1,6 @@
 #!/bin/bash
 # Install the built disk image like a person would, open a PDF from Finder's side and take pictures.
-# Usage: tests/mac_smoke.sh IMAGE.dmg PICTURES_FOLDER
+# Usage: packaging/macos/smoke_test.sh IMAGE.dmg PICTURES_FOLDER
 set -euo pipefail
 image=$1 out=$2
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +12,7 @@ ditto "$mount/PDF ไทย.app" "$app"
 hdiutil detach "$mount" >/dev/null
 codesign --verify --deep --strict "$app"
 file="$HOME/Documents/ทดสอบ น้ำผู้ใหญ่.pdf"
-mkdir -p "$HOME/Documents"; cp "$here/data/chrome.pdf" "$file"
+mkdir -p "$HOME/Documents"; cp "$here/../../tests/data/chrome.pdf" "$file"
 
 shot() { sleep "$2"; screencapture -x "$out/$1.png" || echo "no picture: $1"; }
 running() { pgrep -f "$app/Contents/MacOS/PDFThai" >/dev/null; }

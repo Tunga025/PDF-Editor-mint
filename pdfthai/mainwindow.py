@@ -1,6 +1,5 @@
 """The main window: ties the page area, the bars and the tools together."""
 import os
-import sys
 import threading
 import traceback
 from dataclasses import replace
@@ -20,12 +19,13 @@ from .fonts import Catalogue
 from .formatbar import FormatBar
 from .icons import icon
 from .mergedialog import MergeDialog
-from .messages import (MAC, MAKER, NAME, NATIVE, OPEN_FILTER, PDF_FILTER, UNDO_HINT, ProgressWindow, ask_password,
+from .messages import (MAKER, NAME, OPEN_FILTER, PDF_FILTER, UNDO_HINT, ProgressWindow, ask_password,
                        show_error)
 from .pagelist import PageList
 from .placement import PlacementBar
 from .settings import last_folder, recent_files, remember_file, remember_folder
 from .startpage import StartPage
+from .system import SYSTEM
 from .tools import TOOLS, Merge, RemoveWatermark
 from .view import ERASE, READ, SELECT, TEXT, PdfView
 
@@ -47,8 +47,7 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._build_tool_bar()
         self._build_format_bar()
-        if MAC:
-            self._build_menu_bar()
+        SYSTEM.build_menu_bar(self)
         self._build_status()
         self._connect_view()
         self._connect_side()
@@ -136,7 +135,7 @@ class MainWindow(QMainWindow):
         a = QAction(icon(name) if name else QIcon(), text, self)
         if keys:
             a.setShortcuts([QKeySequence(k) for k in ([keys] if isinstance(keys, (str, QKeySequence.StandardKey)) else keys)])
-        shortcut = a.shortcut().toString(NATIVE)
+        shortcut = SYSTEM.shortcut_text(a.shortcut())
         a.setToolTip((tip or text) + (f" ({shortcut})" if shortcut else ""))
         a.setCheckable(check)
         a.triggered.connect(lambda *_: slot())
@@ -144,7 +143,7 @@ class MainWindow(QMainWindow):
         return a
 
     def _build_actions(self):
-        A = self._action
+        A, keys = self._action, SYSTEM.shortcuts
         self.a_open = A("open", "เปิด", self.open, "Ctrl+O")
         self.a_save = A("save", "บันทึก", self.save, "Ctrl+S")
         self.a_save_as = A(None, "บันทึกเป็นไฟล์ใหม่…", self.save_as, "Ctrl+Shift+S")
@@ -152,21 +151,21 @@ class MainWindow(QMainWindow):
         self.tool_actions = {type(tool): A(tool.icon, tool.title, lambda tool=tool: tool.start(self), tip=tool.description)
                              for tool in TOOLS}
         self.a_merge, self.a_mark = self.tool_actions[Merge], self.tool_actions[RemoveWatermark]
-        self.a_merge.setShortcut("Ctrl+Shift+M" if MAC else "Ctrl+M")  # Cmd+M minimises
+        self.a_merge.setShortcut(keys["merge"])
         self.a_undo = A("undo", "เลิกทำ", self.undo, "Ctrl+Z")
         self.a_redo = A("redo", "ทำซ้ำ", self.redo, ["Ctrl+Y", "Ctrl+Shift+Z"])
         self.a_print = A("print", "พิมพ์", self.print, "Ctrl+P")
         self.a_find = A("find", "ค้นหา", self.find.enter, "Ctrl+F")
-        self.a_next = A(None, "ผลถัดไป", lambda: self.view.step_hit(1), "Ctrl+G" if MAC else "F3")
-        self.a_prev = A(None, "ผลก่อนหน้า", lambda: self.view.step_hit(-1), "Ctrl+Shift+G" if MAC else "Shift+F3")
-        self.a_full = A("full", "เต็มจอ", self.full_screen, "Meta+Ctrl+F" if MAC else "F11")
+        self.a_next = A(None, "ผลถัดไป", lambda: self.view.step_hit(1), keys["next"])
+        self.a_prev = A(None, "ผลก่อนหน้า", lambda: self.view.step_hit(-1), keys["previous"])
+        self.a_full = A("full", "เต็มจอ", self.full_screen, keys["full screen"])
         self.a_default = A(None, "ตั้งเป็นโปรแกรมเปิด PDF หลัก…", self.default_program)
-        self.a_read = A("read", "อ่าน", lambda: self._set_mode(READ), "Ctrl+1" if MAC else "F5",
+        self.a_read = A("read", "อ่าน", lambda: self._set_mode(READ), keys["read"],
                         "ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้", True)
-        self.a_select = A("select", "แก้ข้อความ", lambda: self._set_mode(SELECT), "Ctrl+2" if MAC else "F6",
+        self.a_select = A("select", "แก้ข้อความ", lambda: self._set_mode(SELECT), keys["select"],
                           "คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ ลากเพื่อย้าย", True)
-        self.a_text = A("text", "เพิ่มข้อความ", lambda: self._set_mode(TEXT), "Ctrl+3" if MAC else "F7", "คลิกบนหน้าแล้วพิมพ์", True)
-        self.a_erase = A("erase", "ลบพื้นที่", lambda: self._set_mode(ERASE), "Ctrl+4" if MAC else "F8",
+        self.a_text = A("text", "เพิ่มข้อความ", lambda: self._set_mode(TEXT), keys["text"], "คลิกบนหน้าแล้วพิมพ์", True)
+        self.a_erase = A("erase", "ลบพื้นที่", lambda: self._set_mode(ERASE), keys["erase"],
                          "ลากกรอบเพื่อลบทุกอย่างในกรอบ ใช้กับไฟล์สแกนได้", True)
         self.a_delete = A("delete", "ลบข้อความ", self.view.delete_selection)
         group = QActionGroup(self)
@@ -263,25 +262,6 @@ class MainWindow(QMainWindow):
         self.format_bar.done.clicked.connect(self.view.commit)
         self.format_bar.drop.clicked.connect(self.view.cancel)
         self.addToolBar(self.format_bar)
-
-    def _build_menu_bar(self):
-        """A Mac keeps the menus at the top of the screen, whatever the window shows."""
-        close = self._action(None, "ปิดหน้าต่าง", self.close, "Ctrl+W")
-        for title, groups in (
-                ("ไฟล์", ([self.a_open, self.a_new], [self.a_save, self.a_save_as], [self.a_print],
-                          [self.a_default], [close])),
-                ("แก้ไข", ([self.a_undo, self.a_redo], [self.a_find, self.a_next, self.a_prev],
-                          [self.a_read, self.a_select, self.a_text, self.a_erase])),
-                ("มุมมอง", ([self.a_in, self.a_out, self.a_fit, self.a_fit_page], [self.a_full])),
-                ("หน้า", ([self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop],)),
-                ("เครื่องมือ", (list(self.tool_actions.values()),))):
-            menu = self.menuBar().addMenu(title)
-            for n, actions in enumerate(groups):
-                if n:
-                    menu.addSeparator()
-                menu.addActions(actions)
-        for a in self.findChildren(QAction):  # keep Qt from moving items by guessing from their names
-            a.setMenuRole(QAction.MenuRole.NoRole)
 
     def _build_status(self):
         self.page_label, self.zoom_label = QLabel(), QLabel("100%")
@@ -666,7 +646,7 @@ class MainWindow(QMainWindow):
             self.open_menu.addSection("ไฟล์ล่าสุด")
             for path, _ in recent:
                 self.open_menu.addAction(Path(path).name.replace("&", "&&"), lambda p=path: self.open(p)).setToolTip(path)
-        if sys.platform == "win32" or MAC:
+        if SYSTEM.can_choose_default_program:
             self.open_menu.addSeparator()
             self.open_menu.addAction(self.a_default)
 
@@ -697,7 +677,7 @@ class MainWindow(QMainWindow):
     def print(self):
         self.view.commit()
         if not printing.printer_names():
-            QMessageBox.information(self, NAME, f"ไม่พบเครื่องพิมพ์ในเครื่องนี้\nเพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ {printing.SYSTEM} ก่อน แล้วลองอีกครั้ง")
+            QMessageBox.information(self, NAME, f"ไม่พบเครื่องพิมพ์ในเครื่องนี้\nเพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ {SYSTEM.name} ก่อน แล้วลองอีกครั้ง")
             return
         dialog = printing.PrintDialog(self, self.document.page_count, self.view.current(), self.pages.selected())
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.pages:
@@ -733,10 +713,4 @@ class MainWindow(QMainWindow):
             super().keyPressEvent(event)
 
     def default_program(self):
-        """The system lets only the person choose; show where."""
-        if MAC:
-            QMessageBox.information(self, NAME, "ใน Finder คลิกขวาที่ไฟล์ PDF แล้วเลือก รับข้อมูล (Get Info)\n"
-                                    "ที่หัวข้อ เปิดด้วย (Open with) เลือก PDF ไทย แล้วกด เปลี่ยนทั้งหมด (Change All)")
-            return
-        QMessageBox.information(self, NAME, "หน้าตั้งค่าของ Windows จะเปิดขึ้น\nค้นหา .pdf ในหน้านั้น แล้วเลือก PDF ไทย")
-        os.startfile("ms-settings:defaultapps")
+        SYSTEM.choose_default_program(self)

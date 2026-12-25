@@ -3,7 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QLocale, QSettings, Qt, QTimer
+from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtGui import QDesktopServices, QFontDatabase, QIcon
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -13,37 +13,16 @@ from .fonts import BUNDLED, Catalogue
 from .mainwindow import MainWindow
 from .mergedialog import MergeDialog
 from .settings import recent_files, remember_file
+from .system import SYSTEM
 from .thaiqt import ThaiTranslator
 from .watermarkdialog import WatermarkDialog
 
-__all__ = ["Application", "BUNDLED", "Catalogue", "MainWindow", "MergeDialog", "QDesktopServices", "QDialog",
+__all__ = ["BUNDLED", "Catalogue", "MainWindow", "MergeDialog", "QDesktopServices", "QDialog",
            "QSettings", "WatermarkDialog", "main", "recent_files", "remember_file", "theme"]
-
-
-class Application(QApplication):
-    """macOS hands over double-clicked files as events, sometimes before the window exists."""
-    window, waiting = None, None
-
-    def event(self, event):
-        if event.type() == QEvent.Type.FileOpen and event.file():
-            self.waiting = event.file()
-            QTimer.singleShot(0, self.open_waiting)
-            return True
-        return super().event(event)
-
-    def open_waiting(self):
-        if self.window and self.waiting and QApplication.activeModalWidget():
-            QTimer.singleShot(500, self.open_waiting)  # let the person finish the open question first
-        elif self.window and self.waiting:
-            path, self.waiting = self.waiting, None
-            self.window.open(path)
 
 
 def main(argv=None):
     argv = sys.argv if argv is None else argv
-    if sys.platform == "win32":
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PDFThai.Editor")
     QApplication.setOrganizationName("PDFThai")
     QApplication.setApplicationName("PDFThai")
     # Arabic numerals everywhere, even where Windows is set to show Thai digits.
@@ -52,7 +31,7 @@ def main(argv=None):
         numerals = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
     numerals.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
     QLocale.setDefault(numerals)
-    app = Application(argv)
+    app = SYSTEM.create_application(argv)
     app.setStyle("Fusion")
     app.installTranslator(ThaiTranslator(app))
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)  # the page and the window are always light
@@ -64,8 +43,7 @@ def main(argv=None):
     window = MainWindow(Catalogue())
     CrashGuard(window).install()
     window.show()
-    app.window = window
-    app.open_waiting()
+    SYSTEM.connect_window(app, window)
     if len(argv) > 1 and os.path.exists(argv[1]):
         window.load(argv[1])
     return app.exec()

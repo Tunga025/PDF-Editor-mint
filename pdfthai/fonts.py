@@ -1,14 +1,14 @@
 """Font catalogue: bundled Thai fonts plus the fonts installed on the computer."""
 import json
-import os
 import re
-import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 import uharfbuzz as hb
 from fontTools.ttLib import TTCollection, TTFont
+
+from .system import SYSTEM
 
 BUNDLED = Path(__file__).resolve().parent.parent / "fonts"
 DEFAULT_FAMILY = "Sarabun"
@@ -60,17 +60,6 @@ def _read_faces(path: str) -> list[Face]:
     return faces
 
 
-def system_dirs() -> list[Path]:
-    if sys.platform == "win32":
-        dirs = [Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"]
-        if os.environ.get("LOCALAPPDATA"):
-            dirs.append(Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Windows" / "Fonts")
-        return dirs
-    if sys.platform == "darwin":
-        return [Path("/System/Library/Fonts"), Path("/Library/Fonts"), Path.home() / "Library" / "Fonts"]
-    return [Path("/usr/share/fonts")]
-
-
 def _key(name: str) -> str:
     return re.sub(r"[^a-z0-9\u0e00-\u0e7f]", "", name.lower())
 
@@ -111,7 +100,7 @@ class Catalogue:
             except ValueError:
                 pass
         seen = {}
-        for d in system_dirs():
+        for d in SYSTEM.font_folders():
             seen.update(self._add_dir(d, cache))
         if cache_file and seen != cache:
             cache_file.parent.mkdir(parents=True, exist_ok=True)
