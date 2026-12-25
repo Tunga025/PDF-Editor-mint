@@ -107,6 +107,28 @@ def clusters(chars) -> list[tuple[str, int, int]]:
     return [(normalize(text) if len(text) > 1 else text, first, end) for text, first, end in out]
 
 
+def with_sara_am(text) -> str:
+    """Put SARA AM where SARA AA has been read under a tone mark and only SARA AM makes a word.
+
+    Its circle is easily missed there. Where both make a word of the same length only NO NU gets it: water is far
+    more common in documents than an aunt.
+    """
+    for found in list(re.finditer("(?<=[\u0e01-\u0e2e][\u0e48\u0e49])\u0e32", text)):
+        at = found.start()
+        other = text[:at] + "\u0e33" + text[at + 1:]
+        gain = _longest_word(other, at) - _longest_word(text, at)
+        if gain > 0 or gain == 0 and text[at - 2:at] == "\u0e19\u0e49":
+            text = other
+    return text
+
+
+def _longest_word(text, at) -> int:
+    """The length of the longest known word that has the letter at this place."""
+    known, longest = _words()
+    return max((end - start for start in range(max(0, at - longest), at + 1)
+                for end in range(at + 1, min(len(text), start + longest) + 1) if text[start:end] in known), default=0)
+
+
 def words(texts) -> list[tuple[int, int]]:
     """Cut clusters into the words that a click chooses: [(first, end), ...]. Spaces belong to no word."""
     ends, position = {}, 0

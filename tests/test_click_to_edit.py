@@ -1,6 +1,10 @@
 """Choosing a word with one click, typing over it, and reading letters from pictures."""
 import hashlib
+import json
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pymupdf
 import pytest
@@ -379,3 +383,29 @@ def test_choosing_languages(qt):  # noqa: F811
 def test_a_letter_that_no_font_has():
     assert Catalogue().face_with("\U0001F9FF") is None
     assert Catalogue().face_with("ก").thai
+
+
+def read_as_scan(path, folder, dpi):
+    """The text of each line that is read from a picture of the first page."""
+    with pymupdf.open(path) as doc:
+        dots = doc[0].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY, alpha=False)
+    picture = folder / "page"
+    picture.write_bytes(json.dumps({"width": dots.width, "height": dots.height, "dpi": dpi}).encode() + b"\n" + bytes(dots.samples))
+    files = "|".join(str(languages.file_of(code)) for code in ("tha", "eng"))
+    program = Path(__file__).resolve().parent.parent / "main.py"
+    done = subprocess.run([sys.executable, program, letters.FLAG, picture, files, "0", "0"], capture_output=True, check=True)
+    return ["".join(word[0] for word in json.loads(line)["words"]) for line in done.stdout.splitlines()]
+
+
+@pytest.mark.parametrize("dpi", [200, 300])
+def test_no_line_is_lost_below_a_heading(tmp_path, dpi):
+    """A small line above a big heading made the heading swallow the paragraphs that follow."""
+    lines = read_as_scan(Path(__file__).parent / "data" / "chrome.pdf", tmp_path, dpi)
+    for start in ("บันทึกข้อความน้ำใจ", "เรียนผู้จัดการ", "ประสิทธิภาพ", "ประชุมชั้น", "ข้อความฟอนต์", "12/25/26"):
+        assert any(line.startswith(start) for line in lines), start
+
+
+@pytest.mark.parametrize("read, right", [("น้าใจ", "น้ำใจ"), ("ก้ากึ่ง", "ก้ำกึ่ง"), ("ค่าต่าสุด", "ค่าต่ำสุด"), ("ค่าน้า", "ค่าน้ำ"),
+                                         ("เจ้าหน้าที่", "เจ้าหน้าที่"), ("ลูกค้าประจำ", "ลูกค้าประจำ"), ("ข้างหน้าบ้าน", "ข้างหน้าบ้าน")])
+def test_sara_am_is_put_back(read, right):
+    assert thai.with_sara_am(read) == right

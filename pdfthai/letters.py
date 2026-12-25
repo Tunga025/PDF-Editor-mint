@@ -33,7 +33,7 @@ _THAI_LETTER = re.compile("[\u0e01-\u0e4e]")
 _MISTAKEN = re.compile("[|\u0e50-\u0e59].*[\u0e01-\u0e4e]|[\u0e01-\u0e4e].*[|\u0e50-\u0e59]")
 _NUMBER = re.compile("[\u0e50-\u0e59]{2}")
 # The circle of SARA AM is often missed where a tone mark stands on top of it.
-_MISREAD = re.compile("\u0e49\u0e49\u0e32|(?<=\u0e19)\u0e49\u0e32(?=\u0e2b\u0e19\u0e31\u0e01|\u0e40\u0e07\u0e34\u0e19|\u0e21\u0e31\u0e19|\u0e14\u0e37\u0e48?\u0e2d?\u0e21|\u0e15\u0e32\u0e25|\u0e41\u0e02\u0e47\u0e07)")
+_MISREAD = "\u0e49\u0e49\u0e32"
 
 
 @dataclass
@@ -288,19 +288,23 @@ def _stretches(slices, least_gap, start) -> list:
 def _stripes(picture, box) -> list[Box]:
     """Cut at empty rows. Marks that float above or below their line stay with it."""
     found = _stretches(picture.rows(box), 1, box.y0)
-    joined = []
+    joined, line = [], None     # line: the last one without the marks that joined it, or it would take in ever more
     for n, (a, b) in enumerate(found):
         above, below = joined[-1] if joined else None, found[n + 1] if n + 1 < len(found) else None
         if joined and joined[-1][1] > a:  # taken in already by the marks above it
             continue
-        up = a - above[1] if above and _is_mark(b - a, a - above[1], above) else math.inf
+        up = a - above[1] if above and _is_mark(b - a, a - above[1], line) else math.inf
         down = below[0] - b if below and _is_mark(b - a, below[0] - b, below) else math.inf
+        if min(up, down) < math.inf and _is_full_line(picture, Box(box.x0, a, box.x1, b)):
+            up = down = math.inf
         if down < up:
             joined.append([a, below[1]])
+            line = below
         elif up < math.inf:
             above[1] = b
         else:
             joined.append([a, b])
+            line = a, b
     return [Box(box.x0, a, box.x1, b) for a, b in joined]
 
 
@@ -308,6 +312,13 @@ def _is_mark(high, gap, line) -> bool:
     """Whether a stripe of ink is small enough and close enough to belong to a line."""
     body = line[1] - line[0]
     return high < 0.6 * body and gap < 0.3 * body
+
+
+def _is_full_line(picture, box) -> bool:
+    """Whether a low stripe holds small letters side by side. Marks stand apart, with room for letters between them."""
+    inked = _stretches(picture.columns(box), 1, box.x0)
+    wide = inked[-1][1] - inked[0][0]
+    return wide > 5 * (box.y1 - box.y0) and sum(b - a for a, b in inked) > 0.6 * wide
 
 
 def _side_by_side(picture, box) -> list[Box]:
@@ -357,7 +368,7 @@ def _recognise(picture, box, languages) -> list:
     with pymupdf.open("pdf", colour.pdfocr_tobytes(language=languages, tessdata=".")) as doc:
         # Not "rawdict", which leaves out marks that have no width.
         text = "".join(doc[0].get_text(flags=pymupdf.TEXT_PRESERVE_WHITESPACE).split())
-    return list(_MISREAD.sub("\u0e49\u0e33", text))
+    return list(thai.with_sara_am(text.replace(_MISREAD, "\u0e49\u0e33")))
 
 
 def _second_look(picture, words, languages) -> list:
