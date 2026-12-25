@@ -11,6 +11,7 @@ from heapq import heappop, heappush
 from .ruling import Box
 
 UNDER, OVER = 0.35, 0.75    # how far marks reach below and above the small letters of a line, as parts of its size
+LOWEST = 0.45               # below this no mark is found, only those above the letters of the next line
 _INK = re.compile(b"\x00+")
 
 
@@ -81,7 +82,7 @@ def share(pieces, lines, may_have=lambda n, box: True) -> list[int]:
     """The number of the line that each piece belongs to.
 
     lines are (top, bottom of the small letters, size). What reaches into the small letters of a line is part of it. A mark
-    goes with the piece above or below it that is nearest, and so do marks on marks. may_have(n, box) says whether line n
+    goes with the piece above or below it that is nearest, and so do marks on marks, but none lies far below its line. may_have(n, box) says whether line n
     lies above, below or around a box at all.
     """
     owners = [_line_through(piece.box, lines, may_have) for piece in pieces]
@@ -90,21 +91,26 @@ def share(pieces, lines, may_have=lambda n, box: True) -> list[int]:
     heap = []
 
     def look_around(n):
-        box = pieces[n].box
+        box, (_, bottom, size) = pieces[n].box, lines[owners[n]]
         for x, k in marks[bisect_left(marks, (box.x0 - widest, 0)):bisect_left(marks, (box.x1, 0))]:
             gap = _gap(box, pieces[k].box)
-            if owners[k] is None and pieces[k].box.x1 > box.x0 and gap < OVER * lines[owners[n]][2]:
-                heappush(heap, (gap, k, owners[n]))
+            if owners[k] is None and pieces[k].box.x1 > box.x0 and gap < OVER * size and pieces[k].box.y1 < bottom + LOWEST * size:
+                heappush(heap, (_may_lie_below(pieces[k].box, lines), gap, k, owners[n]))
 
     for n, owner in enumerate(owners):
         if owner is not None:
             look_around(n)
     while heap:
-        _, n, owner = heappop(heap)
+        *_, n, owner = heappop(heap)
         if owners[n] is None:
             owners[n] = owner
             look_around(n)
     return [_nearest_line(piece.box, lines, may_have) if owner is None else owner for piece, owner in zip(pieces, owners)]
+
+
+def _may_lie_below(box, lines) -> bool:
+    """Whether a mark lies where it could also be one below the letters of a line. The others are sure, and come first."""
+    return any(bottom <= box.y1 < bottom + LOWEST * size for _, bottom, size in lines)
 
 
 def _gap(a, b) -> int:
