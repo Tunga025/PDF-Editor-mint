@@ -1,7 +1,6 @@
 """Signatures that have been put on a page. Each is a PDF stamp, so it can be moved again at any time."""
 import re
 from dataclasses import dataclass
-from math import ceil, floor
 from uuid import uuid4
 
 import pymupdf
@@ -48,34 +47,6 @@ def move(page, signature, box):
 def remove(page, signature):
     for note in _notes(page, signature.xref):
         page.delete_annot(note)
-
-
-def erase(page, area):
-    """Wipe out what the signatures of a page show inside area, and keep the rest of them."""
-    for signature in read(page):
-        if not pymupdf.Rect(signature.box).intersects(area):
-            continue
-        stored, turned = _source(page.parent, signature.xref)
-        image = _pixels(page.parent, stored)
-        before = image.samples
-        image.set_rect(_part_of_picture(image, signature.box, area, turned), (0,) * image.n)
-        if image.samples == before:
-            continue
-        remove(page, signature)
-        if any(image.samples[image.n - 1::image.n]):  # something can still be seen
-            put(page, signature.box, image.tobytes("png"), turned)
-
-
-def _part_of_picture(image, box, area, turned):
-    """The pixels of a picture that lie inside area, when the picture is in box, turned counter-clockwise."""
-    x0, y0, x1, y1 = box
-    left, right = ((x - x0) / (x1 - x0) for x in (area[0], area[2]))
-    top, bottom = ((y - y0) / (y1 - y0) for y in (area[1], area[3]))
-    left, top, right, bottom = {0: (left, top, right, bottom), 90: (1 - bottom, left, 1 - top, right),
-                                180: (1 - right, 1 - bottom, 1 - left, 1 - top),
-                                270: (top, 1 - right, bottom, 1 - left)}[turned]
-    return pymupdf.IRect(floor(left * image.width), floor(top * image.height),
-                         ceil(right * image.width), ceil(bottom * image.height)) & image.irect
 
 
 def _pixels(pdf, stored):

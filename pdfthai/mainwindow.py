@@ -33,7 +33,7 @@ from .system import SYSTEM
 from .tools import TOOLS, Merge, RemoveWatermark
 from .toolpanel import ToolPanel
 from .updater import Updater
-from .view import ERASE, MARK, READ, SELECT, TEXT, PdfView, font_sample
+from .view import MARK, READ, SELECT, TEXT, PdfView, font_sample
 
 
 NARROW = 760  # a window below this width shows less around the page
@@ -220,7 +220,9 @@ class MainWindow(QMainWindow):
                                           tip=tr(tool.description))
                              for tool in TOOLS}
         self.a_merge, self.a_mark = self.tool_actions[Merge], self.tool_actions[RemoveWatermark]
-        self.a_merge.setShortcut(keys["merge"])
+        for action, name in ((self.a_merge, "merge"), (self.a_mark, "remove watermark")):
+            action.setShortcut(keys[name])
+            action.setToolTip(f"{action.toolTip()} ({SYSTEM.shortcut_text(action.shortcut())})")
         self.a_undo = A("undo", tr("เลิกทำ"), self.undo, "Ctrl+Z")
         self.a_redo = A("redo", tr("ทำซ้ำ"), self.redo, ["Ctrl+Y", "Ctrl+Shift+Z"])
         self.a_print = A("print", tr("พิมพ์"), self.print, "Ctrl+P")
@@ -236,15 +238,12 @@ class MainWindow(QMainWindow):
         self.a_text = A("text", tr("เพิ่มข้อความ"), lambda: self._set_mode(TEXT), keys["text"], tr("คลิกบนหน้าแล้วพิมพ์"), True)
         self.a_highlight = A("highlight", tr("ไฮไลต์"), lambda: self._set_mode(MARK), keys["highlight"],
                              tr("ลากทับข้อความเพื่อไฮไลต์ คลิกไฮไลต์เดิมเพื่อเปลี่ยนสี"), True)
-        self.a_erase = A("erase", tr("ลบพื้นที่"), lambda: self._set_mode(ERASE), keys["erase"],
-                         tr("ลากกรอบเพื่อลบทุกอย่างในกรอบ ใช้กับไฟล์สแกนได้"), True)
         self.a_delete = A("delete", tr("ลบข้อความ"), self.view.delete_selection)
         group = QActionGroup(self)
-        for a in (self.a_read, self.a_select, self.a_text, self.a_highlight, self.a_erase):
+        for a in (self.a_read, self.a_select, self.a_text, self.a_highlight):
             group.addAction(a)
         self.a_read.setChecked(True)
-        self.mode_actions = {READ: self.a_read, SELECT: self.a_select, TEXT: self.a_text, MARK: self.a_highlight,
-                             ERASE: self.a_erase}
+        self.mode_actions = {READ: self.a_read, SELECT: self.a_select, TEXT: self.a_text, MARK: self.a_highlight}
         self.language_actions = [self._language_action(code, name) for code, name in LANGUAGES.items()]
         self.a_rotate = A("rotate", tr("หมุนหน้า"), lambda: self.apply_change(
             lambda: self.document.rotate_pages(self.chosen_pages(), 90), tr("หมุนหน้าแล้ว")), "Ctrl+R")
@@ -259,8 +258,7 @@ class MainWindow(QMainWindow):
         self.a_fit_page = A("whole", tr("พอดีหน้า"), self.view.fit_page, "Ctrl+9")
 
         self.edit_actions = [self.a_save, self.a_save_as, self.a_select, self.a_text, self.a_highlight,
-                             self.a_erase, self.a_rotate,
-                             self.a_blank, self.a_insert, self.a_extract, self.a_drop,
+                             self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop,
                              *(self.tool_actions[type(tool)] for tool in TOOLS if tool.needs_document)]
         self.doc_actions = [*self.edit_actions, self.a_read, self.a_print, self.a_find, self.a_next, self.a_prev,
                             self.a_full, self.a_in, self.a_out, self.a_fit, self.a_fit_page]
@@ -283,6 +281,7 @@ class MainWindow(QMainWindow):
         bar.addActions([self.a_print, self.a_find])
         bar.addSeparator()
         bar.addWidget(self._mode_buttons())
+        bar.addAction(self.a_mark)
         bar.addSeparator()
         bar.addActions([self.a_undo, self.a_redo])
         bar.addSeparator()
@@ -324,7 +323,7 @@ class MainWindow(QMainWindow):
         inside = QHBoxLayout(modes)
         inside.setContentsMargins(4, 4, 4, 4)
         inside.setSpacing(2)
-        for action in (self.a_read, self.a_select, self.a_text, self.a_highlight, self.a_erase):
+        for action in (self.a_read, self.a_select, self.a_text, self.a_highlight):
             button = QToolButton()
             button.setDefaultAction(action)
             button.setIconSize(QSize(22, 22))
@@ -469,7 +468,7 @@ class MainWindow(QMainWindow):
             return tr("ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน", names or tr("เดิม"), style.family)
         idle = self.document and view.pages and view.mode == SELECT and not view.selection and not view.editor
         if idle and not self.document.has_text(view.current()):
-            return tr("หน้านี้ไม่มีข้อความให้แก้ไข ถ้าเป็นไฟล์สแกน ให้ใช้ ลบพื้นที่ แล้ว เพิ่มข้อความ")
+            return tr("หน้านี้ไม่มีข้อความให้แก้ไข ถ้าเป็นไฟล์สแกน แก้ตัวอักษรเดิมไม่ได้ แต่ เพิ่มข้อความ ได้")
         return ""
 
     def _show_title(self):

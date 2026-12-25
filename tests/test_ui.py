@@ -118,15 +118,6 @@ def test_drag_moves_text(win):
     assert moved.origin == pytest.approx((160, 300), abs=2)
 
 
-def test_erase_drag(win):
-    win.a_erase.trigger()
-    port = win.view.viewport()
-    QTest.mousePress(port, Qt.MouseButton.LeftButton, pos=spot(win, 40, 80))
-    QTest.mouseMove(port, spot(win, 300, 112))
-    QTest.mouseRelease(port, Qt.MouseButton.LeftButton, pos=spot(win, 300, 112))
-    assert texts(win) == ["บรรทัดสอง"]
-
-
 def test_restyle_selection(win):
     click(win, 70, 155)
     win._style(size=30.0)

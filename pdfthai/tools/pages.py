@@ -110,6 +110,7 @@ class AddWatermark(Tool):
 class RemoveWatermark(Tool):
     title, icon = "ลบลายน้ำ", "watermark"
     kind = WORDS
+    on_tool_bar = True
     description = "ค้นหาลายน้ำแล้วลบออก\nดูตัวอย่างก่อนลบได้"
 
     def run(self, window):
@@ -130,7 +131,6 @@ class RemoveWatermark(Tool):
     @staticmethod
     def _nothing_found(document, page_number):
         if watermark.is_scan(document, page_number):
-            return (tr("หน้านี้เป็นภาพสแกน ถ้ามีลายน้ำ ลายน้ำเป็นภาพเดียวกับเนื้อหา จึงแยกออกมาลบไม่ได้\n"
-                       "ใช้ ลบพื้นที่ กับส่วนที่ไม่ทับข้อความได้"))
+            return (tr("หน้านี้เป็นภาพสแกน ถ้ามีลายน้ำ ลายน้ำเป็นภาพเดียวกับเนื้อหา จึงแยกออกมาลบไม่ได้"))
         return (tr("ไม่พบลายน้ำที่แยกออกจากเนื้อหาได้\n"
-                   "ถ้ายังเห็นอยู่ ลองคลิกเลือกในโหมด แก้ไขข้อความ แล้วกด Delete หรือใช้ ลบพื้นที่"))
+                   "ถ้ายังเห็นอยู่ ลองคลิกเลือกในโหมด แก้ไขข้อความ แล้วกด Delete"))

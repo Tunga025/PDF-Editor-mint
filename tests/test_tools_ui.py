@@ -4,7 +4,7 @@ import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QDropEvent, QImage, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton, QToolButton
 
 from pdfthai import tools
 from pdfthai.crashguard import CrashGuard
@@ -70,7 +70,9 @@ def test_every_tool_describes_itself_and_has_a_tile(qt):  # noqa: F811
     assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 11
     assert all(len(t.description.split("\n")) == 2 and not t.icon.isspace() for t in tools.TOOLS)
     beside_page = [b.text() for b in window.tool_panel.buttons]
-    assert [window.a_select.text(), *beside_page] == [t.title for t in tools.TOOLS]
+    over_page = [b.text() for b in window.tool_bar.findChildren(QToolButton)]
+    assert beside_page == [t.title for t in tools.TOOLS if not t.on_tool_bar]
+    assert [over_page.count(t.title) for t in tools.TOOLS if t.on_tool_bar] == [1, 1]
 
 
 def test_tile_asks_for_a_file_first(qt, tmp_path, monkeypatch, told):  # noqa: F811
@@ -360,3 +362,11 @@ def test_enter_goes_on_and_the_choices_come_before_the_buttons(five):
         assert dialog.focusWidget() not in (dialog.go, dialog.stop), type(dialog).__name__
         assert dialog.go.isDefault() and not dialog.stop.autoDefault()
         dialog.hide()
+
+
+def test_removing_watermarks_has_a_key(win, monkeypatch):  # noqa: F811
+    started = []
+    monkeypatch.setattr(tools.RemoveWatermark, "start", lambda tool, window: started.append(window))
+    win.activateWindow()
+    QTest.keySequence(win, win.a_mark.shortcut())
+    assert started == [win]

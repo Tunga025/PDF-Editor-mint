@@ -580,26 +580,6 @@ class Document:
             count[c] = count.get(c, 0) + 1
         return tuple(max(count, key=count.get))
 
-    def erase_area(self, pno, rect, color=(1, 1, 1)):
-        """Remove everything inside rect for good and fill it with color."""
-        area = pymupdf.Rect(rect)
-
-        def inside(r):
-            return abs(r & area) > 0.5 * abs(r) if abs(r) else area.contains(r.tl)
-        with self.change(), self._flat(pno) as page:
-            for field_ in [w for w in page.widgets() if inside(w.rect)]:
-                page.delete_widget(field_)
-            highlights.erase(page, area)
-            signatures.erase(page, area)
-            cut_already = {mark.xref for mark in (*highlights.read(page), *signatures.read(page))}
-            for note in [a for a in page.annots() if a.xref not in cut_already and inside(a.rect)]:
-                page.delete_annot(note)
-            prepare(self.doc, page)
-            page.add_redact_annot(area, fill=color, cross_out=False)
-            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
-                                  graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
-                                  text=pymupdf.PDF_REDACT_TEXT_REMOVE)
-
     def add_highlight(self, places, color):
         """Highlight places, {page number: boxes}, in a colour of (red, green, blue)."""
         with self.change():

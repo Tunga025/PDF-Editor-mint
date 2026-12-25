@@ -22,7 +22,7 @@ class System:
     update_home = "https://github.com/Tunga025/PDF-Editor-mint"   # new versions come from here and nowhere else
     shortcuts = {
         "merge": "Ctrl+M", "next": "F3", "previous": "Shift+F3", "full screen": "F11",
-        "read": "F5", "select": "F6", "text": "F7", "erase": "F8", "highlight": "F9",
+        "read": "F5", "select": "F6", "text": "F7", "remove watermark": "F8", "highlight": "F9",
     }
 
     def font_folders(self) -> list[Path]:

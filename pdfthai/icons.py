@@ -14,7 +14,6 @@ _PATHS = {
     "edit": '<path d="M3 5h15M3 10h10M3 15h6"/><path class="a" d="M10.500 21l1-4.200 7-7a1.900 1.900 0 012.700 2.700l-7 7z"/>',
     "language": '<circle cx="12" cy="12" r="9"/><path class="a" d="M3 12h18M12 3c-5.500 5-5.500 13 0 18M12 3c5.500 5 5.500 13 0 18"/>',
     "text": '<path d="M5 7V4h14v3M12 4v16M9 20h6"/><path class="a" d="M19 14v6M16 17h6"/>',
-    "erase": '<path d="M9 19l-5-5L14 4l6 6-9 9z"/><path d="M9 9l6 6"/><path class="a" d="M9 20h12"/>',
     "highlight": '<path d="M9 14l-2-2 9-9 5 5-9 9-3-3zM7 12l-1 4-2 2h5l1.500-1.500"/><path class="a" d="M4 21h16"/>',
     "unmark": '<path d="M9 13l-2-2 8-8 5 5-8 8-3-3zM7 11l-1 4-2 2h5l1.500-1.500"/><path class="a" d="M15 16l5 5M20 16l-5 5"/>',
     "delete": '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path class="a" d="M10 11v5M14 11v5"/>',
@@ -47,7 +46,7 @@ _PATHS = {
 def icon(name: str) -> QIcon:
     result = QIcon()
     looks = [(QIcon.Mode.Normal, QIcon.State.Off, INK, ACCENT), (QIcon.Mode.Disabled, QIcon.State.Off, "#b3bcb9", "#b3bcb9")]
-    if name in ("read", "edit", "text", "highlight", "erase"):  # white on the filled button of the tool in use
+    if name in ("read", "edit", "text", "highlight"):  # white on the filled button of the tool in use
         looks += [(mode, QIcon.State.On, "#ffffff", "#ffffff") for mode in (QIcon.Mode.Normal, QIcon.Mode.Active)]
     for mode, state, ink, accent in looks:
         body = _PATHS[name].replace('class="a"', f'stroke="{accent}"')

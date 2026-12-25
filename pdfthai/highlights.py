@@ -40,19 +40,10 @@ def remove(page, xref):
 
 
 def clear(page, boxes) -> bool:
-    """Take the highlight off the lines in the boxes, and keep the rest of it. False when there was none."""
-    return _take_off(page, boxes, _cut)
-
-
-def erase(page, area):
-    """Take off exactly what lies inside area, also when that is only a part of a line's height."""
-    _take_off(page, [tuple(area)], _cut_exactly)
-
-
-def _take_off(page, holes, cut) -> bool:
+    """Take the highlight off the boxes, and keep the rest of it. False when there was none."""
     found = False
     for old in read(page):
-        left = _without(old.boxes, holes, cut)
+        left = _without(old.boxes, boxes)
         if left == list(old.boxes):
             continue
         found = True
@@ -96,10 +87,10 @@ def _boxes(note):
                  for quad in quads)
 
 
-def _without(boxes, holes, cut):
+def _without(boxes, holes):
     """What is left of the boxes when the holes are cut out of them."""
     for hole in holes:
-        boxes = [part for box in boxes for part in cut(box, hole)]
+        boxes = [part for box in boxes for part in _cut(box, hole)]
     return list(boxes)
 
 
@@ -116,17 +107,4 @@ def _cut(box, hole):
         parts = [(x0, y0, x1, hole[1]), (x0, hole[3], x1, y1)]
     else:
         return [box]  # only grazed, by the line above or below
-    return _worth_keeping(parts)
-
-
-def _cut_exactly(box, hole):
-    """The parts of a box above, below, before and after a hole."""
-    x0, y0, x1, y1 = box
-    left, top, right, bottom = max(x0, hole[0]), max(y0, hole[1]), min(x1, hole[2]), min(y1, hole[3])
-    if left >= right or top >= bottom:
-        return [box]
-    return _worth_keeping([(x0, y0, x1, top), (x0, bottom, x1, y1), (x0, top, left, bottom), (right, top, x1, bottom)])
-
-
-def _worth_keeping(parts):
     return [p for p in parts if p[2] - p[0] > SMALLEST and p[3] - p[1] > SMALLEST]

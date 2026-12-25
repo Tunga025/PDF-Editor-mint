@@ -2,12 +2,14 @@
 import ast
 import os
 import re
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QPointF, QSize, Qt
+from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QDialog, QLabel, QPushButton, QRadioButton, QToolButton,
                                QWidget)
@@ -22,6 +24,7 @@ from pdfthai.printing import PrintDialog
 from pdfthai.settings import saved_language
 from pdfthai.signature import SignatureDialog
 from pdfthai.stampdialog import StampDialog
+from pdfthai.system import SYSTEM
 from pdfthai.tools import files, pages
 from pdfthai.watermark import NOTE, Mark
 from pdfthai.watermarkdialog import WatermarkDialog
@@ -139,7 +142,7 @@ def test_shortcuts_work_after_changing_language(window):
     window.change_language("en")
     settle()
     window.activateWindow()
-    QTest.keyClick(window, Qt.Key.Key_F6)
+    QTest.keySequence(window, QKeySequence(SYSTEM.shortcuts["select"]))
     assert window.view.mode == "select"
 
 
@@ -151,6 +154,14 @@ def test_unsaved_typing_is_kept_when_the_language_changes(window):
     window.change_language("en")
     settle()
     assert "พิมพ์ค้าง" in [i.text for i in window.document.text_items(0)]
+
+
+def assert_all_shown(root, *about):
+    """Give a slow computer time to lay everything out."""
+    deadline = time.monotonic() + 5
+    while cut_off(root) and time.monotonic() < deadline:
+        settle()
+    assert not cut_off(root), about
 
 
 def cut_off(root):
@@ -182,14 +193,14 @@ def test_the_window_shows_everything_whole(window, code, size):
     window.resize(*size)
     settle()
     assert window.size() == QSize(*size)
-    assert not cut_off(window)
+    assert_all_shown(window)
     area = window.stack.widget(0)._area
     assert area.horizontalScrollBar().maximum() == 0
     window._use(paper())
     window.a_select.trigger()
     settle()
     assert window.size() == QSize(*size)
-    assert not cut_off(window)
+    assert_all_shown(window)
     assert all(b.isVisibleTo(window) for b in window.tool_panel.buttons) and window.page_label.isVisible()
     right = window.page_label.mapTo(window, window.page_label.rect().topRight()).x()
     assert right <= window.width() - 6
@@ -281,7 +292,7 @@ def test_tool_windows_show_everything_whole_and_fit_small_screens(window, monkey
     dialog: QDialog = dialogs(window, paper())[name]()
     dialog.show()
     settle()
-    assert not cut_off(dialog)
+    assert_all_shown(dialog)
     assert dialog.width() <= 800 and dialog.height() <= 740
     whole = dialog.sizeHint().height() + FRAME.height() <= dialog.screen().availableGeometry().height()
     for area in dialog.findChildren(FittingArea):

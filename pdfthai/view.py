@@ -17,7 +17,7 @@ from .writer import Run, measure, missing_glyphs
 
 READING_ZOOM = 1.25  # a good size for reading
 GAP = 18
-READ, SELECT, TEXT, ERASE, MARK = "read", "select", "text", "erase", "highlight"
+READ, SELECT, TEXT, MARK = "read", "select", "text", "highlight"
 COPY_BLUE, FOUND, FOUND_NOW = QColor("#b5d3f2"), QColor("#ffe69a"), QColor("#ffb45c")
 ACCENT = QColor("#2b3fae")
 FINE = 20       # text is laid out this much larger and scaled down, for exact sizes
@@ -304,8 +304,7 @@ class PageItem(QGraphicsObject):
         else:
             on_highlight = self.view.mode == MARK and self.highlight_at(event.pos())
             self.setCursor(Qt.CursorShape.PointingHandCursor if on_highlight else
-                           Qt.CursorShape.IBeamCursor if self.view.mode in (TEXT, MARK) else
-                           Qt.CursorShape.CrossCursor if self.view.mode == ERASE else Qt.CursorShape.ArrowCursor)
+                           Qt.CursorShape.IBeamCursor if self.view.mode in (TEXT, MARK) else Qt.CursorShape.ArrowCursor)
 
     def hoverLeaveEvent(self, event):
         self.hover = None
@@ -579,10 +578,10 @@ class PdfView(QGraphicsView):
             self._reading = (spot, None, event.position())
         elif self.mode == TEXT:
             self.start_new(page, here)
-        elif self.mode in (ERASE, MARK):
+        elif self.mode == MARK:
             band = QGraphicsRectItem(page)
             band.setPen(QPen(ACCENT, 0, Qt.PenStyle.DashLine))
-            band.setBrush(QColor(255, 255, 255, 190 if self.mode == ERASE else 90))
+            band.setBrush(QColor(255, 255, 255, 90))
             self._drag = (page, here, band)
         else:
             found = page.text_at(here)
@@ -610,7 +609,7 @@ class PdfView(QGraphicsView):
             return super().mouseMoveEvent(event)
         page, start, ghost = self._drag
         here = page.mapFromScene(self.mapToScene(event.position().toPoint()))
-        if self.mode in (ERASE, MARK):
+        if self.mode == MARK:
             ghost.setRect(QRectF(start, here).normalized().intersected(QRectF(0, 0, page.w, page.h)))
             return
         step = here - start
@@ -653,13 +652,7 @@ class PdfView(QGraphicsView):
             return
         rect, step = ghost.rect(), ghost.pos()
         self.scene().removeItem(ghost)
-        if self.mode == ERASE:
-            if rect.width() > 2 and rect.height() > 2:
-                color = self._background(page, (rect.left(), rect.top(), rect.right(), rect.bottom()))
-                self._run(lambda: self.document.erase_area(
-                    page.number, (rect.left(), rect.top(), rect.right(), rect.bottom()),
-                    (color.redF(), color.greenF(), color.blueF())), tr("ลบพื้นที่แล้ว"))
-        elif self.mode == MARK:
+        if self.mode == MARK:
             if rect.width() > 2 and rect.height() > 2:
                 self._mark({page.number: [rect.getCoords()]}, self.mark_color)
             else:

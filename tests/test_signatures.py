@@ -192,38 +192,6 @@ def test_read_only_file_keeps_it_in_place(window, monkeypatch):
     assert not window.view.lifted
 
 
-# -- erasing a part ----------------------------------------------------------
-
-@pytest.mark.parametrize("rotation", (0, 90, 180, 270))
-def test_erasing_a_part_leaves_the_rest_where_it_was(rotation, qt, tmp_path):  # noqa: F811
-    document = Document(Catalogue())
-    box = BOX if rotation in (0, 180) else (100, 300, 160, 420)
-    document.add_signature(0, box, picture(), rotation)
-    spots = [(x, y) for x in range(box[0] + 5, box[2], 10) for y in range(box[1] + 5, box[3], 10)]
-    before = {place: color_at(document, *place) for place in spots}
-    area = (box[0] - 5, box[1] - 5, box[0] + 32, box[1] + 22)
-    document.erase_area(0, area)
-    document.save(tmp_path / "o.pdf")
-    document = Document(Catalogue(), tmp_path / "o.pdf")
-    for x, y in spots:
-        wiped = x < area[2] and y < area[3]
-        assert color_at(document, x, y) == ((255, 255, 255) if wiped else before[x, y]), (x, y)
-    assert len(document.signatures(0)) == 1
-
-
-def test_erasing_all_of_a_signature_removes_it(signed):
-    signed.erase_area(0, (90, 290, 230, 370))
-    assert not signed.signatures(0) and not list(signed.doc[0].annots())
-    signed.undo()
-    assert len(signed.signatures(0)) == 1
-
-
-def test_erasing_beside_a_signature_does_not_touch_it(signed):
-    before = signed.signatures(0)
-    signed.erase_area(0, (300, 300, 400, 400))
-    assert signed.signatures(0) == before
-
-
 # -- files that were changed by a program that writes pictures anew ----------
 
 def test_a_signature_whose_picture_got_another_name_can_be_lifted(signed):
@@ -239,5 +207,3 @@ def test_a_signature_without_a_readable_picture_is_left_alone(signed):
     signed.doc.xref_set_key(look, "Resources", "<<>>")
     signed._cache.clear()
     assert signed.signatures(0) == []
-    signed.erase_area(0, (90, 290, 230, 370))
-    assert not list(signed.doc[0].annots())

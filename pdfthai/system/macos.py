@@ -21,7 +21,7 @@ class MacOS(System):
     update_home = "https://github.com/Tunga025/PDF-Editor-mint-macOS-"
     shortcuts = {
         "merge": "Ctrl+Shift+M", "next": "Ctrl+G", "previous": "Ctrl+Shift+G", "full screen": "Meta+Ctrl+F",
-        "read": "Ctrl+1", "select": "Ctrl+2", "text": "Ctrl+3", "erase": "Ctrl+4", "highlight": "Ctrl+5",
+        "read": "Ctrl+1", "select": "Ctrl+2", "text": "Ctrl+3", "remove watermark": "Ctrl+4", "highlight": "Ctrl+5",
     }
 
     update_manifest = "https://raw.githubusercontent.com/Tunga025/PDF-Editor-mint-macOS-/download/latest.json"

@@ -23,8 +23,6 @@ _WINDOW = {
     "คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ไข ลากเพื่อย้าย": "Click to select, double-click to edit, drag to move",
     "เพิ่มข้อความ": "Add text",
     "คลิกบนหน้าแล้วพิมพ์": "Click on the page and type",
-    "ลบพื้นที่": "Erase area",
-    "ลากกรอบเพื่อลบทุกอย่างในกรอบ ใช้กับไฟล์สแกนได้": "Drag a box to erase everything in it. Works on scans too",
     "ลบข้อความ": "Delete text",
     "หมุนหน้า": "Rotate pages",
     "แทรกหน้าเปล่า": "Insert blank page",
@@ -82,8 +80,8 @@ _WINDOW = {
         "Text from a scan. Editing it erases the picture here and types the text anew",
     "ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน": "The font {} is not on this computer. {} will be used instead",
     "เดิม": "of this text",
-    "หน้านี้ไม่มีข้อความให้แก้ไข ถ้าเป็นไฟล์สแกน ให้ใช้ ลบพื้นที่ แล้ว เพิ่มข้อความ":
-        "This page has no text to edit. If it is a scan, use Erase area, then Add text",
+    "หน้านี้ไม่มีข้อความให้แก้ไข ถ้าเป็นไฟล์สแกน แก้ตัวอักษรเดิมไม่ได้ แต่ เพิ่มข้อความ ได้":
+        "This page has no text to edit. The letters of a scan can't be changed, but you can use Add text",
     "เอกสารใหม่": "New document",
     "เอกสารใหม่.pdf": "New document.pdf",
     "ไฟล์ล่าสุด": "Recent files",
@@ -182,7 +180,6 @@ _MESSAGES = {
     "เปลี่ยนรูปแบบแล้ว": "Look changed",
     "ย้ายข้อความแล้ว": "Text moved",
     "ลบข้อความแล้ว": "Text deleted",
-    "ลบพื้นที่แล้ว": "Area erased",
     "แก้ไขข้อความแล้ว": "Text edited",
     "เพิ่มข้อความแล้ว": "Text added",
     "ย้ายออกนอกหน้ากระดาษไม่ได้ ข้อความอยู่ที่เดิม": "Text can't be moved off the paper. It stays where it was",
@@ -331,14 +328,12 @@ _PAGE_TOOLS = {
     "ลบลายน้ำแล้ว {} หน้า {}": "Watermark removed from {0:page}. {1}",
     "ใส่ลายเซ็นแล้ว {}": "Signature placed. {}",
     "กำลังหาลายน้ำ…": "Looking for watermarks…",
-    "หน้านี้เป็นภาพสแกน ถ้ามีลายน้ำ ลายน้ำเป็นภาพเดียวกับเนื้อหา จึงแยกออกมาลบไม่ได้\n"
-    "ใช้ ลบพื้นที่ กับส่วนที่ไม่ทับข้อความได้":
-        "This page is a scan. A watermark in it is part of the same picture, so it can't be lifted out.\n"
-        "You can use Erase area where it does not cover text",
+    "หน้านี้เป็นภาพสแกน ถ้ามีลายน้ำ ลายน้ำเป็นภาพเดียวกับเนื้อหา จึงแยกออกมาลบไม่ได้":
+        "This page is a scan. A watermark in it is part of the same picture, so it can't be lifted out",
     "ไม่พบลายน้ำที่แยกออกจากเนื้อหาได้\n"
-    "ถ้ายังเห็นอยู่ ลองคลิกเลือกในโหมด แก้ไขข้อความ แล้วกด Delete หรือใช้ ลบพื้นที่":
+    "ถ้ายังเห็นอยู่ ลองคลิกเลือกในโหมด แก้ไขข้อความ แล้วกด Delete":
         "No watermark was found that can be lifted out.\n"
-        "If you still see one, click it in Edit text and press Delete, or use Erase area",
+        "If you still see one, click it in Edit text and press Delete",
 }
 
 _SIGNATURE = {
