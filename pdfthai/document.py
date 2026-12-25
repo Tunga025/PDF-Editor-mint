@@ -234,7 +234,7 @@ class Document:
 
     def _read_lines(self, pno):
         with self._flat(pno) as page:
-            flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP | pymupdf.TEXT_PRESERVE_LIGATURES
+            flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_PRESERVE_LIGATURES
             data = page.get_text("rawdict", flags=flags)
         rows = []
         for bno, block in enumerate(data["blocks"]):

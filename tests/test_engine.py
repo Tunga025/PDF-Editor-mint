@@ -219,3 +219,13 @@ def test_files_from_other_programs(name):
     # Only the table border is left: nothing in the heading and body area.
     w, h, stride, data = d.render(0, 1, (0, 0, 595, 200))
     assert min(data) > 250
+
+
+def test_text_running_off_the_page_stays_editable():
+    d = Document(CAT)
+    long = "ข้อความยาวเกินขอบ " * 8 + "จบ"
+    d.set_text(0, None, [[Run(long)]], (300, 100))
+    [item] = d.text_items(0)
+    assert item.text == long
+    d.set_text(0, item, [[Run("สั้นลง")]], item.origin)
+    assert texts(d) == ["สั้นลง"]
