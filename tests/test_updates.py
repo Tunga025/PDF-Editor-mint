@@ -54,7 +54,7 @@ def test_nonsense_is_refused(text):
         updates.read_release(text)
 
 
-@pytest.mark.parametrize("version, newer", (("1.2.10", True), ("99.0", True), ("1.2.4", False), (updates.VERSION, False), ("1.0.9", False)))
+@pytest.mark.parametrize("version, newer", (("1.10.0", True), ("99.0", True), ("1.2.4", False), (updates.VERSION, False), ("1.0.9", False)))
 def test_versions_are_compared_as_numbers(version, newer):
     assert updates.read_release(json.dumps(announced(version=version))).is_newer == newer
 

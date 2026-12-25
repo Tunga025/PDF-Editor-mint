@@ -1,6 +1,7 @@
 """Choosing a word with one click, typing over it, and reading letters from pictures."""
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import time
@@ -596,3 +597,63 @@ def test_a_mark_goes_to_the_next_line_when_the_word_above_has_none():
 def test_letters_with_a_tail_or_a_mark_below_are_known():
     assert all(thai.ends_at_the_line(word) for word in ("กิจกรรม", "วันที่", "Total", "12.5"))
     assert not any(thai.ends_at_the_line(word) for word in ("ชุม", "ผู้", "ญ", "ฎ", "ฏ", "ฐ", "ฤ", "ฦ", "page", "(ก)"))
+
+
+def test_a_scan_that_is_far_larger_than_paper(cat, tmp_path):
+    """Some programs make a point of each dot. Such pages could hardly be read, and parts of deleted letters stayed."""
+    d = Document(cat)
+    d.set_text(0, None, [[Run("ประชุมฝ่ายบัญชี", "Sarabun", 22)]], (60, 100))
+    with pymupdf.open() as out:
+        picture = d.doc[0].get_pixmap(dpi=216)
+        page = out.new_page(width=picture.width, height=picture.height)
+        page.insert_image(page.rect, pixmap=picture)
+        out.save(tmp_path / "scan.pdf")
+    document = with_letters_read(cat, tmp_path / "scan.pdf")
+    line, = document.text_items(0)
+    assert "".join(line.text.split()) == "ประชุมฝ่ายบัญชี" and line.lines[0][0].size == pytest.approx(66, rel=0.12)
+    document.delete_text(0, line)
+    assert min(document.doc[0].get_pixmap(colorspace=pymupdf.csGRAY).samples) > 200
+
+
+def test_a_cell_of_a_scanned_table(cat, tmp_path):
+    d = Document(cat)
+    for text, x in (("รายการ", 66), ("120", 206)):
+        d.set_text(0, None, [[Run(text, "Sarabun", 14)]], (x, 100))
+    with d.flat(0) as page:
+        for y in (80, 107, 134):
+            page.draw_line((50, y), (320, y), width=0.8)
+        for x in (50, 200, 320):
+            page.draw_line((x, 80), (x, 134), width=0.8)
+    with pymupdf.open() as out:
+        page = out.new_page(width=d.doc[0].rect.width, height=d.doc[0].rect.height)
+        page.insert_image(page.rect, pixmap=d.doc[0].get_pixmap(dpi=200))
+        out.save(tmp_path / "scan.pdf")
+    unread = Document(cat, str(tmp_path / "scan.pdf"))
+    assert unread.cell_text(0, *unread.cell_at(0, (120, 95)), Run("")) is None
+    document = with_letters_read(cat, tmp_path / "scan.pdf")
+    filled = document.cell_text(0, *document.cell_at(0, (120, 95)), Run(""))
+    assert "".join(run.text for run in filled.paragraphs[0]) == "รายการ"
+    empty = document.cell_text(0, *document.cell_at(0, (120, 120)), Run(""))
+    assert not empty.pieces
+    document.set_cell(0, empty, [[replace(empty.style, text="ปากกา")]])
+    assert "ปากกา" in [item.text for item in document.text_items(0)]
+
+
+def test_a_raised_mark_without_text_goes_with_its_word(cat, tmp_path):
+    """LibreOffice draws the circle of SARA AM apart from the rest, a little higher. It used to stay on the page."""
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_font("F1", fontfile=str(cat.faces["Sarabun"][0].path))
+        page.insert_text((60, 100), "ล\u0e4dา", fontname="F1", fontsize=20)
+        xref = page.get_contents()[0]
+        glyphs = re.search(rb"<([0-9a-fA-F]{12})>", doc.xref_stream(xref))[1]
+        high = page.rect.height
+        shown = "".join(f"1 0 0 1 {x} {high - y} Tm <{glyphs[4 * n:4 * n + 4].decode()}> Tj\n"
+                        for n, (x, y) in enumerate(((60, 100), (73, 97), (72, 100))))
+        doc.update_stream(xref, f"BT /F1 20 Tf /Span<</ActualText<FEFF0E250E33>>>BDC\n{shown}EMC ET".encode())
+        doc.save(tmp_path / "a.pdf")
+    document = Document(cat, str(tmp_path / "a.pdf"))
+    item, = document.text_items(0)
+    assert item.text == "ลำ"
+    document.delete_text(0, item)
+    assert min(document.doc[0].get_pixmap(colorspace=pymupdf.csGRAY).samples) == 255

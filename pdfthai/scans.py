@@ -12,6 +12,7 @@ from .writer import Run
 
 DPI = 300               # what the reader of letters likes best
 MOST_DOTS = 30_000_000
+USUAL_SHEET, LONGEST_SHEET = 842, 1300  # points; the long sides of A4, and of a little more than A3
 LEVEL = 0.003           # a slope that small is none
 EDGE = 60               # a step in brightness, of 255, that belongs to a letter or a line
 SHADE_SCALE = 1.5       # how finely it is checked whether read letters are still there
@@ -55,13 +56,20 @@ class Sheet:
             box = pymupdf.Rect(x0, y0, x1, y1) * self.to_page
             origin = pymupdf.Point(x0, base_y + (x0 - base_x) * told["slope"]) * self.to_page
             words.append(ReadWord(text, tuple(box.normalize()), tuple(origin), spaced))
-        size = round(told["size"] * 72 / self.dpi, 1)
+        size = round(told["size"] * math.hypot(self.to_page.a, self.to_page.b), 1)
         return ReadLine(words, direction, Run("", told["family"], max(2.0, size), bold=told["bold"]))
+
+
+def _enlarged(sheet) -> float:
+    """How many times larger than A4 a page is that can't be paper. It is a picture for which each dot was made a point."""
+    longest = max(sheet.width, sheet.height)
+    return longest / USUAL_SHEET if longest > LONGEST_SHEET else 1.0
 
 
 def take_picture(page, known) -> Sheet:
     """The page as it is shown. The places in known, whose text needs no reading, stay empty."""
-    scale = min(DPI / 72, math.sqrt(MOST_DOTS / max(1.0, page.rect.width * page.rect.height)))
+    enlarged = _enlarged(page.rect)
+    scale = min(DPI / 72 / enlarged, math.sqrt(MOST_DOTS / max(1.0, page.rect.width * page.rect.height)))
     grey = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY, alpha=False)
     dots = bytearray(grey.samples)
     to_dots = page.rotation_matrix * pymupdf.Matrix(scale, scale)
@@ -69,7 +77,7 @@ def take_picture(page, known) -> Sheet:
         area = (pymupdf.Rect(box) * to_dots).normalize().irect & pymupdf.IRect(0, 0, grey.width, grey.height)
         for y in range(area.y0, area.y1):
             dots[y * grey.width + area.x0:y * grey.width + area.x1] = b"\xff" * max(0, area.x1 - area.x0)
-    return Sheet(grey.width, grey.height, 72 * scale, bytes(dots), ~to_dots)
+    return Sheet(grey.width, grey.height, 72 * scale * enlarged, bytes(dots), ~to_dots)
 
 
 @dataclass(frozen=True)
