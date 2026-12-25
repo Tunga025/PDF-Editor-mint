@@ -48,7 +48,7 @@ class Device:
     def printer(self, size=None, driver=None) -> QPrinter:
         """A new QPrinter for this printer. driver: gives it the settings of the driver's window."""
         printer = QPrinter(self._info, QPrinter.PrinterMode.HighResolution)
-        if driver and self.settings:
+        if driver and self.settings and printer.outputFormat() == QPrinter.OutputFormat.NativeFormat:
             driver.give(printer, self.settings)
         printer.setPageOrientation(QPageLayout.Orientation.Portrait)
         if size:
