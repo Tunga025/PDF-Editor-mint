@@ -1,4 +1,6 @@
 """The look of the program: ink blue on white paper."""
+import re
+import sys
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QFontDatabase, QPalette
@@ -122,6 +124,8 @@ QPushButton#row:focus { border-color: BLUE; }
 for _name in ("INK", "BLUE", "DEEP", "WASH", "DESK", "PANEL", "LINE", "SOFT", "FAINT"):
     STYLE = STYLE.replace(_name, globals()[_name])
 STYLE = STYLE.replace("ART/", ART.as_posix() + "/")
+if sys.platform == "darwin":  # a point is 1 pixel on a Mac but 4/3 of one on Windows
+    STYLE = re.sub(r"([\d.]+)pt", lambda m: f"{round(float(m[1]) * 4 / 3)}px", STYLE)
 
 
 def apply(app):

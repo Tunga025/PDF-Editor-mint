@@ -1,0 +1,25 @@
+# PyInstaller recipe for the macOS app; build_mac.py runs it.
+from pathlib import Path
+
+ROOT = Path(SPECPATH).parent
+QT = ("QtCore", "QtGui", "QtWidgets", "QtSvg", "QtPrintSupport", "QtDBus")  # QtGui itself needs QtDBus
+PLUGINS = ("platforms/libqcocoa.dylib", "styles/libqmacstyle.dylib")
+
+
+def wanted(entry):
+    """PyInstaller brings all of Qt's plugins, and with them parts of Qt this program never uses."""
+    name = entry[0].replace("\\", "/")
+    for start, keep in (("PySide6/Qt/plugins/", PLUGINS), ("PySide6/Qt/lib/", tuple(f"{q}.framework" for q in QT))):
+        if name.startswith(start):
+            return name[len(start):].startswith(keep)
+    return not name.startswith(("PySide6/Qt/translations/", "PySide6/Qt/qml/"))
+
+
+a = Analysis([str(ROOT / "main.py")], pathex=[str(ROOT)],
+             datas=[(str(ROOT / "fonts"), "fonts"), (str(ROOT / "data"), "data"), (str(ROOT / "LICENSES.txt"), ".")],
+             excludes=["tkinter", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtTest"])
+a.binaries = [e for e in a.binaries if wanted(e)]
+a.datas = [e for e in a.datas if wanted(e)]
+exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="PDFThai", console=False, target_arch="universal2")
+app = BUNDLE(COLLECT(exe, a.binaries, a.datas, name="PDFThai"), name="PDFThai.app",
+             icon=str(ROOT / "build" / "mac" / "icon.icns"), bundle_identifier="com.pdfthai.editor")

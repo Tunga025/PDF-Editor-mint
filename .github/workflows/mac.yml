@@ -1,0 +1,91 @@
+name: macOS
+on:
+  push:
+    paths: ["pdfthai/**", "packaging/**", "tests/**", "fonts/**", "data/**", "main.py", ".github/workflows/mac.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHON: "3.13.17"
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python for both chips
+        run: |
+          curl -fsSLo /tmp/python.pkg "https://www.python.org/ftp/python/$PYTHON/python-$PYTHON-macos11.pkg"
+          sudo installer -pkg /tmp/python.pkg -target /
+          /Library/Frameworks/Python.framework/Versions/3.13/bin/python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - run: pip install -q pyinstaller==6.22.3 delocate==0.13.0
+      - name: Apple certificate, when the repository has one
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MAC_NOTARY_KEY_P8 }}
+        run: |
+          [ -n "$CERTIFICATE" ] || exit 0
+          chain="$RUNNER_TEMP/sign.keychain-db"; pass=$(uuidgen)
+          security create-keychain -p "$pass" "$chain"
+          security set-keychain-settings -lut 3600 "$chain"
+          security unlock-keychain -p "$pass" "$chain"
+          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/sign.p12"
+          security import "$RUNNER_TEMP/sign.p12" -k "$chain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$chain" >/dev/null
+          security list-keychains -d user -s "$chain" login.keychain-db
+          rm "$RUNNER_TEMP/sign.p12"
+          name=$(security find-identity -v -p codesigning "$chain" | sed -n 's/.*"\(Developer ID Application.*\)"/\1/p' | head -1)
+          [ -n "$name" ] || { echo "the certificate is not a Developer ID Application certificate"; exit 1; }
+          echo "MAC_SIGN_NAME=$name" >> "$GITHUB_ENV"
+          if [ -n "$NOTARY_KEY" ]; then
+            printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+            echo "MAC_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+          fi
+      - run: python packaging/build_mac.py PDFThai-mac.dmg
+        env:
+          MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
+          MAC_NOTARY_ISSUER: ${{ secrets.MAC_NOTARY_ISSUER }}
+      - uses: actions/upload-artifact@v4
+        with: {name: dmg, path: PDFThai-mac.dmg, compression-level: 0}
+  unit:
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15-intel, macos-26]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -q pymupdf==1.28.2 PySide6-Essentials==6.9.3 uharfbuzz==0.57.0 fonttools==4.69.1 pytest
+      - run: python -m pytest -q tests
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15-intel, macos-26-intel, macos-15, macos-26]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: dmg}
+      - run: tests/mac_smoke.sh PDFThai-mac.dmg pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "pictures-${{ matrix.os }}", path: pictures}
+  publish:  # puts the tested image on the macOS download page, only when a commit message asks for it
+    needs: [unit, smoke]
+    if: contains(github.event.head_commit.message, '[publish mac]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: /tmp/got}
+      - run: python3 packaging/publish_mac.py /tmp/got
