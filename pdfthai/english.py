@@ -21,7 +21,6 @@ _WINDOW = {
     "ตั้งเป็นโปรแกรมเปิด PDF หลัก…": "Make this the default PDF program…",
     "อ่าน": "Read",
     "ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้": "Drag to select text, click links, right-click to edit",
-    "แก้ข้อความ": "Edit text",
     "คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ ลากเพื่อย้าย": "Click to select, double-click to edit, drag to move",
     "เพิ่มข้อความ": "Add text",
     "คลิกบนหน้าแล้วพิมพ์": "Click on the page and type",
@@ -39,6 +38,8 @@ _WINDOW = {
     "พอดีหน้า": "Fit page",
     "เครื่องมือ": "Tools",
     "จัดการหน้า": "Pages",
+    "ภาษา": "Language",
+    "ภาษาของโปรแกรม": "Language of the program",
     "ภาษา (Language)": "Language (ภาษา)",
     "ไปหน้า": "Go to page",
     "พิมพ์เลขหน้าแล้วกด Enter": "Type a page number and press Enter",
@@ -54,7 +55,7 @@ _WINDOW = {
     "ไฟล์ล่าสุด": "Recent files",
     "คัดลอก": "Copy",
     "เลือกทั้งหมด": "Select all",
-    "แก้ข้อความนี้": "Edit this text",
+    "แก้ไขข้อความนี้": "Edit this text",
     "รายการหน้า": "List of pages",
     "{} (หน้า {})": "{} (page {})",
     "ปิดหน้าต่าง": "Close window",
@@ -303,7 +304,7 @@ _PAGE_TOOLS = {
         "This page is a scan. A watermark in it is part of the same picture, so it can't be lifted out.\n"
         "You can use Erase area where it does not cover text",
     "ไม่พบลายน้ำที่แยกออกจากเนื้อหาได้\n"
-    "ถ้ายังเห็นอยู่ ลองคลิกเลือกในโหมด แก้ข้อความ แล้วกด Delete หรือใช้ ลบพื้นที่":
+    "ถ้ายังเห็นอยู่ ลองคลิกเลือกในโหมด แก้ไขข้อความ แล้วกด Delete หรือใช้ ลบพื้นที่":
         "No watermark was found that can be lifted out.\n"
         "If you still see one, click it in Edit text and press Delete, or use Erase area",
 }

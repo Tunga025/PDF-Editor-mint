@@ -69,7 +69,8 @@ def test_every_tool_describes_itself_and_has_a_tile(qt):  # noqa: F811
     tiles = [b for b in window.stack.widget(0).findChildren(QPushButton) if b.objectName() == "tile"]
     assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 12
     assert all(len(t.description.split("\n")) == 2 and not t.icon.isspace() for t in tools.TOOLS)
-    assert [a.text() for a in window.tools_menu.actions() if not (a.isSeparator() or a.menu())] == [t.title for t in tools.TOOLS]
+    beside_page = [b.text() for b in window.tool_panel.buttons]
+    assert [window.a_select.text(), *beside_page] == [t.title for t in tools.TOOLS]
 
 
 def test_tile_asks_for_a_file_first(qt, tmp_path, monkeypatch, told):  # noqa: F811

@@ -24,6 +24,7 @@ class Tool(ABC):
     icon: str
     kind: str         # the group it is shown in
     needs_document = True
+    on_tool_bar = False  # True where the bar over the page has a button for it
 
     def start(self, window):
         """Run the tool safely: whatever goes wrong is told, and the program goes on."""

@@ -30,10 +30,12 @@ from .settings import last_folder, recent_files, remember_file, remember_folder,
 from .startpage import StartPage
 from .system import SYSTEM
 from .tools import TOOLS, Merge, RemoveWatermark
+from .toolpanel import ToolPanel
 from .view import ERASE, READ, SELECT, TEXT, PdfView, font_sample
 
 
 NARROW = 760  # a window below this width shows less around the page
+ROOMY = 1000  # from this width on, the tools beside the page have their names
 
 
 class FontLoader(QObject):
@@ -56,8 +58,8 @@ class MainWindow(QMainWindow):
         self.view = PdfView(self.cat)
         self.pages, self.contents = PageList(), ContentsTree()
         self.find, self.placement_bar = FindBar(self.view), PlacementBar()
-        self.setCentralWidget(self._build_center())
         self._build_actions()
+        self.setCentralWidget(self._build_center())
         self._build_tool_bar()
         self._build_format_bar()
         SYSTEM.build_menu_bar(self)
@@ -142,6 +144,13 @@ class MainWindow(QMainWindow):
         split.setCollapsible(1, False)
         split.setHandleWidth(1)
         split.setSizes([190, 1050])
+        self.tool_panel = ToolPanel(TOOLS, lambda tool: self.tool_actions[type(tool)])
+        work = QWidget()
+        beside = QHBoxLayout(work)
+        beside.setContentsMargins(0, 0, 0, 0)
+        beside.setSpacing(0)
+        beside.addWidget(split, 1)
+        beside.addWidget(self.tool_panel)
         start = StartPage(TOOLS)
         start.openWanted.connect(self.open)
         start.fileWanted.connect(self.open)
@@ -149,7 +158,7 @@ class MainWindow(QMainWindow):
         start.languageWanted.connect(self.change_language)
         self.stack = QStackedWidget()
         self.stack.addWidget(start)
-        self.stack.addWidget(split)
+        self.stack.addWidget(work)
         return self.stack
 
     def _connect_view(self):
@@ -210,7 +219,7 @@ class MainWindow(QMainWindow):
         self.a_default = A(None, tr("ตั้งเป็นโปรแกรมเปิด PDF หลัก…"), self.default_program)
         self.a_read = A("read", tr("อ่าน"), lambda: self._set_mode(READ), keys["read"],
                         tr("ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้"), True)
-        self.a_select = A("select", tr("แก้ข้อความ"), lambda: self._set_mode(SELECT), keys["select"],
+        self.a_select = A("edit", tr("แก้ไขข้อความ"), lambda: self._set_mode(SELECT), keys["select"],
                           tr("คลิกเพื่อเลือก ดับเบิลคลิกเพื่อแก้ ลากเพื่อย้าย"), True)
         self.a_text = A("text", tr("เพิ่มข้อความ"), lambda: self._set_mode(TEXT), keys["text"], tr("คลิกบนหน้าแล้วพิมพ์"), True)
         self.a_erase = A("erase", tr("ลบพื้นที่"), lambda: self._set_mode(ERASE), keys["erase"],
@@ -254,7 +263,7 @@ class MainWindow(QMainWindow):
         self.open_menu = self._attach_menu(bar, self.a_open, ())
         self.open_menu.aboutToShow.connect(self._fill_open_menu)
         bar.addAction(self.a_save)
-        self._attach_menu(bar, self.a_save, (self.a_save, self.a_save_as, self.a_new))
+        self._attach_menu(bar, self.a_save, (self.a_save, self.a_save_as))
         bar.addActions([self.a_print, self.a_find])
         bar.addSeparator()
         bar.addWidget(self._mode_buttons())
@@ -263,16 +272,11 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         self.page_button, self.page_menu = self._menu_button(tr("จัดการหน้า"), "pages")
         self.page_menu.addActions([self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop])
-        self.tools_button, self.tools_menu = self._menu_button(tr("เครื่องมือ"), "tools")
-        self.tools_menu.setToolTipsVisible(True)
-        for number, tool in enumerate(TOOLS):
-            if number and tool.kind != TOOLS[number - 1].kind:
-                self.tools_menu.addSeparator()
-            self.tools_menu.addAction(self.tool_actions[type(tool)])
-        self.tools_menu.addSeparator()
-        self.tools_menu.addMenu(tr("ภาษา (Language)")).addActions(self.language_actions)
+        self.language_button, language_menu = self._menu_button(tr("ภาษา"), "language")
+        self.language_button.setToolTip(tr("ภาษาของโปรแกรม"))
+        language_menu.addActions(self.language_actions)
         bar.addWidget(self.page_button)
-        bar.addWidget(self.tools_button)
+        bar.addWidget(self.language_button)
         self.tool_bar = bar
 
     @staticmethod
@@ -409,6 +413,8 @@ class MainWindow(QMainWindow):
         """Leave out what a narrow window has no room for."""
         reading = not self.isFullScreen()
         self.side.setVisible(reading and self.width() >= NARROW)
+        self.tool_panel.setVisible(reading)
+        self.tool_panel.show_words(self.width() >= ROOMY)
         for action in (self.a_fit, self.a_fit_page):
             self.status_buttons[action].setVisible(self.width() >= NARROW)
         self.page_word.setVisible(self.document is not None and self.width() >= NARROW)
@@ -739,7 +745,7 @@ class MainWindow(QMainWindow):
             copy.setEnabled(bool(v.chosen))
             menu.addAction(tr("เลือกทั้งหมด"), v.choose_all)
         if self.document.can_edit and v.mode in (READ, SELECT) and v.text_under(point):
-            menu.addAction(icon("select"), tr("แก้ข้อความนี้"), lambda: v.edit_at(point))
+            menu.addAction(icon("edit"), tr("แก้ไขข้อความนี้"), lambda: v.edit_at(point))
         menu.addSeparator()
         menu.addActions([self.a_find, self.a_print, self.a_full])
         menu.exec(v.viewport().mapToGlobal(point))

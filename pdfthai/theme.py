@@ -78,6 +78,13 @@ QTreeWidget#contents::item { padding: 5px 3px; }
 QTreeWidget#contents::item:hover { background: #e5ebe8; }
 QTreeWidget#contents::item:selected { background: WASH; color: BLUE; }
 
+QScrollArea#toolPanel { background: PANEL; border: 0; border-left: 1px solid LINE; }
+QWidget#toolPanelBody { background: PANEL; }
+QWidget#toolPanelBody QToolButton { padding: 1px 8px; text-align: left; }
+QFrame#panelLine { background: LINE; border: 0; }
+QWidget#toolPanelBody QToolButton:hover { background: #dfe8e4; }
+QLabel#panelHeading { font-size: 9pt; font-weight: 600; color: SOFT; padding: 6px 8px 2px 8px; }
+
 QWidget#findbar { background: #ffffff; border-bottom: 1px solid LINE; }
 QTableWidget { background: #ffffff; border: 1px solid LINE; border-radius: 4px; gridline-color: #e9edeb;
   selection-background-color: WASH; selection-color: INK; }

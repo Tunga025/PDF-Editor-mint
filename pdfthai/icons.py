@@ -11,7 +11,8 @@ _PATHS = {
     "merge": '<path d="M4 3h7v7H4zM4 14h7v7H4z"/><path class="a" d="M14 6.500h3v11h-3M17 12h4"/>',
     "undo": '<path d="M8 5L4 9l4 4"/><path d="M4 9h10a5 5 0 010 10H9"/>',
     "redo": '<path d="M16 5l4 4-4 4"/><path d="M20 9H10a5 5 0 000 10h5"/>',
-    "select": '<path d="M6 3l12 10-5.500.8L16 20l-2.500 1-3-6.300L6 18z"/>',
+    "edit": '<path d="M3 5h15M3 10h10M3 15h6"/><path class="a" d="M10.500 21l1-4.200 7-7a1.900 1.900 0 012.700 2.700l-7 7z"/>',
+    "language": '<circle cx="12" cy="12" r="9"/><path class="a" d="M3 12h18M12 3c-5.500 5-5.500 13 0 18M12 3c5.500 5 5.500 13 0 18"/>',
     "text": '<path d="M5 7V4h14v3M12 4v16M9 20h6"/><path class="a" d="M19 14v6M16 17h6"/>',
     "erase": '<path d="M9 19l-5-5L14 4l6 6-9 9z"/><path d="M9 9l6 6"/><path class="a" d="M9 20h12"/>',
     "delete": '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path class="a" d="M10 11v5M14 11v5"/>',
@@ -29,7 +30,6 @@ _PATHS = {
     "sign": '<path d="M3 16c3-1 6-9 4.500-11S4 10 7 14s4-3 5-3 0 3 1.500 3 2-2 3.500-2 1 1.500 4 1.500"/><path class="a" d="M4 20h16"/>',
     "lock": '<path d="M5 11h14v10H5zM8 11V7a4 4 0 018 0v4"/><path class="a" d="M12 15v2.500"/>',
     "stamp": '<path d="M5 3h9l5 5v13H5z"/><path class="a" d="M12 11c-1.800 2.200-2.700 3.300-2.700 4.600a2.700 2.700 0 005.400 0c0-1.300-.9-2.400-2.700-4.600z"/>',
-    "tools": '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path class="a" d="M17 14v6M14 17h6"/>',
     "file": '<path d="M5 3h9l5 5v13H5z"/><path class="a" d="M14 3v5h5"/>',
     "pages": '<path d="M8 3h7l5 5v9H8z"/><path class="a" d="M4 7v14h11"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
@@ -45,7 +45,7 @@ _PATHS = {
 def icon(name: str) -> QIcon:
     result = QIcon()
     looks = [(QIcon.Mode.Normal, QIcon.State.Off, INK, ACCENT), (QIcon.Mode.Disabled, QIcon.State.Off, "#b3bcb9", "#b3bcb9")]
-    if name in ("read", "select", "text", "erase"):  # white on the filled button of the tool in use
+    if name in ("read", "edit", "text", "erase"):  # white on the filled button of the tool in use
         looks += [(mode, QIcon.State.On, "#ffffff", "#ffffff") for mode in (QIcon.Mode.Normal, QIcon.Mode.Active)]
     for mode, state, ink, accent in looks:
         body = _PATHS[name].replace('class="a"', f'stroke="{accent}"')

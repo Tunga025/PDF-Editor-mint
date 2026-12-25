@@ -190,9 +190,43 @@ def test_the_window_shows_everything_whole(window, code, size):
     settle()
     assert window.size() == QSize(*size)
     assert not cut_off(window)
-    assert window.tools_button.isVisible() and window.page_label.isVisible()
+    assert all(b.isVisibleTo(window) for b in window.tool_panel.buttons) and window.page_label.isVisible()
     right = window.page_label.mapTo(window, window.page_label.rect().topRight()).x()
     assert right <= window.width() - 6
+
+
+@pytest.mark.parametrize("code", language.LANGUAGES)
+def test_every_tool_is_in_sight_on_a_small_laptop(window, code):
+    """1366x768, less the bar of Windows and the title of the window."""
+    window.change_language(code)
+    settle()
+    window.resize(1366, 690)
+    window._use(paper())
+    window.a_select.trigger()
+    settle()
+    assert window.tool_panel.verticalScrollBar().maximum() == 0
+    assert all(b.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon for b in window.tool_panel.buttons)
+
+
+def test_the_tool_panel_starts_tools_and_leaves_a_full_screen(window, monkeypatch):
+    started = []
+    monkeypatch.setattr(files.Split, "run", lambda tool, win: started.append(tool.title))
+    window._use(paper())
+    settle()
+    button = next(b for b in window.tool_panel.buttons if b.defaultAction() is window.tool_actions[files.Split])
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert started == [files.Split.title]
+    window.full_screen()
+    settle()
+    assert not window.tool_panel.isVisible()
+    window.full_screen()
+    settle()
+    assert window.tool_panel.isVisible()
+
+
+def test_the_save_button_only_saves(window):
+    menu = window.tool_bar.widgetForAction(window.a_save).menu()
+    assert menu.actions() == [window.a_save, window.a_save_as]
 
 
 @pytest.mark.parametrize("size", SIZES)
