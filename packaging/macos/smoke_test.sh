@@ -29,11 +29,14 @@ running || { echo "the program stopped after opening a file"; exit 1; }
 osascript -e 'tell application id "com.pdfthai.editor" to quit' || true
 for _ in $(seq 20); do running || break; sleep 0.5; done
 if running; then echo "the program did not quit"; exit 1; fi
-defaults read com.pdfthai.PDFThai recent | tee "$out/recent.txt"
-python3 - "$out/recent.txt" <<'PY'
-import json, sys, unicodedata
-rows = json.loads(open(sys.argv[1], encoding="utf-8").read())
-assert "น้ำผู้ใหญ่" in unicodedata.normalize("NFC", rows[0][0]), rows
+defaults export com.pdfthai.PDFThai "$out/settings.plist"
+python3 - "$out/settings.plist" <<'PY'
+import json, plistlib, sys, unicodedata
+with open(sys.argv[1], "rb") as file:
+    recent = json.loads(plistlib.load(file)["recent"])
+newest = unicodedata.normalize("NFC", recent[0][0])
+print("last file opened:", newest)
+assert "น้ำผู้ใหญ่" in newest
 PY
 for log in "$HOME/Library/Application Support/PDFThai/PDFThai/error.log"; do
   if [ -e "$log" ]; then cat "$log"; exit 1; fi

@@ -61,7 +61,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.13"}
       - run: pip install -q pymupdf==1.28.2 PySide6-Essentials==6.9.3 uharfbuzz==0.57.0 fonttools==4.69.1 pytest pytest-xdist pypdfium2 pillow
-      - run: brew install -q poppler qpdf
+      - uses: mamba-org/setup-micromamba@v2  # Homebrew has no ready-made copies for Intel any more and compiles for ages
+        with: {environment-name: readers, create-args: "poppler qpdf", init-shell: none}
+      - run: |
+          mkdir "$RUNNER_TEMP/readers"
+          for tool in pdftotext pdftoppm qpdf; do ln -s "$MAMBA_ROOT_PREFIX/envs/readers/bin/$tool" "$RUNNER_TEMP/readers/"; done
+          echo "$RUNNER_TEMP/readers" >> "$GITHUB_PATH"
       - run: python -m pytest -q -n 3 tests
   smoke:
     needs: build
