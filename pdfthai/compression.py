@@ -29,8 +29,17 @@ def compressed(document, level: CompressionLevel) -> bytes:
     if not document.can_edit:
         raise NotAllowed(str(document.path))
     with document.copy() as pdf:
-        level.shrink_pictures(pdf)
-        return pdf.tobytes(garbage=4, deflate=True, deflate_images=True, deflate_fonts=True, use_objstms=1)
+        try:
+            level.shrink_pictures(pdf)
+            return _packed(pdf)
+        except Exception:  # a picture that MuPDF cannot rewrite; the rest can still be packed
+            pass
+    with document.copy() as pdf:
+        return _packed(pdf)
+
+
+def _packed(pdf) -> bytes:
+    return pdf.tobytes(garbage=4, deflate=True, deflate_images=True, deflate_fonts=True, use_objstms=1)
 
 
 def current_size(document) -> int:

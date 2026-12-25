@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 import pymupdf
 
 from . import thai
-from .document import _boxes, _drop_glyphs
+from .contentfilter import filter_page, prepare, tokens
+from .document import _boxes, _drop_glyphs, whole
 
 NAMED, NOTE, TEXT, PICTURE, SHAPE = "named", "note", "text", "picture", "shape"
 _WORD = re.compile(rb"watermark", re.I)
@@ -28,43 +29,13 @@ class Mark:
 
 # -- parts named as watermarks in the page's drawing ----------------------------
 
-_TOKEN = re.compile(rb"""
-    (?P<skip>[\s\x00]+|%[^\r\n]*) |
-    (?P<open><<|\[) | (?P<close>>>|\]) |
-    (?P<hex><[0-9A-Fa-f\s]*>) |
-    (?P<string>\() |
-    (?P<name>/[^\s\x00()<>\[\]{}/%]*) |
-    (?P<word>[^\s\x00()<>\[\]{}/%]+) |
-    (?P<other>.)""", re.X | re.S)
-
-
-def _tokens(data):
-    """Yield (kind, start, end) for a content stream."""
-    pos = 0
-    while pos < len(data):
-        m = _TOKEN.match(data, pos)
-        kind, start, pos = m.lastgroup, pos, m.end()
-        if kind == "skip":
-            continue
-        if kind == "string":
-            depth = 1
-            while pos < len(data) and depth:
-                c = data[pos]
-                pos += 2 if c == 0x5C else 1
-                depth += (c == 0x28) - (c == 0x29)
-        yield kind, start, pos
-        if kind == "word" and data[start:pos] == b"ID":  # the raw bytes of an inline picture
-            end = re.compile(rb"[\s\x00]EI(?=[\s\x00]|$)").search(data, pos)
-            pos = end.end() if end else len(data)
-
-
 def _named_sections(doc, page):
     """[(start, end), ...] of the marked sections that are watermarks, in the page's contents."""
     data = page.read_contents()
     if b"BDC" not in data:
         return data, []
     found, stack, args = [], [], []
-    for kind, a, b in _tokens(data):
+    for kind, a, b in tokens(data):
         if kind != "word" or data[a:b] in (b"true", b"false", b"null") or data[a:a + 1] in b"+-.0123456789":
             args.append((a, b))
             continue
@@ -112,7 +83,7 @@ def _plain(match):
 
 
 def _balanced(data):
-    words = [data[a:b] for kind, a, b in _tokens(data) if kind == "word"]
+    words = [data[a:b] for kind, a, b in tokens(data) if kind == "word"]
     return words.count(b"q") == words.count(b"Q") and words.count(b"BT") == words.count(b"ET")
 
 
@@ -129,6 +100,7 @@ def _cut_sections(doc, page):
     doc.update_object(xref, "<<>>")
     doc.update_stream(xref, b"\n".join(out), new=True)
     page.set_contents(xref)
+    prepare(doc, page)
     page.clean_contents()  # lets go of the pictures and fonts that only the watermark used
     return True
 
@@ -148,7 +120,7 @@ def find(document, progress=lambda done: True) -> list[Mark]:
         if _named_sections(doc, page)[1]:
             _add(marks, (NAMED,), "ลายน้ำที่ระบุไว้ในไฟล์", pno, True)
     if (NAMED,) in marks:  # look for the other kinds in what is left
-        clean = pymupdf.open("pdf", doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE))
+        clean = pymupdf.open("pdf", whole(doc))
         for pno in marks[(NAMED,)].places:
             _cut_sections(clean, clean[pno])
     loose = {}
@@ -367,6 +339,4 @@ def remove_from_page(doc, page, marks, pno):
     to_pdf = ~page.transformation_matrix
     pictures, shapes = ([pymupdf.Rect(r) * to_pdf for k, what in here if k == kind for r in what] for kind in (PICTURE, SHAPE))
     if pictures or shapes:
-        options = pymupdf._make_PdfFilterOptions(recurse=1, instance_forms=1, sanitize=1,
-                                                 sopts=_ShapeFilter(pictures, shapes))
-        pymupdf.mupdf.pdf_filter_page_contents(pymupdf._as_pdf_document(doc), pymupdf._as_pdf_page(page), options)
+        filter_page(doc, page, _ShapeFilter(pictures, shapes))

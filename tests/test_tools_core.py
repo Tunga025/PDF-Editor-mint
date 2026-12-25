@@ -140,3 +140,20 @@ def test_picture_is_placed_the_right_way_up(tmp_path, rotation):
     pix = page.get_pixmap()
     assert pix.pixel(int(seen.x0 + 8), int(seen.y0 + 8)) == (220, 0, 0)
     assert pix.pixel(int(seen.x1 - 8), int(seen.y1 - 8)) == (0, 0, 200)
+
+
+def test_a_damaged_part_that_nothing_uses_does_not_stop_the_work(tmp_path):
+    pages(tmp_path, 2)
+    data = (tmp_path / "เอกสาร.pdf").read_bytes()
+    at = data.rindex(b"xref\n0 ")
+    (tmp_path / "d.pdf").write_bytes(data[:at] + b"90 0 obj\n<</A [1 2 /B >>\nendobj\n" + data[at:])
+    document = Document(CAT, tmp_path / "d.pdf")
+    document.add_watermark(STAMPS["text"](), [0])
+    document.undo()
+    assert document.page_count == 2 and compression.compressed(document, compression.LEVELS[1])
+
+
+def test_errors_for_programmers_become_plain_words():
+    from pdfthai.messages import explained
+    assert "เสียหาย" in explained("<pymupdf.mupdf.FzErrorSyntax; proxy of <Swig Object>")
+    assert explained(ValueError("ไฟล์นี้ไม่มีหน้าเลย")) == "ไฟล์นี้ไม่มีหน้าเลย"

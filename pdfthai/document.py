@@ -9,6 +9,7 @@ from pathlib import Path
 import pymupdf
 
 from . import thai
+from .contentfilter import differs_outside, filter_page, prepare
 from .reader import PageText, search_pattern
 from .writer import Run, measure, wrap, write_lines
 
@@ -59,7 +60,18 @@ def open_pdf(path, password=None) -> pymupdf.Document:
     if doc.needs_pass and not (password and doc.authenticate(password)):
         doc.close()
         raise PasswordNeeded(path.name)
+    if not doc.page_count:
+        doc.close()
+        raise ValueError("ไฟล์นี้ไม่มีหน้าเลย")
     return doc
+
+
+def whole(doc) -> bytes:
+    """Everything in doc as a file. Damaged parts that nothing uses are left out when they stand in the way."""
+    try:
+        return doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE)
+    except Exception:  # MuPDF has many kinds of errors for damaged files
+        return doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE, garbage=1)
 
 
 def open_source(path, password=None):
@@ -152,6 +164,7 @@ class Document:
         self._saved = self._stamp = 0
         self._next = 1
         self._cache = {}
+        self._warning = None
 
     # -- change tracking -------------------------------------------------
 
@@ -168,7 +181,7 @@ class Document:
         return bool(self._redo)
 
     def _snapshot(self):
-        return self._stamp, self.doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE)
+        return self._stamp, whole(self.doc)
 
     def _restore(self, snap):
         self._stamp, data = snap
@@ -209,7 +222,7 @@ class Document:
 
     def copy(self) -> pymupdf.Document:
         """A separate PDF to work on; this document does not change."""
-        return pymupdf.open("pdf", self.doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE))
+        return pymupdf.open("pdf", whole(self.doc))
 
     @contextmanager
     def single_page(self, pno):
@@ -248,6 +261,11 @@ class Document:
             if rotation:
                 page.set_rotation(rotation)
 
+    def check_pages(self):
+        """Raise an error now when a page cannot be read, before the document is shown."""
+        for number in range(self.page_count):
+            self.geometry(number)
+
     def geometry(self, pno):
         """(width, height, rotation) with width and height before rotation."""
         with self._flat(pno) as page:
@@ -279,7 +297,8 @@ class Document:
 
     def _read_lines(self, pno):
         with self._flat(pno) as page:
-            data = page.get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE, clip=pymupdf.INFINITE_RECT())
+            # Only the page's own drawing: the text of form fields and notes is not part of it.
+            data = _drawn_text(page).extractRAWDICT()
         spaced = _has_spaces(data)
         rows = []
         for bno, block in enumerate(data["blocks"]):
@@ -486,6 +505,20 @@ class Document:
         self.set_text(pno, item, item.paragraphs, origin, direction, item.width, item.leading, item.indent, target)
 
     def _remove(self, pno, item):
+        """Take the text of item off the page, and note when that changed anything else."""
+        before = self.render(pno, 1.0)
+        self._remove_glyphs(pno, item)
+        areas = [pymupdf.Rect(r) for s in item.strips for r in s.areas()] + [pymupdf.Rect(item.bbox)]
+        box = (min(r.x0 for r in areas) - 3, min(r.y0 for r in areas) - 3, max(r.x1 for r in areas) + 3, max(r.y1 for r in areas) + 3)
+        if differs_outside(before, self.render(pno, 1.0), box):
+            self._warning = "ส่วนอื่นของหน้านี้อาจเปลี่ยนไปด้วย ตรวจดูก่อนบันทึก"
+
+    def take_warning(self) -> str | None:
+        """Something the person should know about the last change, told once."""
+        warning, self._warning = self._warning, None
+        return warning
+
+    def _remove_glyphs(self, pno, item):
         with self._flat(pno) as page:
             if not _drop_glyphs(self.doc, page, item.strips):
                 # Drawn in a way that the glyphs could not be told apart: clear the places instead.
@@ -525,6 +558,7 @@ class Document:
                 page.delete_widget(field_)
             for note in [a for a in page.annots() if inside(a.rect)]:
                 page.delete_annot(note)
+            prepare(self.doc, page)
             page.add_redact_annot(area, fill=color, cross_out=False)
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
                                   graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
@@ -697,19 +731,30 @@ class _GlyphFilter(pymupdf.mupdf.PdfSanitizeFilterOptions2):
         return 1
 
 
+def _drawn_text(page) -> pymupdf.TextPage:
+    """The text of the page's drawing, also what runs off the paper."""
+    mupdf = pymupdf.mupdf
+    text = mupdf.FzStextPage(mupdf.FzRect(mupdf.FzRect.Fixed_INFINITE))
+    device = mupdf.fz_new_stext_device(text, mupdf.FzStextOptions(pymupdf.TEXT_PRESERVE_WHITESPACE))
+    mupdf.fz_run_page_contents(page.this if isinstance(page.this, mupdf.FzPage) else page.this.super(), device,
+                               mupdf.FzMatrix(), mupdf.FzCookie())
+    mupdf.fz_close_device(device)
+    return pymupdf.TextPage(text)
+
+
 def _drop_glyphs(doc, page, strips) -> bool:
     """Remove exactly the glyphs of strips. False when they were not found.
 
     Unlike redaction this spares other text that crosses them, such as a watermark.
     """
     chosen = _GlyphFilter(strips, page.transformation_matrix)
-    options = pymupdf._make_PdfFilterOptions(recurse=1, instance_forms=1, sanitize=1, sopts=chosen)
-    pymupdf.mupdf.pdf_filter_page_contents(pymupdf._as_pdf_document(doc), pymupdf._as_pdf_page(page), options)
+    filter_page(doc, page, chosen)
     return chosen.dropped >= 0.4 * sum(len(s.origins) for s in strips)
 
 
 def _redact(page, areas, fill=False, **what):
     """Apply redactions but keep the links, which MuPDF would remove as well."""
+    prepare(page.parent, page)
     links = page.get_links()
     for r in areas:
         page.add_redact_annot(pymupdf.Rect(r), fill=fill, cross_out=False)

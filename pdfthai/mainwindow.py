@@ -443,6 +443,7 @@ class MainWindow(QMainWindow):
             if not ok:
                 return
             document = Document(self.cat, path, password)
+            document.check_pages()
         except Exception as error:
             show_error(self, "เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหายหรือไม่ใช่ PDF", error)
             return

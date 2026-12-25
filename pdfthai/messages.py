@@ -31,12 +31,20 @@ def ask_password(parent, path):
                 return False, None
 
 
+def explained(error) -> str:
+    """The words of an error, or plain ones where it only has words for programmers."""
+    words = str(error)
+    if "Swig Object" in words or "FzError" in words:
+        return "ไฟล์มีส่วนที่เสียหายหรือไม่เป็นไปตามมาตรฐาน PDF"
+    return words
+
+
 def show_error(parent, title, error):
     text = title
     if isinstance(error, PermissionError):
         text += "\nไฟล์อาจเปิดอยู่ในโปรแกรมอื่น หรือไม่มีสิทธิ์เขียนในโฟลเดอร์นี้"
     box = QMessageBox(QMessageBox.Icon.Warning, NAME, text, parent=parent)
-    box.setInformativeText(str(error))
+    box.setInformativeText(explained(error))
     box.exec()
 
 

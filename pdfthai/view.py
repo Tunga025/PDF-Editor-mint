@@ -7,6 +7,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QImage, QKeySeq
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
                                QGraphicsTextItem, QGraphicsView)
 
+from .messages import UNDO_HINT
 from .placement import Placement
 from .signature import png_bytes
 from .system import SYSTEM
@@ -748,7 +749,8 @@ class PdfView(QGraphicsView):
             self.failed.emit(str(error))
             return False
         self.show_document(self.document, True)
-        self.edited.emit(message)
+        warning = self.document.take_warning()
+        self.edited.emit(f"{warning} {UNDO_HINT}" if warning else message)
         return True
 
     def _rewrite(self, number, item, paragraphs, origin):
