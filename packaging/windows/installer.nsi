@@ -514,6 +514,7 @@ Section
 SectionEnd
 
 Section "Uninstall"
+  SetAutoClose true  ; goes on to the last page; AutoCloseWindow only counts for the installer
   Call un.WaitClosed
   !insertmacro PERCENT "un." 95
   !insertmacro REMOVE_FILES "un."
