@@ -102,6 +102,18 @@ def choose(win, text):
     return item
 
 
+def replace_in_table(win, old, new):
+    """Since 1.3.0 a click in a table opens the cell; before, it chose the word."""
+    item = word(win, old)
+    click(win, *middle(item))
+    if not win.view.editor:
+        return type_over(win, new)
+    QTest.keyClick(win.focusWidget(), Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    win.view.editor.insert_plain(new)
+    win.done.click()
+    pump()
+
+
 def type_over(win, new):
     """The first letter goes to the page, the rest to the editor that it opens, as with a keyboard."""
     QApplication.sendEvent(win.view, QKeyEvent(QEvent.Type.KeyPress, 0, Qt.KeyboardModifier.NoModifier, new[0]))
@@ -197,7 +209,7 @@ def rules(win):
 def test_in_table(words, cat, tmp_path):
     show(words, write(cat, tmp_path / "a.pdf", TABLE, grid))
     before, others = rules(words), {i.text: i.bbox for i in items(words) if i.text != "120.00"}
-    replace(words, "120.00", "985.75")
+    replace_in_table(words, "120.00", "985.75")
     assert rules(words) == before
     assert {i.text: i.bbox for i in items(words) if i.text != "985.75"} == others
 
@@ -227,8 +239,11 @@ def test_covered(words, cat, tmp_path, monkeypatch):
 def test_too_long(words, cat, tmp_path):
     show(words, write(cat, tmp_path / "a.pdf", TABLE, grid))
     beside = word(words, "ขาว").bbox
-    replace(words, "120.00", "หนึ่งร้อยยี่สิบบาทถ้วนรวมภาษีมูลค่าเพิ่ม")
-    assert "ยาวกว่าที่ว่าง" in words.statusBar().currentMessage()
+    replace_in_table(words, "120.00", "หนึ่งร้อยยี่สิบบาทถ้วนรวมภาษีมูลค่าเพิ่ม")
+    if hasattr(words.document, "cell_at"):  # since 1.3.0 the text is fitted into its cell
+        assert not any(i.bbox[2] > beside[0] and i.bbox[0] < beside[0] for i in items(words) if i.origin[1] < beside[3] and i.origin[1] > beside[1])
+    else:
+        assert "ยาวกว่าที่ว่าง" in words.statusBar().currentMessage()
     assert word(words, "ขาว").bbox == beside
 
 
@@ -243,7 +258,7 @@ def test_scan_words(words, cat, tmp_path):
 def test_scan_table(words, cat, tmp_path):
     show_scan(words, photograph(write(cat, tmp_path / "a.pdf", TABLE, grid), tmp_path / "s.pdf"))
     before = [pixels(words.document, scale=2, clip=box) for box in RULES]
-    replace(words, "120.00", "985.75")
+    replace_in_table(words, "120.00", "985.75")
     assert any(i.text == "985.75" for i in items(words))
     after = [pixels(words.document, scale=2, clip=box) for box in RULES]
     assert max(lost_ink(a, b) for a, b in zip(before, after)) == 0

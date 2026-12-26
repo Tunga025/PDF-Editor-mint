@@ -150,7 +150,12 @@ def test_table_lines(win, raw, tmp_path):
     for text in ("ปู่ฎีกา", "น้ำทิพย์", "กู้ยืม"):
         click(win, *middle(win, text))
         pump()
-        QTest.keyClick(win.view, Qt.Key.Key_Delete)
+        if win.view.editor:  # since 1.3.0 a click in a table opens the cell
+            QTest.keyClick(win.focusWidget(), Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClick(win.focusWidget(), Qt.Key.Key_Delete)
+            QTest.keyClick(win.focusWidget(), Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+        else:
+            QTest.keyClick(win.view, Qt.Key.Key_Delete)
         pump()
     assert not win.document.text_items(0)
     assert differing(seen(saved(win, tmp_path), 0), seen(raw("only.pdf", only_lines), 0)) == 0
