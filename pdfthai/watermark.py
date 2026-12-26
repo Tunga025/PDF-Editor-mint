@@ -302,13 +302,6 @@ def _over(box, boxes):
                and min(box.y1, b.y1) - max(box.y0, b.y0) > 0.3 * min(b.width, b.height) for b in boxes)
 
 
-def is_scan(document, pno) -> bool:
-    """Whether the page is one large picture, in which a watermark cannot be told apart."""
-    page = document.doc[pno]
-    sheet = page.rect
-    return any(abs(pymupdf.Rect(i["bbox"]) * page.rotation_matrix & sheet) > 0.7 * abs(sheet) for i in page.get_image_info())
-
-
 # -- removing -------------------------------------------------------------------
 
 

@@ -174,6 +174,20 @@ def measure(cat, runs) -> float:
     return shape(cat, runs)[1]
 
 
+def ink(cat, runs) -> tuple[float, float]:
+    """How far the drawn letters of a line reach above and below its baseline, in points."""
+    above = below = 0.0
+    for part in shape(cat, runs)[0]:
+        font, upem = fonts.hb_font(part.face.path, part.face.index)
+        k = part.size / upem
+        for glyph in part.glyphs:
+            box = font.get_glyph_extents(glyph.gid)
+            if box and box.height:
+                above = max(above, glyph.y + box.y_bearing * k)
+                below = max(below, -glyph.y - (box.y_bearing + box.height) * k)
+    return above, below
+
+
 def wrap(cat, runs: list[Run], width: float, indent: float = 0.0) -> list[list[Run]]:
     """Break one paragraph into lines no wider than width, at Thai word boundaries.
 

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QMessageBox
 from pdfthai import updater as ui_updater
 from pdfthai import updates
 from pdfthai.system import SYSTEM
-from test_ui import qt, win  # noqa: F401
+from test_ui import click, qt, win  # noqa: F401
 
 FILE = b"the new program" * 9000
 
@@ -54,7 +54,7 @@ def test_nonsense_is_refused(text):
         updates.read_release(text)
 
 
-@pytest.mark.parametrize("version, newer", (("1.2.10", True), ("99.0", True), ("1.2.4", False), (updates.VERSION, False), ("1.0.9", False)))
+@pytest.mark.parametrize("version, newer", (("1.10.0", True), ("99.0", True), ("1.2.4", False), (updates.VERSION, False), ("1.0.9", False)))
 def test_versions_are_compared_as_numbers(version, newer):
     assert updates.read_release(json.dumps(announced(version=version))).is_newer == newer
 
@@ -104,11 +104,49 @@ def test_offer_and_install(win, server, told, installed):  # noqa: F811
     assert installed == [FILE] and not win.isVisible() and not told
 
 
-def test_later(win, server):  # noqa: F811
+def test_later_leaves_a_reminder(win, server, told, installed):  # noqa: F811
     win.updater.look()
     wait(win.updater._bar.isVisible)
     win.updater._bar.later.click()
+    assert not win.updater._bar.isVisible() and win.updater._reminder.isVisible()
+    win.updater._look()  # the same version, hours later
+    wait(lambda: not win.updater._busy)
     assert not win.updater._bar.isVisible()
+    win.updater._reminder.click()
+    assert installed == [FILE]
+
+
+def test_a_version_that_comes_out_in_the_meantime_is_told(win, server):  # noqa: F811
+    server[SYSTEM.update_manifest] = json.dumps(announced(version=updates.VERSION)).encode()
+    win.updater.look()
+    wait(lambda: not win.updater._busy)
+    assert not win.updater._bar.isVisible() and win.updater._again.isActive()
+    for version in ("9.0.0", "9.0.1"):  # also the one after a version that was put off
+        server[SYSTEM.update_manifest] = json.dumps(announced(version=version)).encode()
+        win.updater._again.timeout.emit()
+        wait(win.updater._bar.isVisible)
+        assert version in win.updater._bar._title.text()
+        win.updater._bar.later.click()
+
+
+def test_typing_is_not_disturbed(win, server, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ui_updater, "WAIT_FOR_TYPING", 50)
+    click(win, 70, 95)
+    win.view.edit_selection()
+    win.view.editor.insert_plain("พิมพ์อยู่")
+    win.updater.look()
+    wait(lambda: not win.updater._busy)
+    QTest.qWait(200)
+    assert not win.updater._bar.isVisible() and win.view.editor
+    win.view.commit()
+    wait(win.updater._bar.isVisible)
+    assert win.document.dirty
+
+
+@pytest.mark.parametrize("news, shown", (({"th": "พิมพ์ในตารางได้", "en": "Type in tables"}, "พิมพ์ในตารางได้"), ({"en": "Type in tables"}, "Type in tables"),
+                                         (None, ""), ("text", ""), ({"th": 5}, ""), ({"th": "ก" * 999}, "ก" * 200), ({"th": "a\n b"}, "a b")))
+def test_what_is_new(news, shown):
+    assert updates.read_release(json.dumps(announced(news=news))).news_in("th") == shown
 
 
 def test_offer_stays_when_the_language_changes(win, server, qt):  # noqa: F811

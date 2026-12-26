@@ -44,7 +44,7 @@ def pytest_sessionfinish(session):
 @pytest.fixture(scope="session")
 def qt(tmp_path_factory):
     QSettings.setPath(QSettings.Format.NativeFormat, QSettings.Scope.UserScope, str(tmp_path_factory.mktemp("s")))
-    QApplication.setOrganizationName("PDFThaiSdet")
+    QApplication.setOrganizationName(f"PDFThaiSdet{os.getpid()}")  # macOS keeps one file for all
     a = QApplication.instance() or QApplication([])
     from PySide6.QtGui import QFontDatabase
     from pdfthai import theme

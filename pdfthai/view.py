@@ -2,198 +2,25 @@
 import math
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QGuiApplication, QImage, QKeySequence, QPainter, QPen, QPixmap,
-                           QTextBlockFormat, QTextCharFormat, QTextCursor, QTransform)
-from PySide6.QtWidgets import (QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene,
-                               QGraphicsTextItem, QGraphicsView)
+from PySide6.QtGui import QBrush, QColor, QGuiApplication, QImage, QKeySequence, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene, QGraphicsView
 
+from .editor import ACCENT, LINE_EDGE, WORD_EDGE, CellEditor, Editor
 from .language import tr
 from .messages import undo_hint
 from .placement import Placement
+from .scans import is_scan
 from .signature import png_bytes
 from .system import SYSTEM
+from .tables import Cell
 from .textitem import Unit
-from .watermark import is_scan
 from .writer import Run, measure, missing_glyphs
 
-WORD_EDGE = 1.5   # the frame around a word being typed, in points; lines have LINE_EDGE
-LINE_EDGE = 4
 NEAR = 4   # how far beside a text a click still means it, in points
 READING_ZOOM = 1.25  # a good size for reading
 GAP = 18
 READ, SELECT, TEXT, MARK = "read", "select", "text", "highlight"
 COPY_BLUE, FOUND, FOUND_NOW = QColor("#b5d3f2"), QColor("#ffe69a"), QColor("#ffb45c")
-ACCENT = QColor("#2b3fae")
-FINE = 20       # text is laid out this much larger and scaled down, for exact sizes
-FAMILY, BOLD, ITALIC, SIZE = (QTextCharFormat.Property.UserProperty + i for i in range(1, 5))
-
-_registered = {}
-
-
-def screen_font(cat, family, bold, italic, size) -> QFont:
-    face = cat.face(family, bold, italic)
-    if face.path not in _registered:
-        fid = QFontDatabase.addApplicationFont(face.path)
-        names = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
-        _registered[face.path] = names[min(face.index, len(names) - 1)] if names else family
-    font = QFont([_registered[face.path], "Sarabun", "Tahoma"])
-    font.setPixelSize(max(1, round(size * FINE)))
-    font.setBold(bold)
-    font.setItalic(italic)
-    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
-    return font
-
-
-def font_sample(cat, family) -> tuple[str, QFont]:
-    """A few words to show what a font looks like."""
-    words = "สวัสดี กขค 123" if cat.face(family).thai else "Abc 123"
-    return words, screen_font(cat, family, False, False, 1)
-
-
-def char_format(cat, run: Run) -> QTextCharFormat:
-    f = QTextCharFormat()
-    f.setFont(screen_font(cat, run.family, run.bold, run.italic, run.size))
-    f.setForeground(QBrush(QColor.fromRgbF(*run.color)))
-    f.setProperty(FAMILY, run.family)
-    f.setProperty(BOLD, run.bold)
-    f.setProperty(ITALIC, run.italic)
-    f.setProperty(SIZE, float(run.size))
-    return f
-
-
-def format_run(f: QTextCharFormat, text: str) -> Run:
-    c = f.foreground().color()
-    return Run(text, f.property(FAMILY) or "Sarabun", float(f.property(SIZE) or 16),
-               (c.redF(), c.greenF(), c.blueF()), bool(f.property(BOLD)), bool(f.property(ITALIC)))
-
-
-class Editor(QGraphicsTextItem):
-    """The box the person types in. It sits on the page exactly over the text."""
-    finished = Signal(bool)
-    moved = Signal()
-
-    def __init__(self, cat, paragraphs, style, origin, direction, width, leading, indent, background, edge=LINE_EDGE):
-        super().__init__()
-        self.edge = edge
-        self.cat, self.origin, self.direction, self.wrap = cat, origin, direction, width
-        self.leading, self.indent, self.background = leading, indent, background
-        self._done = False
-        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
-        doc = self.document()
-        doc.setDocumentMargin(0)
-        cursor = QTextCursor(doc)
-        cursor.beginEditBlock()
-        block = QTextBlockFormat()
-        if leading:
-            block.setLineHeight(leading * FINE, QTextBlockFormat.LineHeightTypes.FixedHeight.value)
-        for i, runs in enumerate(paragraphs or [[]]):
-            first = QTextBlockFormat(block)
-            first.setTextIndent(indent * FINE if i == 0 else 0)
-            if i:
-                cursor.insertBlock(first)
-            else:
-                cursor.setBlockFormat(first)
-            cursor.setBlockCharFormat(char_format(cat, runs[0] if runs else style))
-            for r in runs:
-                cursor.insertText(r.text, char_format(cat, r))
-        cursor.endEditBlock()
-        doc.clearUndoRedoStacks()
-        self.setTextWidth(width * FINE if width else -1)
-        cursor = QTextCursor(doc)
-        if not any(runs for runs in paragraphs or []):
-            cursor.setCharFormat(char_format(cat, style))
-        cursor.movePosition(QTextCursor.MoveOperation.End)
-        self.setTextCursor(cursor)
-        self._place()
-        doc.contentsChanged.connect(self._place)
-        self.initial = self.content()
-
-    def _place(self):
-        """Keep the first baseline at origin whatever the font size is."""
-        layout = self.document().firstBlock().layout()
-        base = layout.position().y() + (layout.lineAt(0).y() + layout.lineAt(0).ascent() if layout.lineCount() else 0)
-        dx, dy = self.direction
-        t = QTransform(dx, dy, -dy, dx, self.origin[0], self.origin[1])
-        t.scale(1 / FINE, 1 / FINE)
-        t.translate(0, -base)
-        self.setTransform(t)
-
-    def content(self) -> list:
-        out = []
-        block = self.document().begin()
-        while block.isValid():
-            runs = []
-            it = block.begin()
-            while not it.atEnd():
-                frag = it.fragment()
-                if frag.isValid():
-                    runs.append(format_run(frag.charFormat(), frag.text().replace("\u2028", " ")))
-                it += 1
-            out.append(runs)
-            block = block.next()
-        while len(out) > 1 and not any(r.text.strip() for r in out[-1]):
-            out.pop()
-        return out
-
-    def style(self) -> Run:
-        cursor = self.textCursor()
-        return format_run(cursor.charFormat(), "")
-
-    def apply(self, **change):
-        """Restyle the selected text, or everything when nothing is selected."""
-        cursor = self.textCursor()
-        whole = not cursor.hasSelection()
-        spot = QTextCursor(cursor)
-        work = QTextCursor(self.document())
-        a, b = (0, self.document().characterCount() - 1) if whole else (cursor.selectionStart(), cursor.selectionEnd())
-        work.beginEditBlock()
-        from dataclasses import replace
-        for pos in range(a, b):
-            work.setPosition(pos)
-            work.setPosition(pos + 1, QTextCursor.MoveMode.KeepAnchor)
-            work.setCharFormat(char_format(self.cat, replace(format_run(work.charFormat(), ""), **change)))
-        work.endEditBlock()
-        new = char_format(self.cat, replace(format_run(spot.charFormat(), ""), **change))
-        spot.setCharFormat(new)
-        self.setTextCursor(spot)
-        self._place()
-        self.setFocus()
-
-    def boundingRect(self):
-        return super().boundingRect().adjusted(-self.edge * FINE, -self.edge * FINE / 2, self.edge * FINE, self.edge * FINE / 2)
-
-    def paint(self, painter, option, widget=None):
-        r = self.boundingRect()
-        painter.fillRect(r, self.background)
-        pen = QPen(ACCENT, 0)
-        pen.setCosmetic(True)
-        painter.setPen(pen)
-        painter.drawRect(r)
-        option.state &= ~option.state.State_HasFocus
-        super().paint(painter, option, widget)
-
-    def finish(self, keep):
-        if not self._done:
-            self._done = True
-            self.finished.emit(keep)
-
-    def insert_plain(self, text):
-        cursor = self.textCursor()
-        cursor.insertText(text.replace("\r\n", "\n"), cursor.charFormat())
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
-            self.finish(False)
-        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.finish(True)
-        elif event.matches(QKeySequence.StandardKey.Paste):
-            # Plain text only: text copied from the web would bring foreign fonts along.
-            self.insert_plain(QGuiApplication.clipboard().text())
-        else:
-            super().keyPressEvent(event)
-
-    def dropEvent(self, event):
-        event.ignore()
 
 
 class PageItem(QGraphicsObject):
@@ -242,7 +69,9 @@ class PageItem(QGraphicsObject):
         if self.hover and self.view.mode == SELECT:
             painter.setPen(QPen(QColor("#7f8ed8"), 0))
             painter.setBrush(QColor(127, 142, 216, 30))
-            painter.drawRect(QRectF(*_xywh(self.hover.bbox)).adjusted(-2, -1, 2, 1))
+            is_cell = isinstance(self.hover, Cell)
+            box = QRectF(*_xywh(self.hover if is_cell else self.hover.bbox))
+            painter.drawRect(box if is_cell else box.adjusted(-2, -1, 2, 1))
         sel = self.view.selection
         if sel and sel[0] == self.number:
             painter.setPen(QPen(ACCENT, 0))
@@ -309,11 +138,13 @@ class PageItem(QGraphicsObject):
             return
         self.setToolTip("")
         if self.view.mode == SELECT and not self.view.editor:
-            found = self.text_at(event.pos())
+            cell = self.view.cell_under(self, event.pos())
+            found = cell or self.text_at(event.pos())
             if found is not self.hover:
                 self.hover = found
                 self.update()
-            self.setCursor(Qt.CursorShape.PointingHandCursor if found else Qt.CursorShape.ArrowCursor)
+            self.setCursor(Qt.CursorShape.IBeamCursor if cell else
+                           Qt.CursorShape.PointingHandCursor if found else Qt.CursorShape.ArrowCursor)
         else:
             on_highlight = self.view.mode == MARK and self.highlight_at(event.pos())
             self.setCursor(Qt.CursorShape.PointingHandCursor if on_highlight else
@@ -379,6 +210,7 @@ class PdfView(QGraphicsView):
         self.zoom, self._current = 1.0, 0
         self.fit, self._fitted_size = None, None  # the name of the method that chose the zoom, if one did
         self._queue, self._drag = [], None
+        self._cell_click = None         # (page, place) while the mouse is down in a cell of a table
         self._again = False  # the text just clicked was chosen before
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._render_next)
@@ -636,9 +468,11 @@ class PdfView(QGraphicsView):
             found = page.text_at(here)
             self._again = bool(found and self.selection and self.selection[0] == page.number and found.is_same(self.selection[1]))
             self.select((page.number, found) if found else None)
+            self._cell_click = self.cell_under(page, here) and (page, here)
             if found:
                 self._drag = (page, here, None)
-            self._ask_about(page, found, here)
+            if not self._cell_click:
+                self._ask_about(page, found, here)
 
     def _ask_about(self, page, found, here):
         """After a click on something that is not text for the file, find out what it is."""
@@ -704,6 +538,11 @@ class PdfView(QGraphicsView):
                 self.linkClicked.emit(link[2])
             elif link:
                 self.go_to(link[1])
+            return
+        clicked, self._cell_click = self._cell_click, None
+        if clicked and not (self._drag and self._drag[2]):
+            self._drag = None
+            self.edit_cell(*clicked)
             return
         if not self._drag:
             return super().mouseReleaseEvent(event)
@@ -1020,10 +859,70 @@ class PdfView(QGraphicsView):
         self._open_editor(page, None, [], self.new_style, (pos.x(), pos.y()), direction, 0, 0, 0,
                           QColor(255, 255, 255, 215))
 
+    # -- typing in the cells of a table ----------------------------------
+
+    def cell_under(self, page, pos):
+        """The cell of a table to type in at a place of a page. None where a click chooses words."""
+        found = self.document.cell_at(page.number, (pos.x(), pos.y()))
+        return found[1] if found and self._text_of(page, *found) else None
+
+    def _text_of(self, page, table, cell):
+        return self.document.cell_text(page.number, table, cell, self.new_style)
+
+    def edit_cell(self, page, pos):
+        """Start typing in a cell, with the cursor where the person clicked."""
+        table, cell = self.document.cell_at(page.number, (pos.x(), pos.y()))
+        self._type_in(page, table, cell)
+        self.editor.put_cursor_at(pos)
+
+    def _type_in(self, page, table, cell):
+        text = self._text_of(page, table, cell)
+        self.select(None)
+        editor = CellEditor(self.cat, text, QColor(*self.document.background(page.number, cell.inside(), away=0)))
+        editor.table, editor.page, editor.item = table, page, None
+        editor.stepped.connect(lambda step: getattr(self, step)())
+        self._show_editor(editor)
+        self.ensureVisible(page.mapRectToScene(QRectF(*_xywh(cell))), 20, 20)
+
+    def to_next_cell(self):
+        self._step(self.editor.table.beside(self.editor.text.cell, 1), tr("นี่คือเซลล์สุดท้ายของตาราง"))
+
+    def to_cell_before(self):
+        self._step(self.editor.table.beside(self.editor.text.cell, -1), tr("นี่คือเซลล์แรกของตาราง"))
+
+    def to_cell_below(self):
+        self._step(self.editor.table.below(self.editor.text.cell), tr("นี่คือแถวสุดท้ายของตาราง"))
+
+    def _step(self, cell, at_the_end):
+        """Keep what was typed and go to another cell. Without one the table ends here, and at_the_end is shown."""
+        number = self.editor.page.number
+        self.commit()
+        if cell is None:
+            self.edited.emit(at_the_end)
+            return
+        found = self.document.cell_at(number, ((cell.x0 + cell.x1) / 2, (cell.y0 + cell.y1) / 2))
+        if found and self._text_of(self.pages[number], *found):
+            self._type_in(self.pages[number], *found)
+
+    def _keep_cell(self, editor, content):
+        """Write what was typed in a cell into the PDF."""
+        page, text = editor.page, editor.text
+        lacking = missing_glyphs(self.cat, [run for runs in content for run in runs])
+        message = tr("แก้ไขเซลล์แล้ว")
+        if lacking:
+            message = self._lacking_message(lacking)
+        elif text.becomes_tiny(self.cat, content):
+            message = tr("ข้อความยาวเกินช่อง ตัวอักษรจึงเล็กลงมาก ลองใช้ข้อความที่สั้นกว่านี้")
+        self._run(lambda: self.document.set_cell(page.number, text, content), message)
+
     def _open_editor(self, page, item, paragraphs, style, origin, direction, width, leading, indent, background):
-        self.editor = Editor(self.cat, paragraphs, style, origin, direction, width, leading, indent, background,
-                             WORD_EDGE if item and item.unit == Unit.WORD else LINE_EDGE)
-        self.editor.page, self.editor.item = page, item
+        editor = Editor(self.cat, paragraphs, style, origin, direction, width, leading, indent, background,
+                        WORD_EDGE if item and item.unit == Unit.WORD else LINE_EDGE)
+        editor.page, editor.item = page, item
+        self._show_editor(editor)
+
+    def _show_editor(self, editor):
+        self.editor, page = editor, editor.page
         self.editor.setParentItem(page)
         self.editor.finished.connect(self._editor_done)
         self.setFocus()
@@ -1134,7 +1033,10 @@ class PdfView(QGraphicsView):
         ed.deleteLater()
         self.editingChanged.emit(False)
         blank = not any(r.text.strip() for p in content for r in p)
-        if not keep or (blank and item is None) or (item is not None and content == ed.initial):
+        if isinstance(ed, CellEditor):
+            if keep and content != ed.initial:
+                self._keep_cell(ed, content)
+        elif not keep or (blank and item is None) or (item is not None and content == ed.initial):
             self.select(self.selection if keep else None)
         elif blank:
             self._run(lambda: self.document.delete_text(page.number, item), tr("ลบข้อความแล้ว"))
@@ -1148,9 +1050,13 @@ class PdfView(QGraphicsView):
                     message = tr("ข้อความยาวเกินขอบหน้า ลองเลือกแบบทั้งย่อหน้า หรือกด Enter เพื่อขึ้นบรรทัดใหม่")
             lacking = missing_glyphs(self.cat, [r for p in content for r in p])
             if lacking:
-                message = tr("ไม่มีฟอนต์ในเครื่องที่แสดง {} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด {} เพื่อเอาคืน", ' '.join(lacking[:8]), SYSTEM.undo_key)
+                message = self._lacking_message(lacking)
             self._run(lambda: self.document.set_text(page.number, item, content, ed.origin, ed.direction,
                                                      width, ed.leading or None, ed.indent), message)
+
+    @staticmethod
+    def _lacking_message(lacking) -> str:
+        return tr("ไม่มีฟอนต์ในเครื่องที่แสดง {} ได้ จะเห็นเป็นช่องสี่เหลี่ยม กด {} เพื่อเอาคืน", ' '.join(lacking[:8]), SYSTEM.undo_key)
 
     @staticmethod
     def _room(page, origin, direction):

@@ -6,6 +6,7 @@ from ..system import SYSTEM
 from .. import watermark
 from ..messages import NAME, undo_hint, ProgressWindow
 from ..pagescope import PageScope
+from ..scans import is_scan
 from ..signature import SignatureDialog
 from ..stampdialog import StampDialog
 from ..tooldialog import ToolDialog
@@ -130,7 +131,7 @@ class RemoveWatermark(Tool):
 
     @staticmethod
     def _nothing_found(document, page_number):
-        if watermark.is_scan(document, page_number):
+        if is_scan(document, page_number):
             return (tr("หน้านี้เป็นภาพสแกน ถ้ามีลายน้ำ ลายน้ำเป็นภาพเดียวกับเนื้อหา จึงแยกออกมาลบไม่ได้"))
         return (tr("ไม่พบลายน้ำที่แยกออกจากเนื้อหาได้\n"
                    "ถ้ายังเห็นอยู่ ลองคลิกเลือกในโหมด แก้ไขข้อความ แล้วกด Delete"))

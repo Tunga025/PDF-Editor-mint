@@ -98,6 +98,9 @@ QFrame#panelLine { background: LINE; border: 0; }
 QWidget#toolPanelBody QToolButton:hover { background: #dfe8e4; }
 QLabel#panelHeading { font-size: 9pt; font-weight: 600; color: SOFT; padding: 6px 8px 2px 8px; }
 
+QWidget#update { background: WASH; border-bottom: 2px solid BLUE; }
+QWidget#update QLabel#title { color: BLUE; font-size: 12pt; font-weight: 600; }
+QPushButton#reminder { background: WASH; border-color: BLUE; color: BLUE; padding: 2px 10px; }
 QWidget#findbar { background: #ffffff; border-bottom: 1px solid LINE; }
 QTableWidget { background: #ffffff; border: 1px solid LINE; border-radius: 4px; gridline-color: #e9edeb;
   selection-background-color: WASH; selection-color: INK; }

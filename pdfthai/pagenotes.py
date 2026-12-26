@@ -56,6 +56,14 @@ def with_what_lies_below(page, xref) -> list:
     return out
 
 
+def in_box(page, box) -> list:
+    """The form fields and notes with a middle inside a box, in the order of drawing. Text below them would not be seen."""
+    boxes = {note.xref: note.rect for note in _all(page) if not note.flags & _NEVER_SHOWN and not signatures.is_ours(note)
+             and note.type[0] not in _MARKUP}
+    middles = {xref: (rect.tl + rect.br) / 2 for xref, rect in boxes.items()}
+    return [xref for xref, *_ in page.annot_xrefs() if xref in middles and box.holds(*middles[xref])]
+
+
 def join_to_page(page, xref):
     """Draw a field or note as part of the page, where it was, and remove the field or note itself."""
     doc = page.parent

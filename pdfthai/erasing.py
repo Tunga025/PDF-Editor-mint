@@ -7,7 +7,8 @@ import pymupdf
 from . import inkparts, ruling
 
 AROUND = 32         # points looked at around the letters, enough to tell a ruled line from a letter
-LONGEST = 20        # points; no straight stroke of a letter is longer, except in headlines
+LONGEST = 20        # points; no straight stroke of a letter is longer, except in headlines:
+LONGEST_PART = 0.7  # there it is no longer than this part of their height
 THICKEST = 3        # points
 CLEAR = 1.5         # points left free before something else on the page
 EDGE = 0.45         # points; letters in pictures have soft edges
@@ -244,14 +245,15 @@ def _union(boxes) -> tuple:
 def _with_rules(document, pno, areas):
     """Yield each area with the ruled lines that touch it, all in points."""
     wide, high, _ = document.geometry(pno)
-    x0, y0, x1, y1 = _wider(_union(areas), AROUND)
+    longest = max(LONGEST, *(LONGEST_PART * min(area[2] - area[0], area[3] - area[1]) for area in areas))
+    x0, y0, x1, y1 = _wider(_union(areas), max(AROUND, 1.2 * longest))
     region = max(0, x0), max(0, y0), min(wide, x1), min(high, y1)
     scale = _scale(region, FINE)
     width, height, stride, dots = document.render(pno, scale, region)
     grey = dots[1::3]  # green is close to what the eye takes for brightness
     dark = ruling.ink(grey, ruling.dark_level(grey))
     left, top = math.floor(region[0] * scale), math.floor(region[1] * scale)
-    strokes = ruling.ruled_lines(dark, width, height, round(LONGEST * scale), math.ceil(THICKEST * scale))
+    strokes = ruling.ruled_lines(dark, width, height, round(longest * scale), math.ceil(THICKEST * scale))
     for area in areas:
         yield area, [_in_points(box, left, top, scale) for box in ruling.joined(strokes, _in_dots(area, left, top, scale))]
 

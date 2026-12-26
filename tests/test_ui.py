@@ -22,7 +22,7 @@ DATA = Path(__file__).parent / "data"
 @pytest.fixture(scope="session")
 def qt(tmp_path_factory):
     QSettings.setPath(QSettings.Format.NativeFormat, QSettings.Scope.UserScope, str(tmp_path_factory.mktemp("s")))
-    QApplication.setOrganizationName("PDFThaiTest")
+    QApplication.setOrganizationName(f"PDFThaiTest{os.getpid()}")  # macOS keeps one file for all
     a = QApplication.instance() or QApplication([])
     ui.theme.apply(a)
     return a

@@ -36,7 +36,8 @@ from .tools import TOOLS, Merge, RemoveWatermark
 from .textfinder import TextFinder
 from .toolpanel import ToolPanel
 from .updater import Updater
-from .view import MARK, READ, SELECT, TEXT, PdfView, font_sample
+from .editor import font_sample
+from .view import MARK, READ, SELECT, TEXT, PdfView
 
 
 NARROW = 760  # a window below this width shows less around the page
@@ -405,6 +406,7 @@ class MainWindow(QMainWindow):
         bar.messageChanged.connect(self._show_left)
         bar.messageChanged.connect(lambda message: bar.setToolTip(message))  # a small window has no room for a long message
         bar.setContentsMargins(0, 0, 10, 0)
+        bar.addPermanentWidget(self.updater.make_reminder())
         self.status_buttons = {}
         for a in (self.a_out, self.a_in, self.a_fit, self.a_fit_page, self.a_full):
             b = QToolButton()
@@ -884,6 +886,10 @@ class MainWindow(QMainWindow):
             self.view.editor.document().redo()
         elif self.document and self.document.can_redo:
             self._time_travel(self.document.redo)
+
+    def is_typing(self) -> bool:
+        """Whether something is open on the page that the person has not finished."""
+        return bool(self.view.editor or self.view.placement)
 
     def leave_for_update(self) -> bool:
         """Finish the open work first, so that nothing is left to ask once the installer waits."""
