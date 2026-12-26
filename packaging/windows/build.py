@@ -1,6 +1,6 @@
 """Build the Windows installer on Linux: python3 packaging/windows/build.py OUTPUT.exe
 
-Needs: pip, makensis (nsis), x86_64-w64-mingw32-gcc.
+Needs: pip, fonttools, makensis (nsis), x86_64-w64-mingw32-gcc and, for the plugin that draws the installer, i686-w64-mingw32-gcc.
 """
 import shutil
 import subprocess
@@ -8,6 +8,8 @@ import sys
 import urllib.request
 import zipfile
 from pathlib import Path
+
+from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -118,6 +120,43 @@ def fill_in(name):
     return path
 
 
+def count_families(fonts):
+    names = (TTFont(path, lazy=True)["name"] for path in fonts.glob("*.ttf"))
+    return len({name.getDebugName(16) or name.getDebugName(1) for name in names})
+
+
+def list_files(first_percent=5, last_percent=95):
+    """The lines of the installer that lay out the program's files, with how far it is in between. The fonts come last."""
+    fonts = STAGE / "app" / "fonts"
+    files = sorted((path for path in STAGE.rglob("*") if path.is_file()), key=lambda path: (fonts in path.parents, path.parent, path.name))
+    total = sum(path.stat().st_size for path in files)
+    lines, folder, done, shown = [], None, 0, 0
+    for path in files:
+        percent = first_percent + (last_percent - first_percent) * done // total
+        if percent != shown:
+            lines.append(f'!insertmacro PERCENT "" {percent}')
+            shown = percent
+        if path.parent != folder:
+            if fonts in path.parents and (folder is None or fonts not in (folder, *folder.parents)):
+                lines.append(f'!insertmacro STEP "กำลังเพิ่มฟอนต์ไทย {count_families(fonts)} แบบ"')
+            folder = path.parent
+            inside = str(folder.relative_to(STAGE)).replace("/", "\\")
+            lines.append('SetOutPath "$INSTDIR"' if inside == "." else f'SetOutPath "$INSTDIR\\{inside}"')
+        lines.append(f'File "{path}"')
+        done += path.stat().st_size
+    listing = WORK / "files.nsh"
+    listing.write_text("\n".join(lines) + "\n", "utf-8-sig")
+    return listing, round(total / 1e6, -1)
+
+
+def build_plugin():
+    folder = WORK / "plugin"
+    folder.mkdir(exist_ok=True)
+    subprocess.run(["i686-w64-mingw32-gcc", "-O2", "-s", "-shared", "-static", "-municode", HERE / "cover.c", "-o", folder / "cover.dll",
+                    "-lusp10", "-lshlwapi", "-lgdi32", "-luser32", "-Wl,--kill-at"], check=True)
+    return folder
+
+
 def main(out):
     shutil.rmtree(STAGE, ignore_errors=True)
     python, wheels = fetch()
@@ -129,7 +168,9 @@ def main(out):
     subprocess.run(["x86_64-w64-mingw32-windres", "-I", HERE, fill_in("launcher.rc"), "-O", "coff", "-o", WORK / "rc.o"], cwd=HERE, check=True)
     subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-municode", "-mwindows", "-static", fill_in("launcher.c"), WORK / "rc.o",
                     "-o", STAGE / "PDFThai.exe"], cwd=HERE, check=True)
-    subprocess.run(["makensis", "-V2", f"-DOUT={Path(out).resolve()}", f"-DSTAGE={STAGE}", f"-DVERSION={VERSION}",
+    files, megabytes = list_files()
+    subprocess.run(["makensis", "-V2", "-WX", "-INPUTCHARSET", "UTF8", f"-DFILES={files}", f"-DMEGABYTES={megabytes:.0f}", f"-DPLUGIN={build_plugin()}",
+                    f"-DOUT={Path(out).resolve()}", f"-DSTAGE={STAGE}", f"-DVERSION={VERSION}",
                     f"-DLABEL={LABEL}", f"-DAPP={NAME}", "installer.nsi"],
                    cwd=HERE, check=True)
 
