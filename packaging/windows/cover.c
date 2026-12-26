@@ -455,6 +455,12 @@ static void take_over(HWND page) {
     SetWindowLongPtrW(page, GWLP_WNDPROC, (LONG_PTR)page_events);
 }
 
+/* The largest scale, up to the one set in Windows, at which the window with its frame leaves the taskbar free. */
+static int fitting_dots(int wanted, RECT frame, RECT desk) {
+    int wide = desk.right - desk.left - (frame.right - frame.left), high = desk.bottom - desk.top - (frame.bottom - frame.top);
+    return min(wanted, min(wide * 96 / WIDE, high * 96 / HIGH));
+}
+
 /* Handed to NSIS, which then keeps this library loaded between the calls. */
 static UINT_PTR stay(int what) { return 0; }
 
@@ -464,11 +470,13 @@ EXPORTED(open) {
     HDC screen = GetDC(NULL);
     WNDCLASSW kind = {.lpfnWndProc = cover_events, .hInstance = self, .lpszClassName = L"MintCover"};
     WNDCLASSW line = {.lpfnWndProc = DefWindowProcW, .hInstance = self, .lpszClassName = L"MintLine", .hbrBackground = CreateSolidBrush(gdi(DIVIDER))};
-    RECT box, desk;
+    RECT box, desk, frame = {0};
     text_size = size;
     window = parent;
     extra->stay(self, stay);
-    dots = GetDeviceCaps(screen, LOGPIXELSX);
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &desk, 0);
+    AdjustWindowRectEx(&frame, GetWindowLongW(parent, GWL_STYLE), FALSE, GetWindowLongW(parent, GWL_EXSTYLE));
+    dots = fitting_dots(GetDeviceCaps(screen, LOGPIXELSX), frame, desk);
     ReleaseDC(NULL, screen);
     for (int n = 0; n < 2; n++) AddFontResourceExW(fonts[n] = taken(stack), FR_PRIVATE, NULL);
     lstrcpynW(semibold, taken(stack), LF_FACESIZE);
@@ -476,7 +484,6 @@ EXPORTED(open) {
 
     SetRect(&box, 0, 0, scaled(WIDE), scaled(HIGH));
     AdjustWindowRectEx(&box, GetWindowLongW(parent, GWL_STYLE), FALSE, GetWindowLongW(parent, GWL_EXSTYLE));
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &desk, 0);
     OffsetRect(&box, (desk.left + desk.right - box.left - box.right) / 2, max(desk.top - box.top, (desk.top + desk.bottom - box.top - box.bottom) / 2));
     SetWindowPos(parent, NULL, box.left, box.top, box.right - box.left, box.bottom - box.top, SWP_NOZORDER);
     for (HWND child = GetWindow(parent, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) ShowWindow(child, SW_HIDE);
