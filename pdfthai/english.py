@@ -498,7 +498,7 @@ _WORDS = {
 _LOOK = {
     "เพิ่มลายเซ็น": "Add signature",
     "ใช้ลายเซ็นนี้": "Use this signature",
-    "วาด พิมพ์ชื่อ หรือใช้รูปลายเซ็นที่มีอยู่ แล้วคลิกบนหน้าตรงที่จะวาง": "Draw it, type your name or use a picture you have. Then click on the page where it goes",
+    "วาด พิมพ์ชื่อ หรือเลือกรูป แล้วคลิกบนหน้าตรงที่จะวาง": "Draw it, type your name or use a picture you have. Then click on the page where it goes",
     "เพิ่มหน้าว่างแล้ว {}": "Blank page added. {}",
     "เลือกรูปที่จะเพิ่ม": "Choose the image to add",
     "เพิ่มรูปแล้ว {}": "Image added. {}",

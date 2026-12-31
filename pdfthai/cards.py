@@ -100,7 +100,7 @@ class Welcome(QWidget):
         """The left edge of the picture fades out, so the words may reach a little into it."""
         right = self._art_size().width() * 2 // 3 if self._shows_art() else px(24)
         self._words.setContentsMargins(px(40 if self._shows_art() else 24), px(20), right, px(20))
-        self._hint.setVisible(self.width() - px(40) - right > self.opener.sizeHint().width() + self._hint.sizeHint().width())
+        self._hint.setVisible(self.width() - px(40) - right - px(64) > self.opener.sizeHint().width() + self._hint.sizeHint().width())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

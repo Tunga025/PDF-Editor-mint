@@ -250,7 +250,7 @@ class SignatureDialog(ToolDialog):
 
     def __init__(self, parent, way=FROM_PICTURE):
         super().__init__(parent, tr("เพิ่มลายเซ็น"), tr("ใช้ลายเซ็นนี้"),
-                         tr("วาด พิมพ์ชื่อ หรือใช้รูปลายเซ็นที่มีอยู่ แล้วคลิกบนหน้าตรงที่จะวาง"), "sign")
+                         tr("วาด พิมพ์ชื่อ หรือเลือกรูป แล้วคลิกบนหน้าตรงที่จะวาง"), "sign")
         self.sources = QTabWidget()
         self.drawn, self.typed, self.from_picture = DrawnSignature(), TypedSignature(), PictureSignature()
         self.sources.addTab(self.drawn, tr("วาด"))

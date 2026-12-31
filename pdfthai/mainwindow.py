@@ -278,7 +278,8 @@ class MainWindow(QMainWindow):
         self.contents.pageWanted.connect(self.view.go_to)
         self.pages.itemClicked.connect(lambda item: self.view.go_to(self.pages.row(item)))
         grid = self.grid_page.grid
-        grid.itemDoubleClicked.connect(lambda item: self._read_page(grid.row(item)))
+        # Reading empties the grid, which it survives only after it has finished with the click.
+        grid.doubleClicked.connect(lambda index: QTimer.singleShot(0, self, partial(self._read_page, index.row())))
         for pictures in (self.pages, grid):
             pictures.itemSelectionChanged.connect(self._sync)
             pictures.reordered.connect(self._reorder)
@@ -336,13 +337,13 @@ class MainWindow(QMainWindow):
 
     def _show_tab(self, key):
         """Bring the buttons and the panel of a tab to the front."""
-        self.tab = key
+        already_there, self.tab = self.tab == key, key
         self.tab_row.show_tab(key)
         self.ribbon.show_page(key)
         panel = {worktabs.SIGN: self.sign_panel, worktabs.NOTES: self.notes_panel}.get(key, self.side)
         self._change_panel(panel)
         arranging = key == worktabs.PAGES
-        if arranging and self.document:
+        if arranging and self.document and not already_there:
             marked = self.pages.selected() if len(self.pages.selected()) > 1 else ()
             self.grid_page.show_document(self.document, self.files.front.name, marked)
         elif not arranging:

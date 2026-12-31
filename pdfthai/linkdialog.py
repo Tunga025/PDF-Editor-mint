@@ -17,7 +17,7 @@ class LinkDialog(ToolDialog):
         self.to_web.setChecked(True)
         self.address.textEdited.connect(lambda *_: self.to_web.setChecked(True))
         self.page.valueChanged.connect(lambda *_: self.to_page.setChecked(True))
-        for box in (self.address, self.page):
+        for box in (self.address, self.page, self.to_web, self.to_page):
             box.setMinimumHeight(34)
         self.form.addRow(self.to_web, self.address)
         self.form.addRow(self.to_page, self.page)

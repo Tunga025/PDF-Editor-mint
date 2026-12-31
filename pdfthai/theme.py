@@ -145,7 +145,7 @@ QLabel#cardTitle { font-size: 17.5~; font-weight: 600; }
 QLabel#cardText { font-size: 14~; color: SOFT; }
 QLabel#strong { font-weight: 600; font-size: 14.5~; }
 QScrollArea#sideArea { background: PAPER; border: 0; border-right: 1px solid LINE; }
-QPushButton#signature { background: #ffffff; border: 1px solid EDGE; border-radius: 14px; padding: 0; }
+QPushButton#signature { min-height: 106~; background: #ffffff; border: 1px solid EDGE; border-radius: 14px; padding: 0; }
 QPushButton#signature:hover { border-color: RIM; }
 QPushButton#signature:checked { border: 2px solid DEEP; }
 QPushButton#signature:focus { border-color: INK; }
@@ -282,7 +282,7 @@ def px(size) -> int:
 
 
 def style() -> str:
-    values = {**_COLORS, **{name: str(px(size)) for name, size in _CORNERS.items()}}
+    values = {**_COLORS, **{name: str(int(size * _scale)) for name, size in _CORNERS.items()}}
     sheet = re.sub(r"\b[A-Z][A-Z_]+(?=\b|px)", lambda word: values.get(word[0], word[0]), STYLE)
     sheet = re.sub(r"([\d.]+)~", lambda size: f"{px(float(size[1]))}px", sheet)
     return sheet.replace("ART/", ART.as_posix() + "/")

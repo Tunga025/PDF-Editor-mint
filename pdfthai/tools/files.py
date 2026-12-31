@@ -38,7 +38,7 @@ class SplitDialog(ToolDialog):
         self.pages_per_file.setSuffix(tr(" หน้า"))
         self.ranges = QLineEdit()
         self.ranges.setPlaceholderText(tr("เช่น 1-3, 4-6 ได้ 2 ไฟล์"))
-        for box in (self.pages_per_file, self.ranges):
+        for box in (self.pages_per_file, self.ranges, self.every_few, self.by_ranges):
             box.setMinimumHeight(30)
         self.pages_per_file.valueChanged.connect(lambda: self.every_few.setChecked(True))
         self.ranges.textEdited.connect(lambda: self.by_ranges.setChecked(True))

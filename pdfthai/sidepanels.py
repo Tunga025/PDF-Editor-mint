@@ -179,11 +179,17 @@ class NotesPanel(SidePanel):
         self.list.setSpacing(px(3))
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list.itemClicked.connect(lambda item: self.noteWanted.emit(*item.data(Qt.ItemDataRole.UserRole)))
-        self.list.itemDoubleClicked.connect(lambda item: self.openWanted.emit(*item.data(Qt.ItemDataRole.UserRole)))
+        # Queued, because changing a note makes the list anew, which it survives only after the click.
+        self.list.itemDoubleClicked.connect(self._open_chosen, Qt.ConnectionType.QueuedConnection)
         self._empty = label(tr("ยังไม่มีโน้ต คลิกบนหน้าเพื่อแปะโน้ตแรก"), "quiet", True)
         self.column.addWidget(self._empty)
         self.column.addWidget(self.list, 1)
         self.column.addStretch()
+
+    def _open_chosen(self, *_):
+        chosen = self.chosen()
+        if chosen:
+            self.openWanted.emit(*chosen)
 
     def show_notes(self, document):
         """List the notes again, with the same one chosen."""
