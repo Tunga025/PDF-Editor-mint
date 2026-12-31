@@ -35,7 +35,7 @@ SOURCE = Path(ui.__file__).parent
 THAI = re.compile("[\u0e01-\u0e5b]")
 # Thai that is content or spelling, not wording of the interface.
 NOT_WORDING = {"thai.py", "writer.py", "reader.py", "thaiqt.py", "english.py", "fonts.py", "languagenames.py", "letters.py"}
-CONTENT = {"ก", "๛", "ำ", "ลายน้ำ", "สวัสดี กขค 123", "ไทย", "สำเนา", "ร่าง", "ลับ", "ห้ามเผยแพร่"}
+CONTENT = {"ก", "๛", "ำ", "สวัสดี กขค 123", "ไทย", "สำเนา", "ร่าง", "ลับ", "ห้ามเผยแพร่"}
 SIZES = ((680, 440), (800, 560), (910, 512), (1024, 640), (1240, 820), (1900, 1000))
 
 

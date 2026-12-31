@@ -46,7 +46,7 @@ class BottomBar(QStatusBar):
         self.page_box.setMinimumWidth(px(46))
         self.page_box.setAccessibleName(tr("ไปหน้า"))
         self.page_box.setToolTip(tr("พิมพ์เลขหน้าแล้วกด Enter"))
-        self.page_word, self.page_label = QLabel(tr("หน้า")), QLabel()
+        self.page_word, self.page_label = QLabel(tr("หน้า {}", "").strip()), QLabel()
         self.unsaved = label(tr("ยังไม่ได้บันทึกการแก้ไข"), "unsaved")
         self.note, self._message = ShortenedLabel(), ShortenedLabel()
         self.note.setObjectName("note")

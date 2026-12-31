@@ -590,6 +590,7 @@ _LOOK = {
     "กรอกข้อมูล": "Fill in",
     "เซ็นชื่อ": "Sign",
     "โน้ต": "Notes",
+    "ลายน้ำ": "Watermark",
     "ข้อความ": "Text",
     "เลือก": "Select",
     "หน้าที่เลือก": "Selected pages",

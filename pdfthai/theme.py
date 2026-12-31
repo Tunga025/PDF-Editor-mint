@@ -82,6 +82,7 @@ QToolButton#small:checked { background: WASH; border-color: RIM; color: ORANGE; 
 QToolButton#small:focus { border-color: DEEP; }
 QToolButton#small:disabled { background: transparent; }
 QToolButton#scroller { background: PANEL; border: 1px solid LINE; border-radius: 7px; padding: 0; }
+QWidget#tabRow QToolButton#scroller { padding: 0; }
 QToolButton#scroller:hover { background: WASH; border-color: RIM; }
 
 QPushButton { background: #ffffff; border: 1px solid EDGE; border-radius: BUTTON_CORNERpx; padding: 6px 20px; min-height: 22~; }

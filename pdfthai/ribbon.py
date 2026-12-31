@@ -1,4 +1,6 @@
 """The tools below the tabs: one page of large buttons for each tab, in named groups."""
+from itertools import chain
+
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget
@@ -23,16 +25,28 @@ class BigButton(QToolButton):
         if menu:
             self.setMenu(menu)
             self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.show_compact(False)
+        self._compact = self._tight = False
+        self._fit()
 
     def show_compact(self, compact):
+        """Lower, for a low window."""
+        self._compact = compact
+        self._fit()
+
+    def show_tight(self, tight):
+        """Narrower, for a row that would not fit otherwise."""
+        self._tight = tight
+        self._fit()
+
+    def _fit(self):
+        compact, tight = self._compact, self._tight
         side = px(24 if compact else 32)
         self.setIconSize(QSize(side, side))
         bold = QFont("Anuphan")
         bold.setPixelSize(px(14.5))
         bold.setWeight(QFont.Weight.DemiBold)  # as while it is chosen, so that it never changes its width
         words = QFontMetrics(bold).horizontalAdvance(self.defaultAction().iconText().replace("&&", "&"))
-        self.setFixedSize(max(px(72 if compact else 88), words + px(22)), px(62 if compact else 84))
+        self.setFixedSize(max(px(56 if tight else 72 if compact else 88), words + px(12 if tight else 22)), px(62 if compact else 84))
 
 
 class Group(QWidget):
@@ -41,13 +55,14 @@ class Group(QWidget):
     def __init__(self, name, *widgets):
         super().__init__()
         self._fitting = [widget for widget in widgets if hasattr(widget, "show_compact")]
-        inside = QHBoxLayout()
+        self._buttons = [widget for widget in widgets if isinstance(widget, BigButton)]
+        self._inside = inside = QHBoxLayout()
         inside.setSpacing(px(8))
         for widget in widgets:
             inside.addWidget(widget, 0, Qt.AlignmentFlag.AlignTop)
         self._name = label(name, "groupName")
         self._name.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        column = QVBoxLayout(self)
+        self._column = column = QVBoxLayout(self)
         column.setContentsMargins(px(12), px(8), px(12), px(5))
         column.setSpacing(px(3))
         column.addLayout(inside)
@@ -58,6 +73,12 @@ class Group(QWidget):
         self._name.setVisible(not compact)
         for widget in self._fitting:
             widget.show_compact(compact)
+
+    def show_tight(self, tight):
+        self._inside.setSpacing(px(3 if tight else 8))
+        self._column.setContentsMargins(px(7 if tight else 12), px(8), px(7 if tight else 12), px(5))
+        for button in self._buttons:
+            button.show_tight(tight)
 
 
 class Scroller(QWidget):
@@ -139,7 +160,7 @@ class Ribbon(QWidget):
         super().__init__()
         self.setObjectName("ribbon")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self._pages, self._groups, self._compact = {}, [], None
+        self._pages, self._groups, self._compact = {}, {}, None
         self._stack = QStackedWidget()
         column = QVBoxLayout(self)
         column.setContentsMargins(px(2), 0, px(2), 1)
@@ -157,7 +178,7 @@ class Ribbon(QWidget):
                 inside.addLayout(self._divider())
             inside.addWidget(group)
         inside.addStretch()
-        self._groups += groups
+        self._groups[key] = groups
         self._pages[key] = Scroller(row, 56)
         self._stack.addWidget(self._pages[key])
 
@@ -173,6 +194,26 @@ class Ribbon(QWidget):
 
     def show_page(self, key):
         self._stack.setCurrentWidget(self._pages[key])
+        self._fit_page()
+
+    def _fit_page(self):
+        """Move the buttons of the page in front closer together where the window is too narrow for them."""
+        page = self._stack.currentWidget()
+        for key, groups in self._groups.items():
+            if self._pages[key] is page:
+                self._space_out(page, groups)
+
+    def _space_out(self, page, groups):
+        for group in groups:
+            group.show_tight(False)
+        if page.needed_width() > self.width() - px(6):
+            for group in groups:
+                group.show_tight(True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self._fit_page()
 
     def show_compact(self, compact):
         """On a low screen the names of the groups give way to the page."""
@@ -180,5 +221,6 @@ class Ribbon(QWidget):
             return
         self._compact = compact
         self.setFixedHeight(px(self.COMPACT if compact else self.LARGE))
-        for group in self._groups:
+        for group in chain.from_iterable(self._groups.values()):
             group.show_compact(compact)
+        self._fit_page()
