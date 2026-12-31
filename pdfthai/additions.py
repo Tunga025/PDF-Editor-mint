@@ -69,6 +69,10 @@ class Additions:
 
     # -- form fields -----------------------------------------------------
 
+    def has_fields(self) -> bool:
+        """Whether the document is a form that can be filled in."""
+        return bool(self._document.doc.is_form_pdf)
+
     def fields(self, pno) -> list[forms.Field]:
         return self._read(pno, "fields", forms.read)
 

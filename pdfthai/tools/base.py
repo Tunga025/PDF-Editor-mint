@@ -14,17 +14,18 @@ WORDS, PAGES, FILES = "แก้ไขเอกสาร", "จัดการ�
 class Tool(ABC):
     """One thing the program can do with a PDF.
 
-    The first screen, the menus and the window know only this class: they show
+    The first screens, the menus and the window know only this class: they show
     title, description and icon, and call start(). Each tool says in run()
     what happens then. To add a tool, write a subclass and list it in TOOLS.
     """
 
     title: str
-    description: str  # what it does for the person, in two short lines
+    short = ""        # the word below its large button, where that is shorter than the title
+    description: str  # what it does for the person, in a few words
     icon: str
     kind: str         # the group it is shown in
     needs_document = True
-    on_tool_bar = False  # True where the bar over the page has a button for it
+    changes_document = True     # so a file that its owner has locked can't be used
 
     def start(self, window):
         """Run the tool safely: whatever goes wrong is told, and the program goes on."""
@@ -41,8 +42,9 @@ class Tool(ABC):
             window.open()
         if not window.document:
             return False
+        window.show_work()
         window.view.commit()
-        if not window.document.can_edit:
+        if self.changes_document and not window.document.can_edit:
             QMessageBox.information(window, NAME, tr("เจ้าของไฟล์นี้ไม่อนุญาตให้แก้ไข จึงใช้เครื่องมือนี้ไม่ได้"))
             return False
         return True

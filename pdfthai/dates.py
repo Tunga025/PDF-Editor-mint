@@ -1,0 +1,54 @@
+"""Dates as people write them: in Thai with the year of the Buddhist era, in English with that of the common era."""
+from PySide6.QtCore import QDate, QDateTime
+
+from .language import THAI, current_language, tr
+
+BUDDHIST = 543
+_MONTHS = {
+    THAI: ("มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม",
+           "พฤศจิกายน", "ธันวาคม"),
+}
+_SHORT = {THAI: ("ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.")}
+_ENGLISH = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+MINUTE, HOUR = 60, 3600
+
+
+def _is_thai() -> bool:
+    return current_language() == THAI
+
+
+def long_date(day: QDate) -> str:
+    """31 ธันวาคม 2569, or 31 December 2026."""
+    if _is_thai():
+        return f"{day.day()} {_MONTHS[THAI][day.month() - 1]} {day.year() + BUDDHIST}"
+    return f"{day.day()} {_ENGLISH[day.month() - 1]} {day.year()}"
+
+
+def short_date(day: QDate) -> str:
+    """28 ธ.ค. 2569, or Dec 28, 2026."""
+    if _is_thai():
+        return f"{day.day()} {_SHORT[THAI][day.month() - 1]} {day.year() + BUDDHIST}"
+    return f"{_ENGLISH[day.month() - 1][:3]} {day.day()}, {day.year()}"
+
+
+def _clock(moment: QDateTime) -> str:
+    time = moment.time()
+    if _is_thai():
+        return f"{time.hour()}:{time.minute():02}"
+    return f"{(time.hour() - 1) % 12 + 1}:{time.minute():02} {'AM' if time.hour() < 12 else 'PM'}"
+
+
+def how_long_ago(seconds, now=None) -> str:
+    """When something was, for a list of files. Both count from 1970."""
+    then = QDateTime.fromSecsSinceEpoch(int(seconds))
+    now = QDateTime.fromSecsSinceEpoch(int(now)) if now is not None else QDateTime.currentDateTime()
+    passed, days = then.secsTo(now), then.date().daysTo(now.date())
+    if 0 <= passed < MINUTE:
+        return tr("เมื่อสักครู่")
+    if 0 <= passed < HOUR:
+        return tr("1 นาทีที่แล้ว") if passed < 2 * MINUTE else tr("{} นาทีที่แล้ว", passed // MINUTE)
+    if days == 0:
+        return tr("วันนี้ {}", _clock(then))
+    if days == 1:
+        return tr("เมื่อวาน {}", _clock(then))
+    return short_date(then.date())

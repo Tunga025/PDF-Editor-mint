@@ -1,22 +1,23 @@
 """Tools that make new files: merge, split, extract, protect."""
 from pathlib import Path
 
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QLineEdit, QMessageBox, QRadioButton, QSpinBox
+from PySide6.QtWidgets import QFileDialog, QLineEdit, QMessageBox, QRadioButton, QSpinBox
 
 from .. import splitting
 from ..language import tr
 from ..messages import NAME, ProgressWindow
 from ..pagescope import PageScope
-from ..protection import LONGEST_PASSWORD, Protection, save_protected
+from ..passworddialog import PasswordDialog
+from ..protection import save_protected
 from ..settings import last_folder, remember_folder
 from ..tooldialog import ToolDialog
 from .base import FILES, PAGES, Tool, ask_new_file, confirmed
 
 
 class Merge(Tool):
-    title, icon = "รวมไฟล์", "merge"
+    title, short, icon = "รวมไฟล์ PDF", "รวมไฟล์", "merge"
     kind = FILES
-    description = "นำ PDF หรือรูปหลายไฟล์\nมาต่อเป็นไฟล์เดียว"
+    description = "รวมหลายไฟล์เป็นไฟล์เดียว"
     needs_document = False
 
     def run(self, window):
@@ -27,7 +28,7 @@ class SplitDialog(ToolDialog):
     def __init__(self, parent, page_count):
         super().__init__(parent, tr("แยกไฟล์"), tr("เลือกโฟลเดอร์…"),
                          tr("แบ่งเอกสารนี้เป็นหลายไฟล์\n"
-                            "เลือกวิธีแบ่ง แล้วเลือกโฟลเดอร์ที่จะเก็บ"))
+                            "เลือกวิธีแบ่ง แล้วเลือกโฟลเดอร์ที่จะเก็บ"), "split")
         self._page_count = page_count
         self.every_few = QRadioButton(tr("แยกทุก"))
         self.by_ranges = QRadioButton(tr("แยกตามช่วงหน้า"))
@@ -67,9 +68,9 @@ class SplitDialog(ToolDialog):
 
 
 class Split(Tool):
-    title, icon = "แยกไฟล์", "split"
+    title, short, icon = "แยกไฟล์ PDF", "แยกไฟล์", "split"
     kind = FILES
-    description = "แบ่งไฟล์เดียวเป็นหลายไฟล์\nเช่น ไฟล์ละ 1 หน้า"
+    description = "แบ่งไฟล์เดียวเป็นหลายไฟล์"
 
     def run(self, window):
         document = window.document
@@ -93,7 +94,7 @@ class Split(Tool):
 class ExtractDialog(ToolDialog):
     def __init__(self, parent, page_count, current, marked):
         super().__init__(parent, tr("แยกหน้า"), tr("บันทึกเป็นไฟล์ใหม่…"),
-                         tr("ระบุหน้าที่ต้องการ แล้วบันทึกหน้าเหล่านั้นเป็นไฟล์ใหม่ 1 ไฟล์"))
+                         tr("ระบุหน้าที่ต้องการ แล้วบันทึกหน้าเหล่านั้นเป็นไฟล์ใหม่ 1 ไฟล์"), "extract")
         self.scope = PageScope(page_count, current, marked, every_page=False)
         self.form.addRow(tr("หน้าที่ต้องการ"), self.scope)
         self.add_note(tr("ไฟล์เดิมไม่เปลี่ยน ยังมีครบทุกหน้า"))
@@ -105,10 +106,10 @@ class ExtractDialog(ToolDialog):
 class ExtractPages(Tool):
     title, icon = "แยกหน้า", "extract"
     kind = PAGES
-    description = "เลือกเฉพาะหน้าที่ต้องการ\nเก็บเป็นไฟล์ใหม่ 1 ไฟล์"
+    description = "เก็บบางหน้าเป็นไฟล์ใหม่ 1 ไฟล์"
 
     def run(self, window):
-        dialog = ExtractDialog(window, window.document.page_count, window.view.current(), window.pages.selected())
+        dialog = ExtractDialog(window, window.document.page_count, window.view.current(), window.marked_pages())
         if not confirmed(dialog):
             return
         path = ask_new_file(window, tr("บันทึกหน้าที่แยก"), tr("หน้าที่แยก"))
@@ -117,51 +118,10 @@ class ExtractPages(Tool):
             window.tell_saved(tr("แยก {} หน้าเป็น {} แล้ว", len(dialog.scope.pages()), Path(path).name), Path(path).parent)
 
 
-class PasswordDialog(ToolDialog):
-    def __init__(self, parent):
-        super().__init__(parent, tr("ใส่รหัสผ่าน"), tr("บันทึกเป็นไฟล์ใหม่…"),
-                         tr("สร้างไฟล์ใหม่ที่ล็อกไว้ ทุกครั้งที่เปิด ต้องพิมพ์รหัสผ่านนี้"))
-        self.password, self.again = self._secret_box(), self._secret_box()
-        self.show_typed = QCheckBox(tr("แสดงรหัสผ่าน"))
-        self.show_typed.toggled.connect(self._show_or_hide)
-        self.may_print, self.may_copy, self.may_edit = QCheckBox(tr("พิมพ์")), QCheckBox(tr("คัดลอกข้อความ")), QCheckBox(tr("แก้ไข"))
-        self.form.addRow(tr("รหัสผ่าน"), self.password)
-        self.form.addRow(tr("พิมพ์อีกครั้ง"), self.again)
-        self.form.addRow("", self.show_typed)
-        self.form.addRow(tr("ผู้ที่เปิดไฟล์ทำได้"), self.may_print)
-        for box in (self.may_copy, self.may_edit):
-            self.form.addRow("", box)
-        for box in (self.may_print, self.may_copy, self.may_edit):
-            box.setChecked(True)
-        self.add_note(tr("จดรหัสผ่านไว้ ถ้าลืม จะเปิดไฟล์ใหม่นี้ไม่ได้อีก\n"
-                         "ไฟล์เดิมยังเปิดได้ตามปกติ"))
-
-    @staticmethod
-    def _secret_box():
-        box = QLineEdit()
-        box.setEchoMode(QLineEdit.EchoMode.Password)
-        box.setMaxLength(LONGEST_PASSWORD)
-        box.setMinimumHeight(32)
-        return box
-
-    def _show_or_hide(self, shown):
-        for box in (self.password, self.again):
-            box.setEchoMode(QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password)
-
-    def protection(self) -> Protection:
-        return Protection(self.password.text(), self.may_print.isChecked(), self.may_copy.isChecked(),
-                          self.may_edit.isChecked())
-
-    def problem(self):
-        if self.password.text() != self.again.text():
-            return tr("รหัสผ่านสองช่องไม่ตรงกัน")
-        return self.protection().problem()
-
-
 class SetPassword(Tool):
-    title, icon = "ใส่รหัสผ่าน", "lock"
+    title, icon = "ตั้งรหัสผ่าน", "lock"
     kind = FILES
-    description = "ล็อกไฟล์ไว้ คนที่จะเปิด\nต้องพิมพ์รหัสผ่านก่อน"
+    description = "ต้องใส่รหัสก่อนเปิดไฟล์"
 
     def run(self, window):
         dialog = PasswordDialog(window)

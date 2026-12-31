@@ -142,6 +142,15 @@ QFrame#cream QLabel, QFrame#card QLabel { background: transparent; }
 QLabel#cardTitle { font-size: 17.5~; font-weight: 600; }
 QLabel#cardText { font-size: 14~; color: SOFT; }
 QLabel#strong { font-weight: 600; font-size: 14.5~; }
+QScrollArea#sideArea { background: PAPER; border: 0; border-right: 1px solid LINE; }
+QPushButton#signature { background: #ffffff; border: 1px solid EDGE; border-radius: 14px; padding: 0; }
+QPushButton#signature:hover { border-color: RIM; }
+QPushButton#signature:checked { border: 2px solid DEEP; }
+QPushButton#signature:focus { border-color: INK; }
+QListWidget#notes { background: transparent; border: 0; outline: 0; }
+QListWidget#notes::item { background: #ffffff; border: 1px solid LINE; border-radius: 10px; padding: 8px; }
+QListWidget#notes::item:hover { border-color: RIM; }
+QListWidget#notes::item:selected { background: WASH; border-color: DEEP; color: INK; }
 QToolButton#bin { color: RED; padding: 2px; }
 QToolButton#bin:hover { background: #fbe4df; }
 QPushButton#drop { background: CREAM; border: 2px dashed RIM; border-radius: 6px; color: ORANGE; font-weight: 600; }

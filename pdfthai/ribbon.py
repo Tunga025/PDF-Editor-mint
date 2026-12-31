@@ -31,7 +31,7 @@ class BigButton(QToolButton):
         bold = QFont("Anuphan")
         bold.setPixelSize(px(14.5))
         bold.setWeight(QFont.Weight.DemiBold)  # as while it is chosen, so that it never changes its width
-        words = QFontMetrics(bold).horizontalAdvance(self.defaultAction().text().replace("&&", "&"))
+        words = QFontMetrics(bold).horizontalAdvance(self.defaultAction().iconText().replace("&&", "&"))
         self.setFixedSize(max(px(72 if compact else 88), words + px(22)), px(62 if compact else 84))
 
 
@@ -40,7 +40,7 @@ class Group(QWidget):
 
     def __init__(self, name, *widgets):
         super().__init__()
-        self.buttons = [widget for widget in widgets if isinstance(widget, BigButton)]
+        self._fitting = [widget for widget in widgets if hasattr(widget, "show_compact")]
         inside = QHBoxLayout()
         inside.setSpacing(px(8))
         for widget in widgets:
@@ -56,8 +56,8 @@ class Group(QWidget):
 
     def show_compact(self, compact):
         self._name.setVisible(not compact)
-        for button in self.buttons:
-            button.show_compact(compact)
+        for widget in self._fitting:
+            widget.show_compact(compact)
 
 
 class Scroller(QWidget):

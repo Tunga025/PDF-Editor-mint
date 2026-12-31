@@ -1,17 +1,16 @@
 """Making a signature: drawn with the mouse or a pen, typed, or taken from a picture."""
 from abc import abstractmethod
 
-from PySide6.QtCore import QPointF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTabWidget, QVBoxLayout,
+                               QWidget)
 
 from . import savedsignatures
 from .language import tr
-from .messages import NAME, PICTURE_FILTER, show_error
+from .messages import show_error
 from .paper import trimmed, without_paper
-from .savedsignatures import png_bytes  # noqa: F401 (others take it from here)
-from .settings import last_folder, remember_folder
+from .pictures import ask_picture, read_picture
 from .tooldialog import ToolDialog
 
 INKS = (("น้ำเงิน", "#1f3a93"), ("ดำ", "#111111"))
@@ -23,7 +22,6 @@ class SignatureSource(QWidget):
     """One way to make a signature. Each way answers picture() in its own manner."""
     changed = Signal()
     has_ink = True          # whether the colour of the ink can be chosen
-    is_new = True           # whether it can still be remembered
 
     def __init__(self):
         super().__init__()
@@ -77,13 +75,13 @@ class DrawnSignature(SignatureSource):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#b5c0bc"), 1))
+        painter.setPen(QPen(QColor("#d6d1c7"), 1))
         painter.setBrush(QColor("white"))
         painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
         line = round(self.height() * 0.72)
         painter.drawLine(24, line, self.width() - 24, line)
         if not self._strokes:
-            painter.setPen(QColor("#55636b"))
+            painter.setPen(QColor("#464a52"))
             painter.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignCenter, tr("เซ็นชื่อที่นี่ด้วยเมาส์ ปากกา หรือนิ้ว"))
         self._draw_strokes(painter)
 
@@ -182,12 +180,6 @@ class TypedSignature(SignatureSource):
         return trimmed(image)
 
 
-def _pictures_to_open() -> str:
-    """The filter for choosing a file. Photos of an iPhone are HEIC, which only some systems can open."""
-    pictures = tr(PICTURE_FILTER)
-    return pictures.replace(")", " *.heic)") if b"heic" in QImageReader.supportedImageFormats() else pictures
-
-
 class PictureSignature(SignatureSource):
     has_ink = False
 
@@ -226,24 +218,16 @@ class PictureSignature(SignatureSource):
         event.acceptProposedAction()
 
     def _choose(self):
-        path, _ = QFileDialog.getOpenFileName(self, tr("เลือกรูปลายเซ็น"), last_folder(), _pictures_to_open())
+        path = ask_picture(self, tr("เลือกรูปลายเซ็น"))
         if path:
             self.load(path)
 
     def load(self, path):
-        reader = QImageReader(path)
-        reader.setAutoTransform(True)  # photos from a phone say which way is up
-        image = reader.read()
-        if image.isNull():
-            self._original = None
+        self._original = read_picture(path, LARGEST_PICTURE)
+        if self._original is None:
             self._sample.setText(tr("เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ PNG หรือ JPG"))
             self.changed.emit()
             return
-        remember_folder(path)
-        if max(image.width(), image.height()) > LARGEST_PICTURE:
-            image = image.scaled(LARGEST_PICTURE, LARGEST_PICTURE, Qt.AspectRatioMode.KeepAspectRatio,
-                                 Qt.TransformationMode.SmoothTransformation)
-        self._original = image
         self._show()
 
     def _show(self, *_):
@@ -261,86 +245,17 @@ class PictureSignature(SignatureSource):
         return trimmed(without_paper(self._original) if self.clear_paper.isChecked() else self._original)
 
 
-class RememberedSignature(SignatureSource):
-    """One of the signatures from earlier times."""
-    has_ink, is_new = False, False
-    SHOWN = QSize(164, 70)
-
-    def __init__(self):
-        super().__init__()
-        self.list = QListWidget()
-        self.list.setObjectName("signatures")
-        self.list.setAccessibleName(tr("ลายเซ็นที่จำไว้"))
-        self.list.setViewMode(QListWidget.ViewMode.IconMode)
-        self.list.setMovement(QListWidget.Movement.Static)
-        self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.list.setIconSize(self.SHOWN)
-        self.list.setGridSize(self.SHOWN + QSize(18, 18))
-        self.list.setMinimumHeight(120)
-        remove = QPushButton(tr("ลบลายเซ็นนี้"))
-        remove.setAutoDefault(False)
-        remove.clicked.connect(self._remove)
-        row = QHBoxLayout()
-        row.addStretch()
-        row.addWidget(remove)
-        column = QVBoxLayout(self)
-        column.addWidget(self.list, 1)
-        column.addLayout(row)
-        self._signatures = savedsignatures.every_one()
-        for number, signature in enumerate(self._signatures, 1):
-            item = QListWidgetItem(QIcon(self._shown(signature.image)), "")
-            item.setData(Qt.ItemDataRole.AccessibleTextRole, tr("ลายเซ็นที่ {}", number))
-            self.list.addItem(item)
-        self.list.setCurrentRow(0)
-        self.list.currentRowChanged.connect(lambda _: self.changed.emit())
-
-    def _shown(self, image) -> QPixmap:
-        """The signature in the middle of a picture that is as large for all of them."""
-        ratio = self.devicePixelRatioF()
-        ink = image.scaled(self.SHOWN * ratio, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        picture = QPixmap(self.SHOWN * ratio)
-        picture.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(picture)
-        painter.drawImage((picture.width() - ink.width()) // 2, (picture.height() - ink.height()) // 2, ink)
-        painter.end()
-        picture.setDevicePixelRatio(ratio)
-        return picture
-
-    def is_empty(self) -> bool:
-        return not self._signatures
-
-    def picture(self):
-        row = self.list.currentRow()
-        return self._signatures[row].image if row >= 0 else None
-
-    def _remove(self):
-        row = self.list.currentRow()
-        question = tr("ลบลายเซ็นนี้ออกจากที่จำไว้ไหม\nลายเซ็นที่วางในเอกสารแล้วยังอยู่เหมือนเดิม")
-        if row < 0 or QMessageBox.question(self, NAME, question) != QMessageBox.StandardButton.Yes:
-            return
-        try:
-            savedsignatures.forget(self._signatures[row])
-        except OSError as error:
-            show_error(self, tr("ลบลายเซ็นที่จำไว้ไม่ได้"), error)
-            return
-        del self._signatures[row]
-        self.list.takeItem(row)
-        self.changed.emit()
-
-
 class SignatureDialog(ToolDialog):
-    def __init__(self, parent):
-        super().__init__(parent, tr("ใส่ลายเซ็น"), tr("เลือกตำแหน่ง"),
-                         tr("วาด พิมพ์ชื่อ หรือใช้รูปลายเซ็นที่มีอยู่\n"
-                            "แล้วกด เลือกตำแหน่ง เพื่อวางบนหน้าเอกสาร"))
+    DRAWN, TYPED, FROM_PICTURE = range(3)
+
+    def __init__(self, parent, way=FROM_PICTURE):
+        super().__init__(parent, tr("เพิ่มลายเซ็น"), tr("ใช้ลายเซ็นนี้"),
+                         tr("วาด พิมพ์ชื่อ หรือใช้รูปลายเซ็นที่มีอยู่ แล้วคลิกบนหน้าตรงที่จะวาง"), "sign")
         self.sources = QTabWidget()
         self.drawn, self.typed, self.from_picture = DrawnSignature(), TypedSignature(), PictureSignature()
-        self.remembered = RememberedSignature()
         self.sources.addTab(self.drawn, tr("วาด"))
         self.sources.addTab(self.typed, tr("พิมพ์ชื่อ"))
         self.sources.addTab(self.from_picture, tr("ใช้รูปลายเซ็นของฉัน"))
-        if not self.remembered.is_empty():
-            self.sources.addTab(self.remembered, tr("ลายเซ็นที่จำไว้"))
         self.ink = QComboBox()
         self.ink.setMinimumHeight(30)
         for title, color in INKS:
@@ -353,26 +268,23 @@ class SignatureDialog(ToolDialog):
         self.form.addRow(tr("สีหมึก"), self.ink)
         self.form.addRow(self.remember)
         self.add_note(tr("เป็นรูปลายเซ็นบนหน้าเอกสาร ไม่ใช่ลายเซ็นดิจิทัลแบบมีใบรับรอง"))
-        if not self.remembered.is_empty():
-            self.sources.setCurrentWidget(self.remembered)
+        self.sources.setCurrentIndex(way)
+        self._source_changed()
 
     def _source_changed(self):
-        """Show only the choices that count for this way."""
-        for choice, counts in ((self.ink, self.current().has_ink), (self.remember, self.current().is_new)):
-            choice.setEnabled(counts)
-            self.form.setRowVisible(choice, counts)
+        """Show the colour of the ink only where it counts."""
+        self.form.setRowVisible(self.ink, self.current().has_ink)
 
-    def accept(self):
-        super().accept()
-        if self.result() and (self.remember.isChecked() or not self.current().is_new):
-            self._keep(self.picture())
-
-    def _keep(self, picture):
-        """Remember a signature, and put one that was remembered already first."""
+    def keep(self) -> bool:
+        """Remember the signature for the next time if the person wants that. False when it is only for now."""
+        if not self.remember.isChecked():
+            return False
         try:
-            savedsignatures.remember(picture)
+            savedsignatures.remember(self.picture())
         except OSError as error:
             show_error(self.parent(), tr("จำลายเซ็นไว้ไม่ได้ แต่ยังวางในเอกสารได้"), error)
+            return False
+        return True
 
     def _ink_changed(self):
         for source in (self.drawn, self.typed):

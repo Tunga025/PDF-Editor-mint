@@ -24,6 +24,15 @@ def png_bytes(image: QImage) -> bytes:
     return bytes(buffer.data())
 
 
+def picture_bytes(image: QImage) -> bytes:
+    """A photo as JPEG, which is much smaller, and everything with see-through parts as PNG."""
+    if image.hasAlphaChannel():
+        return png_bytes(image)
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    return bytes(buffer.data()) if image.save(buffer, "JPEG", 92) else png_bytes(image)
+
+
 def folder() -> Path:
     """An update of the program leaves this folder alone; removing the program removes it."""
     return SYSTEM.log_folder() / "signatures"

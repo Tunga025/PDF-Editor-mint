@@ -1,47 +1,57 @@
-"""The main window: ties the page area, the bars and the tools together."""
-import os
+"""The main window: ties the page area, the ribbon, the panels and the tools together."""
 import threading
 import traceback
-from functools import partial
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QIcon, QKeySequence
-from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox,
-                               QSpinBox, QSplitter, QStackedWidget, QStatusBar, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtGui import QAction, QDesktopServices
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QMainWindow, QMenu, QMessageBox, QSplitter, QStackedWidget,
+                               QTabWidget, QVBoxLayout, QWidget)
 
-from . import LABEL, printing
+from . import LABEL, home, paragraphs, printing, worktabs
 from . import document as pdf
+from .actions import Actions
+from .bottombar import BottomBar
 from .contentstree import ContentsTree
 from .document import Document
+from .editor import font_sample
 from .findbar import FindBar
-from .fitting import FRAME, FittingToolBar, ShortenedLabel
+from .fitting import FRAME
+from .floating import PlacementBar, TypingBar
 from .fonts import Catalogue
 from .formatbar import FormatBar
+from .gridpage import GridPage
 from .highlightbar import HighlightBar
+from .home import HomePage
 from .icons import icon
-from .language import LANGUAGES, current_language, tr, use_language
+from .language import current_language, tr, use_language
 from .languagesdialog import choose_languages
+from .linkdialog import LinkDialog
 from .mergedialog import MergeDialog
-from .messages import (MAKER, NAME, OPEN_FILTER, PDF_FILTER, undo_hint, ProgressWindow, ask_password,
-                       show_error)
+from .messages import NAME, OPEN_FILTER, PDF_FILTER, ProgressWindow, ask_password, show_error, undo_hint
+from .notedialog import NoteDialog
 from .openfiles import FileTabs, Look, OpenFiles
 from .pagelist import PageList
-from .placement import PlacementBar
-from .settings import last_folder, recent_files, remember_file, remember_folder, remember_language
-from .startpage import StartPage
+from .pictures import ask_picture, read_picture
+from .ribbon import Ribbon
+from .settings import default_font, last_folder, recent_files, remember_file, remember_folder, remember_language, remember_text_size
+from .shapemenu import ShapeMenu
+from .sidepanels import NotesPanel, SignPanel
+from .signature import SignatureDialog
+from .signatures import PICTURE, SIGNATURE
 from .system import SYSTEM
-from .tools import TOOLS, Merge, RemoveWatermark
+from .tabrow import TabRow
 from .textfinder import TextFinder
-from .toolpanel import ToolPanel
+from .theme import px, use_text_size
+from .titlerow import TitleRow
 from .updater import Updater
-from .editor import font_sample
-from .view import MARK, READ, SELECT, TEXT, PdfView
+from .view import READ, SELECT, TEXT, TOOL, PdfView
 
-
-NARROW = 760  # a window below this width shows less around the page
-ROOMY = 1000  # from this width on, the tools beside the page have their names
+NARROW = 760    # a window below this width shows no pages beside the page
+LOW = 640       # a window below this height has a lower ribbon
+HOME, WORK = 0, 1   # the places in the stack
 
 
 class FontLoader(QObject):
@@ -55,9 +65,10 @@ class MainWindow(QMainWindow):
         self._waiting = []  # files from the desktop that came while a question was open
         self.setMinimumSize(680, 440)
         self.updater = Updater(self)
-        self.resize(QSize(1240, 820).boundedTo(self.screen().availableGeometry().size() - FRAME))
+        self.resize(QSize(1280, 860).boundedTo(self.screen().availableGeometry().size() - FRAME))
         self.setAcceptDrops(True)
         self._updating = False
+        self.tab = worktabs.VIEW
         self._build()
         if load_fonts:
             self._load_fonts()
@@ -67,64 +78,76 @@ class MainWindow(QMainWindow):
         """The document in front."""
         return self.files.front.document if self.files.front else None
 
+    def is_at_home(self) -> bool:
+        """Whether the first screens are shown instead of a document."""
+        return self.stack.currentIndex() == HOME
+
     def _build(self):
-        """Make everything in the window, in the language in use."""
+        """Make everything in the window, in the language and the text size in use."""
         self.view = PdfView(self.cat)
         self.pages, self.contents = PageList(), ContentsTree()
-        self.find, self.placement_bar = FindBar(self.view), PlacementBar()
-        self._build_actions()
+        self.sign_panel, self.notes_panel, self.shape_menu = SignPanel(), NotesPanel(), ShapeMenu()
+        self.find = FindBar(self.view)
+        Actions(self)
+        self.format_bar = FormatBar(self.cat.families(), partial(font_sample, self.cat), self.a_delete)
+        self.highlight_bar = HighlightBar()
+        self._build_bars()
         self.setCentralWidget(self._build_center())
-        self._build_tool_bar()
-        self._build_format_bar()
-        self._build_highlight_bar()
         SYSTEM.build_menu_bar(self)
-        self._build_status()
         self._connect_view()
+        self._connect_format()
         self._connect_side()
+        self._use_default_font()
+        self._show_tab(self.tab)
         self._sync()
         self.stack.setFocus()
 
     def change_language(self, code):
         """Show the window in another language. The open files stay as they are."""
-        if code == current_language():
-            return
+        if code != current_language():
+            use_language(code)
+            remember_language(code)
+            self._build_later()
+
+    def change_text_size(self, name):
+        """Show menus and buttons larger or smaller."""
+        remember_text_size(name)
+        use_text_size(name, QApplication.instance())
+        self._build_later()
+
+    def _build_later(self):
         self.view.cancel() if self.view.placement else self.view.commit()
-        use_language(code)
-        remember_language(code)
         QTimer.singleShot(0, self._build_again)  # after the button that asked for it has done its work
 
     def _build_again(self):
-        old = self.view
-        look, new_style = self._look(), old.new_style
+        look, new_style, place = self._look(), self.view.new_style, self.home.place if self.is_at_home() else None
         self.finder.stop()
         self._take_down()
         self._build()
         self.view.new_style = new_style
-        if not self.document:
-            return
-        self._show_document()
-        self._show_as(look)
+        if self.document:
+            self._show_document()
+            self._show_as(look)
+        if place:
+            self.show_home(place)
 
     def _look(self) -> Look:
         view = self.view
-        return Look(view.mode, view.unit, view.zoom, view.fit, view.top())
+        return Look(view.mode, view.unit, view.zoom, view.fit, view.top(), self.tab)
 
     def _show_as(self, look):
         self.format_bar.show_unit(look.unit)
-        self.mode_actions[look.mode].trigger()
+        self.open_tab(look.tab)
+        if look.mode not in (self.view.mode, TOOL):
+            self.work_with(self.mode_actions[look.mode], look.tab)
         self.view.set_zoom(look.zoom)
         self.view.fit = look.fit
         self.view.scroll_to(look.top)
 
     def _take_down(self):
-        for bar in (self.tool_bar, self.format_bar, self.highlight_bar):
-            self.removeToolBarBreak(bar)
-            self.removeToolBar(bar)
-            bar.deleteLater()
         for action in self.findChildren(QAction, options=Qt.FindChildOption.FindDirectChildrenOnly):
             self.removeAction(action)
             action.deleteLater()
-        self.setStatusBar(QStatusBar())
 
     def _load_fonts(self):
         """Read the fonts of this computer without keeping the person waiting."""
@@ -144,61 +167,74 @@ class MainWindow(QMainWindow):
 
     # -- building the window ---------------------------------------------
 
+    def _build_bars(self):
+        """The rows at the top and at the bottom."""
+        self.title_row = TitleRow(self.a_undo, self.a_redo, self.a_save)
+        self.file_menu, self.language_menu = QMenu(self), QMenu(self)
+        self.file_menu.aboutToShow.connect(self._fill_file_menu)
+        self.language_menu.addActions(self.language_actions)
+        self.tab_row = TabRow({key: tr(title) for key, title in worktabs.TITLES.items()}, self.file_menu, self.language_menu)
+        self.tab_row.tabWanted.connect(self.open_tab)
+        self.tab_row.searchWanted.connect(self.a_find.trigger)
+        self.ribbon = Ribbon()
+        worktabs.fill_ribbon(self.ribbon, self)
+        self.shape_menu.wanted.connect(self.a_shape.trigger)
+        self.setStatusBar(BottomBar(self.updater.make_reminder()))
+        bar = self.statusBar()
+        self.page_box, self.page_label, self.zoom_label, self.note = bar.page_box, bar.page_label, bar.zoom_label, bar.note
+        self.page_box.valueChanged.connect(lambda number: self.view.go_to(number - 1))
+        bar.slider.zoomWanted.connect(self.view.set_zoom)
+
     def _build_center(self):
+        self.home = self._make_home()
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.home)
+        self.stack.addWidget(self._build_work_area())
+        center = _column(self.title_row, self.tab_row, self.updater.make_bar(), self.stack)
+        SYSTEM.join_title_row(self, self.title_row)
+        return center
+
+    def _make_home(self) -> HomePage:
+        page = HomePage()
+        page.openWanted.connect(self.open)
+        page.fileWanted.connect(self.load)
+        page.toolWanted.connect(lambda tool: tool.start(self))
+        page.languageWanted.connect(self.change_language)
+        page.textSizeWanted.connect(self.change_text_size)
+        page.fontChanged.connect(self._use_default_font)
+        page.readingWanted.connect(self.choose_reading_languages)
+        page.signaturesRemoved.connect(self.sign_panel.refresh)
+        page.updateWanted.connect(self.updater.look_now)
+        page.backWanted.connect(self.show_work)
+        return page
+
+    def _build_work_area(self):
         self.side = QTabWidget()
         self.side.setObjectName("side")
-        self.side.setMinimumWidth(176)
-        self.side.setMaximumWidth(420)
         self.side.setDocumentMode(True)
         self.side.tabBar().setDrawBase(False)
         self.side.addTab(self.pages, tr("หน้า"))
         self.side.addTab(self.contents, tr("สารบัญ"))
-        right = QWidget()
-        column = QVBoxLayout(right)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
-        for widget in (self.find, self.placement_bar, self.view):
-            column.addWidget(widget)
-        split = QSplitter()
-        split.addWidget(self.side)
-        split.addWidget(right)
-        split.setStretchFactor(1, 1)
-        split.setCollapsible(1, False)
-        split.setHandleWidth(1)
-        split.setSizes([190, 1050])
-        self.tool_panel = ToolPanel(TOOLS, lambda tool: self.tool_actions[type(tool)])
-        beside = QHBoxLayout()
-        beside.setSpacing(0)
-        beside.addWidget(split, 1)
-        beside.addWidget(self.tool_panel)
+        self.left = QStackedWidget()
+        for panel in (self.side, self.sign_panel, self.notes_panel):
+            self.left.addWidget(panel)
+        self.placement_bar, self.typing_bar = PlacementBar(self.view), TypingBar(self.view)
+        self.done = self.typing_bar.done
+        self.splitter = QSplitter()
+        self.splitter.addWidget(self.left)
+        self.splitter.addWidget(_column(self.find, self.view))
+        self.splitter.setStretchFactor(1, 1)
+        for place in (0, 1):
+            self.splitter.setCollapsible(place, False)
+        self.splitter.setHandleWidth(1)
+        self.grid_page = GridPage(self.a_rotate.trigger, self.a_drop.trigger, self.a_extract.trigger)
+        self.desk = QStackedWidget()
+        self.desk.addWidget(self.splitter)
+        self.desk.addWidget(self.grid_page)
         self.tabs = FileTabs(self.files)
         self.tabs.fileWanted.connect(self.show_file)
         self.tabs.closeWanted.connect(self.close_file)
-        work = QWidget()
-        below = QVBoxLayout(work)
-        below.setContentsMargins(0, 0, 0, 0)
-        below.setSpacing(0)
-        below.addWidget(self.tabs)
-        below.addLayout(beside, 1)
-        self.stack = QStackedWidget()
-        self.stack.addWidget(self._make_start())
-        self.stack.addWidget(work)
-        center = QWidget()
-        column = QVBoxLayout(center)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
-        column.addWidget(self.updater.make_bar())
-        column.addWidget(self.stack, 1)
-        return center
-
-    def _make_start(self):
-        start = StartPage(TOOLS)
-        start.openWanted.connect(self.open)
-        start.fileWanted.connect(self.load)
-        start.toolWanted.connect(lambda tool: tool.start(self))
-        start.languageWanted.connect(self.change_language)
-        start.updateWanted.connect(self.updater.look_now)
-        return start
+        return _column(self.ribbon, self.tabs, self.desk)
 
     def _connect_view(self):
         view = self.view
@@ -208,11 +244,13 @@ class MainWindow(QMainWindow):
         view.failed.connect(lambda e: show_error(self, tr("ทำรายการนี้ไม่สำเร็จ เอกสารกลับไปเป็นเหมือนเดิมแล้ว"), e))
         view.currentPage.connect(self._page_changed)
         self.finder = TextFinder(view, lambda words: self.say(words, 12000), self._sync)
-        view.zoomChanged.connect(lambda z: self.zoom_label.setText(f"{round(z * 100)}%"))
+        view.zoomChanged.connect(self.statusBar().show_zoom)
         view.filesDropped.connect(self._dropped)
         view.linkClicked.connect(lambda uri: QDesktopServices.openUrl(QUrl(uri)))
         view.copyWanted.connect(self.copy)
         view.modeWanted.connect(lambda _: self.a_select.trigger())
+        view.newRemarkWanted.connect(self.add_note)
+        view.remarkWanted.connect(self.change_note)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         view.customContextMenuRequested.connect(self._view_menu)
         view.placingChanged.connect(lambda on: self.placement_bar.show_for(on, view.lifted is not None))
@@ -220,206 +258,34 @@ class MainWindow(QMainWindow):
         self.placement_bar.cancelled.connect(view.cancel)
         self.placement_bar.removed.connect(view.remove_lifted)
 
+    def _connect_format(self):
+        bar = self.format_bar
+        self.unit = bar.unit
+        bar.styleWanted.connect(lambda change: self._style(**change))
+        bar.unitWanted.connect(self.view.set_unit)
+        bar.alignWanted.connect(lambda wanted: self._arrange_lines(paragraphs.align, wanted, tr("จัดบรรทัดแล้ว")))
+        bar.spacingWanted.connect(lambda wanted: self._arrange_lines(paragraphs.space, wanted, tr("เปลี่ยนระยะห่างแล้ว")))
+        self.highlight_bar.colorWanted.connect(self._highlight_with)
+        self.view.mark_color = self.highlight_bar.wanted()
+
     def _connect_side(self):
         self.contents.pageWanted.connect(self.view.go_to)
         self.pages.itemClicked.connect(lambda item: self.view.go_to(self.pages.row(item)))
-        self.pages.itemSelectionChanged.connect(self._sync)
-        self.pages.reordered.connect(lambda order: self.apply_change(lambda: self.document.reorder(order), tr("ย้ายหน้าแล้ว")))
-        self.pages.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.pages.customContextMenuRequested.connect(self._page_menu)
+        grid = self.grid_page.grid
+        grid.itemDoubleClicked.connect(lambda item: self._read_page(grid.row(item)))
+        for pictures in (self.pages, grid):
+            pictures.itemSelectionChanged.connect(self._sync)
+            pictures.reordered.connect(self._reorder)
+            pictures.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            pictures.customContextMenuRequested.connect(partial(self._page_menu, pictures))
+        self.sign_panel.chosen.connect(self.a_place.trigger)
+        self.sign_panel.addWanted.connect(self.a_signature_picture.trigger)
+        self.notes_panel.list.itemSelectionChanged.connect(self._sync)
+        self.notes_panel.noteWanted.connect(lambda number, _: self.view.go_to(number))
+        self.notes_panel.openWanted.connect(self.change_note)
 
-    def _action(self, name, text, slot, keys=None, tip=None, check=False):
-        a = QAction(icon(name) if name else QIcon(), text, self)
-        if keys:
-            a.setShortcuts([QKeySequence(k) for k in ([keys] if isinstance(keys, (str, QKeySequence.StandardKey)) else keys)])
-        shortcut = SYSTEM.shortcut_text(a.shortcut())
-        a.setToolTip((tip or text) + (f" ({shortcut})" if shortcut else ""))
-        a.setCheckable(check)
-        a.triggered.connect(lambda *_: slot())
-        self.addAction(a)
-        return a
-
-    def _build_actions(self):
-        A, keys = self._action, SYSTEM.shortcuts
-        self.a_open = A("open", tr("เปิด"), self.open, "Ctrl+O")
-        self.a_save = A("save", tr("บันทึก"), self.save, "Ctrl+S")
-        self.a_close = A("close", tr("ปิดไฟล์นี้"), lambda: self.close_file(self.files.front), "Ctrl+W")
-        self.a_next_file = A(None, tr("ไฟล์ถัดไป"), lambda: self.show_file(self.files.beside(1)), keys["next file"])
-        self.a_previous_file = A(None, tr("ไฟล์ก่อนหน้า"), lambda: self.show_file(self.files.beside(-1)), keys["previous file"])
-        self.a_save_as = A(None, tr("บันทึกเป็นไฟล์ใหม่…"), self.save_as, "Ctrl+Shift+S")
-        self.tool_actions = {type(tool): A(tool.icon, tr(tool.title), lambda tool=tool: tool.start(self),
-                                          tip=tr(tool.description))
-                             for tool in TOOLS}
-        self.a_merge, self.a_mark = self.tool_actions[Merge], self.tool_actions[RemoveWatermark]
-        for action, name in ((self.a_merge, "merge"), (self.a_mark, "remove watermark")):
-            action.setShortcut(keys[name])
-            action.setToolTip(f"{action.toolTip()} ({SYSTEM.shortcut_text(action.shortcut())})")
-        self.a_undo = A("undo", tr("เลิกทำ"), self.undo, "Ctrl+Z")
-        self.a_redo = A("redo", tr("ทำซ้ำ"), self.redo, ["Ctrl+Y", "Ctrl+Shift+Z"])
-        self.a_print = A("print", tr("พิมพ์"), self.print, "Ctrl+P")
-        self.a_find = A("find", tr("ค้นหา"), self.find.enter, "Ctrl+F")
-        self.a_next = A(None, tr("ผลถัดไป"), lambda: self.view.step_hit(1), keys["next"])
-        self.a_prev = A(None, tr("ผลก่อนหน้า"), lambda: self.view.step_hit(-1), keys["previous"])
-        self.a_full = A("full", tr("เต็มจอ"), self.full_screen, keys["full screen"])
-        self.a_default = A(None, tr("ตั้งเป็นโปรแกรมเปิด PDF หลัก…"), self.default_program)
-        self.a_read = A("read", tr("อ่าน"), lambda: self._set_mode(READ), keys["read"],
-                        tr("ลากเพื่อเลือกข้อความ คลิกลิงก์ คลิกขวาเพื่อแก้ไข"), True)
-        self.a_select = A("edit", tr("แก้ไขข้อความ"), lambda: self._set_mode(SELECT), keys["select"],
-                          tr("คลิกที่คำแล้วพิมพ์แทนได้เลย กด Delete เพื่อลบ ลากเพื่อย้าย"), True)
-        self.a_text = A("text", tr("เพิ่มข้อความ"), lambda: self._set_mode(TEXT), keys["text"], tr("คลิกบนหน้าแล้วพิมพ์"), True)
-        self.a_highlight = A("highlight", tr("ไฮไลต์"), lambda: self._set_mode(MARK), keys["highlight"],
-                             tr("ลากทับข้อความเพื่อไฮไลต์ คลิกไฮไลต์เดิมเพื่อเปลี่ยนสี"), True)
-        self.a_delete = A("delete", tr("ลบข้อความ"), self.view.delete_selection)
-        group = QActionGroup(self)
-        for a in (self.a_read, self.a_select, self.a_text, self.a_highlight):
-            group.addAction(a)
-        self.a_read.setChecked(True)
-        self.mode_actions = {READ: self.a_read, SELECT: self.a_select, TEXT: self.a_text, MARK: self.a_highlight}
-        self.language_actions = [self._language_action(code, name) for code, name in LANGUAGES.items()]
-        self.a_reading = A(None, tr("ภาษาที่อ่านจากภาพ…"), self.choose_reading_languages)
-        self.a_rotate = A("rotate", tr("หมุนหน้า"), lambda: self.apply_change(
-            lambda: self.document.rotate_pages(self.chosen_pages(), 90), tr("หมุนหน้าแล้ว")), "Ctrl+R")
-        self.a_blank = A("blank", tr("แทรกหน้าเปล่า"), lambda: self.apply_change(
-            lambda: self.document.insert_blank(self.chosen_pages()[-1] + 1), tr("แทรกหน้าเปล่าแล้ว")))
-        self.a_insert = A("insert", tr("แทรกไฟล์ PDF…"), self.insert_file)
-        self.a_extract = A("extract", tr("แยกหน้าเป็นไฟล์ใหม่…"), self.extract)
-        self.a_drop = A("delete", tr("ลบหน้า"), self.delete_pages)
-        self.a_in = A("plus", tr("ขยาย"), lambda: self.view.set_zoom(self.view.zoom * 1.2), ["Ctrl++", "Ctrl+="])
-        self.a_out = A("minus", tr("ย่อ"), lambda: self.view.set_zoom(self.view.zoom / 1.2), "Ctrl+-")
-        self.a_fit = A("wide", tr("พอดีความกว้าง"), self.view.fit_width, "Ctrl+0")
-        self.a_fit_page = A("whole", tr("พอดีหน้า"), self.view.fit_page, "Ctrl+9")
-
-        self.edit_actions = [self.a_save, self.a_save_as, self.a_select, self.a_text, self.a_highlight,
-                             self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop,
-                             *(self.tool_actions[type(tool)] for tool in TOOLS if tool.needs_document)]
-        self.doc_actions = [*self.edit_actions, self.a_read, self.a_print, self.a_find, self.a_next, self.a_prev,
-                            self.a_close, self.a_next_file, self.a_previous_file, self.a_full, self.a_in, self.a_out, self.a_fit, self.a_fit_page]
-
-    def _language_action(self, code, name):
-        action = QAction(name, self, checkable=True, checked=code == current_language())
-        action.triggered.connect(lambda *_: self.change_language(code))
-        return action
-
-    def _build_tool_bar(self):
-        bar = FittingToolBar(tr("เครื่องมือ"))
-        bar.setIconSize(QSize(22, 22))
-        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        self.addToolBar(bar)
-        bar.addAction(self.a_open)
-        self.open_menu = self._attach_menu(bar, self.a_open, ())
-        self.open_menu.aboutToShow.connect(self._fill_open_menu)
-        bar.addAction(self.a_save)
-        self._attach_menu(bar, self.a_save, (self.a_save, self.a_save_as))
-        bar.addActions([self.a_print, self.a_find])
-        bar.addSeparator()
-        bar.addWidget(self._mode_buttons())
-        bar.addAction(self.a_mark)
-        bar.addSeparator()
-        bar.addActions([self.a_undo, self.a_redo])
-        bar.addSeparator()
-        self.page_button, self.page_menu = self._menu_button(tr("จัดการหน้า"), "pages")
-        self.page_menu.addActions([self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop])
-        self.language_button, language_menu = self._menu_button(tr("ภาษา"), "language")
-        self.language_button.setToolTip(tr("ภาษาของโปรแกรม"))
-        language_menu.addActions(self.language_actions)
-        language_menu.addSeparator()
-        language_menu.addAction(self.a_reading)
-        bar.addWidget(self.page_button)
-        bar.addWidget(self.language_button)
-        self.tool_bar = bar
-
-    @staticmethod
-    def _attach_menu(bar, action, entries):
-        """Give the button of action a small arrow that opens a menu."""
-        button = bar.widgetForAction(action)
-        menu = QMenu(button)
-        menu.addActions(list(entries))
-        button.setMenu(menu)
-        button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-        return menu
-
-    @staticmethod
-    def _menu_button(text, picture):
-        button = QToolButton()
-        button.setText(text)
-        button.setToolTip(text)  # a narrow window shows only the picture
-        button.setIcon(icon(picture))
-        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(button)
-        button.setMenu(menu)
-        return button, menu
-
-    def _mode_buttons(self):
-        modes = QWidget()
-        modes.setObjectName("modes")
-        modes.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        inside = QHBoxLayout(modes)
-        inside.setContentsMargins(4, 4, 4, 4)
-        inside.setSpacing(2)
-        for action in (self.a_read, self.a_select, self.a_text, self.a_highlight):
-            button = QToolButton()
-            button.setDefaultAction(action)
-            button.setIconSize(QSize(22, 22))
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            inside.addWidget(button)
-        return modes
-
-    def _build_format_bar(self):
-        self.addToolBarBreak()
-        self.format_bar = FormatBar(self.cat.families(), partial(font_sample, self.cat), self.a_delete)
-        self.unit, self.done = self.format_bar.unit, self.format_bar.done
-        self.format_bar.styleWanted.connect(lambda change: self._style(**change))
-        self.format_bar.unitWanted.connect(self.view.set_unit)
-        self.format_bar.done.clicked.connect(self.view.commit)
-        self.format_bar.drop.clicked.connect(self.view.cancel)
-        self.addToolBar(self.format_bar)
-
-    def _build_highlight_bar(self):
-        self.highlight_bar = HighlightBar()
-        self.highlight_bar.colorWanted.connect(self._highlight_with)
-        self._highlight_with(self.highlight_bar.wanted())
-        self.addToolBar(self.highlight_bar)
-
-    def _highlight_with(self, color):
-        self.view.mark_color = color
-
-    def _build_status(self):
-        self.page_label, self.zoom_label = QLabel(), QLabel("100%")
-        self.page_box = QSpinBox()
-        self.page_box.setMinimum(1)
-        self.page_box.setKeyboardTracking(False)
-        self.page_box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        self.page_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.page_box.setMinimumWidth(48)
-        self.page_box.setAccessibleName(tr("ไปหน้า"))
-        self.page_box.setToolTip(tr("พิมพ์เลขหน้าแล้วกด Enter"))
-        self.page_box.valueChanged.connect(lambda n: self.view.go_to(n - 1))
-        bar = self.statusBar()
-        self.credit = ShortenedLabel(tr("จัดทำโดย {}", MAKER))
-        self.credit.setObjectName("credit")
-        self.note = ShortenedLabel()
-        self.note.setObjectName("note")
-        self.note.setContentsMargins(8, 0, 0, 0)
-        bar.addWidget(self.credit)
-        bar.addWidget(self.note)
-        bar.messageChanged.connect(self._show_left)
-        bar.messageChanged.connect(lambda message: bar.setToolTip(message))  # a small window has no room for a long message
-        bar.setContentsMargins(0, 0, 10, 0)
-        bar.addPermanentWidget(self.updater.make_reminder())
-        self.status_buttons = {}
-        for a in (self.a_out, self.a_in, self.a_fit, self.a_fit_page, self.a_full):
-            b = QToolButton()
-            b.setDefaultAction(a)
-            b.setIconSize(QSize(18, 18))
-            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-            bar.addPermanentWidget(b)
-            self.status_buttons[a] = b
-            if a is self.a_out:
-                bar.addPermanentWidget(self.zoom_label)
-        self.page_word = QLabel(tr("หน้าที่"))
-        for w in (self.page_word, self.page_box, self.page_label):
-            bar.addPermanentWidget(w)
+    def _use_default_font(self):
+        self.view.new_style = replace(self.view.new_style, family=default_font(self.view.new_style.family))
 
     def _fonts_ready(self):
         self.cat.faces.clear()
@@ -430,57 +296,128 @@ class MainWindow(QMainWindow):
             self.document.forget_text()
             self.view.forget_text()
 
+    # -- tabs --------------------------------------------------------------
+
+    def open_tab(self, key):
+        """Show the tools of a tab, and take up the first one."""
+        self.show_work()
+        first = {worktabs.EDIT: self.a_select, worktabs.FILL: self._first_way_to_fill(), worktabs.SIGN: self.a_place,
+                 worktabs.HIGHLIGHT: self.a_highlight, worktabs.NOTES: self.a_note}.get(key, self.a_read)
+        self.work_with(first if first.isEnabled() else self.a_read, key)
+
+    def _first_way_to_fill(self):
+        is_form = bool(self.document) and self.document.additions.has_fields()
+        return self.a_fill if is_form else self.a_type
+
+    def work_with(self, action, tab=None):
+        """From now on the mouse does on the pages what this action is for."""
+        way = self.ways[action]
+        self._show_tab(tab or way.tab)
+        action.setChecked(True)
+        tool = way.make_tool()
+        self.view.set_mode(way.mode, tool)
+        self.finder.page_shown()
+        self._sync()
+        if tool and tool.hint and self.document:
+            self.say(tool.hint, 12000)
+
+    def _show_tab(self, key):
+        """Bring the buttons and the panel of a tab to the front."""
+        self.tab = key
+        self.tab_row.show_tab(key)
+        self.ribbon.show_page(key)
+        panel = {worktabs.SIGN: self.sign_panel, worktabs.NOTES: self.notes_panel}.get(key, self.side)
+        self.left.setCurrentWidget(panel)
+        arranging = key == worktabs.PAGES
+        if arranging and self.document:
+            marked = self.pages.selected() if len(self.pages.selected()) > 1 else ()
+            self.grid_page.show_document(self.document, self.files.front.name, marked)
+        elif not arranging:
+            self.grid_page.show_nothing()  # it is filled anew when the tab is opened again
+        if key == worktabs.NOTES:
+            self.notes_panel.show_notes(self.document)
+        self.desk.setCurrentWidget(self.grid_page if arranging else self.splitter)
+        self.statusBar().show_zoom_controls(not arranging)
+        self._fit_window()
+
+    def _read_page(self, number):
+        self.open_tab(worktabs.VIEW)
+        self.view.go_to(number)
+
+    # -- the first screens -------------------------------------------------
+
+    def show_home(self, place=home.START):
+        """The first screens. Open files stay open behind them."""
+        if self.isFullScreen():
+            self.full_screen()
+        self.view.commit()
+        self.home.back_to(self.files.front.name if self.document else None)
+        self.home.show_place(place)
+        self.stack.setCurrentIndex(HOME)
+        self._sync()
+
+    def show_settings(self):
+        self.show_home(home.SETTINGS)
+
+    def show_work(self):
+        """Go back to the document in front."""
+        if self.document and self.is_at_home():
+            self.stack.setCurrentIndex(WORK)
+            self._sync()
+            self.view.setFocus()
+
     # -- keeping buttons and state in step -------------------------------
 
     def _sync(self, *_):
         self._sync_actions()
         self._sync_bars()
         style, missing = self._style_in_hand()
-        mode, typing = self.view.mode, bool(self.view.editor)
-        self.format_bar.show_state(style, typing, mode == SELECT and not typing)
-        self.note.setText(self._note(style, missing))
-        self._show_left()
+        typing = bool(self.view.editor)
+        self.format_bar.show_state(style, self.view.mode == SELECT and not typing)
+        self._show_paragraph()
+        self.typing_bar.show_if(typing)
+        self.statusBar().show_note(self._note(style, missing))
         self._show_title()
         self.tabs.refresh()
         if self.document:
-            self._show_page(self.view.current())
+            self.statusBar().show_page(self.view.current(), self.document.page_count)
 
     def _sync_actions(self):
-        view, doc = self.view, self.document
+        view, doc = self.view, None if self.is_at_home() else self.document
         can_edit = bool(doc and doc.can_edit)
         for action in self.doc_actions:
             action.setEnabled(doc is not None)
         for action in self.edit_actions:
-            action.setEnabled(can_edit)
+            action.setEnabled(can_edit if doc else action in self.tool_actions.values())
             self._explain(action, locked=bool(doc) and not can_edit)
+        self.highlight_bar.set_enabled(can_edit)
         self.a_print.setEnabled(bool(doc and doc.can_print))
-        self.page_button.setEnabled(can_edit)
         self.a_undo.setEnabled(bool(doc and (doc.can_undo or view.editor)))
         self.a_redo.setEnabled(bool(doc and doc.can_redo and not view.editor))
         self.a_delete.setEnabled(bool(view.selection and not view.editor))
         self.a_drop.setEnabled(can_edit and doc.page_count > 1)
+        for action in (self.a_change_note, self.a_remove_note):
+            action.setEnabled(can_edit and self.notes_panel.chosen() is not None)
 
     def _sync_bars(self):
-        """The first screen has its own buttons, and a full screen shows only the page."""
-        shown = self.document is not None and not self.isFullScreen()
-        for bar in (self.tool_bar, self.statusBar()):
-            bar.setVisible(shown)
-        self.format_bar.setVisible(shown and self.view.mode not in (READ, MARK))
-        self.highlight_bar.setVisible(shown and self.view.mode == MARK)
-        for widget in (self.page_box, self.page_label):
-            widget.setVisible(self.document is not None)
+        """The first screens have their own buttons, and a full screen shows only the page."""
+        working = self.document is not None and not self.is_at_home() and not self.isFullScreen()
+        self.title_row.setVisible(not self.isFullScreen())
+        for bar in (self.tab_row, self.ribbon, self.statusBar()):
+            bar.setVisible(working)
+        self.statusBar().unsaved.setVisible(bool(self.document and self.document.dirty))
         self._fit_window()
 
     def _fit_window(self):
-        """Leave out what a narrow window has no room for."""
-        reading = not self.isFullScreen()
-        self.side.setVisible(reading and self.width() >= NARROW)
-        self.tool_panel.setVisible(reading)
-        self.tabs.setVisible(reading)
-        self.tool_panel.show_words(self.width() >= ROOMY)
-        for action in (self.a_fit, self.a_fit_page):
-            self.status_buttons[action].setVisible(self.width() >= NARROW)
-        self.page_word.setVisible(self.document is not None and self.width() >= NARROW)
+        """Leave out what a small window has no room for."""
+        whole, wide = not self.isFullScreen(), self.width() >= px(NARROW)
+        beside_pages = self.left.currentWidget() is self.side
+        self.left.setVisible(whole and (wide or not beside_pages))
+        width = px(self.sign_panel.WIDTH if wide else 230)
+        self.left.setMinimumWidth(px(176) if beside_pages else width)
+        self.left.setMaximumWidth(px(420) if beside_pages else width)
+        self.tabs.setVisible(whole and len(self.files) > 1)
+        self.ribbon.show_compact(self.height() < px(LOW))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -524,12 +461,24 @@ class MainWindow(QMainWindow):
             return tr("หน้านี้ไม่มีข้อความให้แก้ไข แต่ เพิ่มข้อความ ได้")
         return ""
 
-    def _show_title(self):
-        if not self.document:
-            self.setWindowTitle(f"{NAME} {LABEL}")
+    def _show_paragraph(self):
+        """How the lines of the chosen text lie."""
+        if self.view.editor or not self.view.selection:
+            self.format_bar.show_paragraph(None, None)
             return
-        name = self.files.front.name
-        self.setWindowTitle(f"{name}{' *' if self.document.dirty else ''} - {NAME} {LABEL}")
+        number, item = self.view.selection
+        self.format_bar.show_paragraph(paragraphs.alignment(self.document, number, item), paragraphs.spacing(self.document, number, item))
+
+    def _arrange_lines(self, change, wanted, message):
+        """change is paragraphs.align or paragraphs.space."""
+        if self.view.selection and not self.view.editor:
+            self.view.change_selection(lambda number, item: change(self.document, number, item, wanted), message)
+
+    def _show_title(self):
+        name = "" if self.is_at_home() or not self.document else self.files.front.name
+        self.title_row.show_file(name, bool(name))
+        changed = " *" if name and self.document.dirty else ""
+        self.setWindowTitle(f"{name}{changed} - {NAME} {LABEL}" if name else f"{NAME} {LABEL}")
 
     def _style(self, **change):
         """Change the look of the text being typed, of the selected text, or of the next new text."""
@@ -542,31 +491,15 @@ class MainWindow(QMainWindow):
             view.new_style = replace(view.new_style, **change)
         self._sync()
 
-    def _show_left(self, *_):
-        """A passing message, the note or the credit: one of them at a time."""
-        free = not self.statusBar().currentMessage()
-        self.note.setVisible(free and bool(self.note.text()))
-        self.credit.setVisible(free and not self.note.text())
-
-    def _show_page(self, n):
-        self.page_box.blockSignals(True)
-        self.page_box.setMaximum(self.document.page_count)
-        if not self.page_box.hasFocus() or self.page_box.value() != n + 1:
-            self.page_box.setValue(n + 1)
-        self.page_box.blockSignals(False)
-        self.page_label.setText(f"/ {self.document.page_count}")
+    def _highlight_with(self, color):
+        self.view.mark_color = color
 
     def _page_changed(self, n):
-        self._show_page(n)
+        self.statusBar().show_page(n, self.document.page_count)
         if len(self.pages.selectedItems()) <= 1 and n < self.pages.count():
             self.pages.blockSignals(True)
             self.pages.setCurrentRow(n)
             self.pages.blockSignals(False)
-        self.finder.page_shown()
-        self._sync()
-
-    def _set_mode(self, mode):
-        self.view.set_mode(mode)
         self.finder.page_shown()
         self._sync()
 
@@ -582,9 +515,24 @@ class MainWindow(QMainWindow):
         self.finder.page_shown()
 
     def _edited(self, message):
-        self.statusBar().showMessage(message, 4000 if len(message) < 40 else 12000)
-        self.pages.refresh()
+        self.say(message, 4000 if len(message) < 40 else 12000)
+        self._draw_pages_again()
         self._sync()
+
+    def _draw_pages_again(self):
+        self.pages.refresh()
+        if self.tab == worktabs.PAGES:
+            self.grid_page.grid.refresh()
+        if self.tab == worktabs.NOTES:
+            self.notes_panel.show_notes(self.document)
+
+    def _list_pages(self, chosen):
+        """List the pages again after some came, went or moved."""
+        self.pages.show_document(self.document, chosen[:1])
+        if self.tab == worktabs.PAGES:
+            self.grid_page.show_document(self.document, self.files.front.name, chosen)
+        if self.tab == worktabs.NOTES:
+            self.notes_panel.show_notes(self.document)
 
     # -- files -----------------------------------------------------------
 
@@ -705,36 +653,36 @@ class MainWindow(QMainWindow):
         elif self.files.front:
             self.tabs.refresh()
         else:
-            self._show_start()
+            self._leave_document()
 
-    def _show_start(self):
-        """The first screen, once the last file is closed."""
+    def _leave_document(self):
+        """Once the last file is closed, the first screen comes back."""
         self.find.leave()
         self.view.show_nothing()
-        self.pages.show_nothing()
+        for pictures in (self.pages, self.grid_page):
+            pictures.show_nothing()
         self.contents.clear()
+        self.notes_panel.show_notes(None)
         self.statusBar().clearMessage()
-        old = self.stack.widget(0)
-        self.stack.insertWidget(0, self._make_start())  # a new one, which knows the latest files
-        self.stack.setCurrentIndex(0)
-        self.stack.removeWidget(old)
-        old.deleteLater()
-        self._sync()
+        self.show_home()
         self.stack.setFocus()
 
     def _show_document(self):
         document = self.document
-        self.stack.setCurrentIndex(1)
+        self.stack.setCurrentIndex(WORK)
         self.find.leave()
-        self.a_read.trigger()
         self.view.zoom = 1.0
         self.pages.clear()  # the old file's pages, before the new file is shown
+        self.statusBar().clearMessage()
+        self.view.set_mode(READ)
         self.view.show_document(document)
         self.contents.fill(document.contents())
-        self.side.setTabVisible(1, self.contents.topLevelItemCount() > 0)
+        has_contents = self.contents.topLevelItemCount() > 0
+        self.side.setTabVisible(1, has_contents)
+        self.side.tabBar().setVisible(has_contents)
         self.side.setCurrentIndex(0)
-        self.pages.show_document(document)
-        self._sync()
+        self.pages.show_document(document, [0])
+        self.a_read.trigger()
         QApplication.processEvents()
         self.view.setFocus()
 
@@ -768,7 +716,7 @@ class MainWindow(QMainWindow):
             return False
         self.files.front.note_saved()
         remember_folder(path)
-        self.statusBar().showMessage(tr("บันทึกแล้ว: {}", path), 6000)
+        self.say(tr("บันทึกแล้ว: {}", path), 6000)
         self._sync()
         return True
 
@@ -778,7 +726,7 @@ class MainWindow(QMainWindow):
         dialog = MergeDialog(self, paths, self.would_replace_open)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.load(dialog.target)
-            self.statusBar().showMessage(tr("รวมไฟล์แล้ว: {}", dialog.target), 8000)
+            self.say(tr("รวมไฟล์แล้ว: {}", dialog.target), 8000)
 
     def _dropped(self, paths):
         good = [p for p in paths if p.lower().endswith((".pdf", *pdf.IMAGE_TYPES))]
@@ -808,36 +756,74 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is show:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
-    # -- pages and undo --------------------------------------------------
+    # -- pages -------------------------------------------------------------
 
-    def chosen_pages(self):
-        """The pages marked in the strip, or the page in view."""
-        return self.pages.selected() or [self.view.current()]
+    def marked_pages(self) -> list[int]:
+        """The pages that the person has chosen in the grid or in the strip."""
+        return (self.grid_page.grid if self.tab == worktabs.PAGES else self.pages).selected()
 
-    def apply_change(self, action, message):
-        """Run action, which changes the document, and show the result or what went wrong."""
+    def chosen_pages(self) -> list[int]:
+        """The marked pages, or the page in view. In the grid no page is in view, so there may be none."""
+        return self.marked_pages() or ([] if self.tab == worktabs.PAGES else [self.view.current()])
+
+    def _with_chosen(self, work):
+        """work(pages) with the chosen pages, or a word that some have to be chosen first."""
+        pages = self.chosen_pages()
+        if pages:
+            work(pages)
+        else:
+            self.say(tr("คลิกเลือกหน้าที่ต้องการก่อน"))
+
+    def apply_change(self, action, message, chosen=None):
+        """Run action, which changes the document, and show the result or what went wrong. Then these pages are chosen."""
         self.view.commit()
-        where = self.chosen_pages()[0]
+        chosen = self.chosen_pages() if chosen is None else chosen
         try:
             action()
         except Exception as error:
             message = ""
             show_error(self, tr("ทำรายการนี้ไม่สำเร็จ"), error)
         self.view.show_document(self.document, True)
-        self.pages.show_document(self.document, where)
-        self.statusBar().showMessage(message, 4000)
+        self._list_pages(chosen)
+        self.say(message, 4000)
         self._sync()
 
-    def _page_menu(self, pos):
+    def _reorder(self, order, moved):
+        self.apply_change(lambda: self.document.reorder(order), tr("ย้ายหน้าแล้ว"), moved)
+
+    def _page_menu(self, pictures, place):
         if self.document and self.document.can_edit:
-            self.page_menu.exec(self.pages.mapToGlobal(pos))
+            menu = QMenu(self)
+            menu.addActions([self.a_rotate, self.a_blank, self.a_insert, self.a_extract, self.a_drop])
+            menu.exec(pictures.mapToGlobal(place))
+
+    def choose_every_page(self):
+        """Choose all pages, or none when all are chosen."""
+        self._show_tab(worktabs.PAGES)
+        grid = self.grid_page.grid
+        grid.clearSelection() if len(grid.selected()) == grid.count() else grid.selectAll()
+
+    def rotate_pages(self):
+        self._with_chosen(lambda pages: self.apply_change(lambda: self.document.rotate_pages(pages, 90), tr("หมุนหน้าแล้ว")))
+
+    def insert_blank(self):
+        at = self._after_chosen()
+        self.apply_change(lambda: self.document.insert_blank(at), tr("เพิ่มหน้าว่างแล้ว {}", undo_hint()), [at])
+
+    def _after_chosen(self) -> int:
+        """New pages go after the chosen ones, or at the end."""
+        chosen = self.chosen_pages()
+        return chosen[-1] + 1 if chosen else self.document.page_count
 
     def delete_pages(self):
-        chosen = self.chosen_pages()
+        self._with_chosen(self._delete)
+
+    def _delete(self, chosen):
         if len(chosen) >= self.document.page_count:
             QMessageBox.information(self, NAME, tr("ลบทุกหน้าไม่ได้ เอกสารต้องเหลืออย่างน้อย 1 หน้า"))
             return
-        self.apply_change(lambda: self.document.delete_pages(chosen), tr("ลบ {} หน้าแล้ว {}", len(chosen), undo_hint()))
+        after = [] if self.tab == worktabs.PAGES else [min(chosen[0], self.document.page_count - len(chosen) - 1)]
+        self.apply_change(lambda: self.document.delete_pages(chosen), tr("ลบ {} หน้าแล้ว {}", len(chosen), undo_hint()), after)
 
     def insert_file(self):
         path, _ = QFileDialog.getOpenFileName(self, tr("เลือกไฟล์ที่จะแทรก"), last_folder(), tr(OPEN_FILTER))
@@ -849,27 +835,69 @@ class MainWindow(QMainWindow):
             show_error(self, tr("เปิดไฟล์นี้ไม่ได้"), error)
             return
         if ok:
-            at = self.chosen_pages()[-1] + 1
+            at = self._after_chosen()
             self.apply_change(lambda: self.document.insert_file(path, at, password), tr("แทรกไฟล์แล้ว"))
 
     def extract(self):
         self.view.commit()
-        chosen = self.chosen_pages()
+        self._with_chosen(self._extract)
+
+    def _extract(self, chosen):
         path, _ = QFileDialog.getSaveFileName(self, tr("แยก {} หน้าเป็นไฟล์ใหม่", len(chosen)),
                                               str(Path(last_folder()) / tr("หน้าที่แยก.pdf")), tr(PDF_FILTER))
         if path and not self.would_replace_open(path):
             try:
                 self.document.extract_pages(chosen, path)
-                self.statusBar().showMessage(tr("แยกหน้าแล้ว: {}", path), 6000)
+                self.say(tr("แยกหน้าแล้ว: {}", path), 6000)
             except Exception as error:
                 show_error(self, tr("แยกหน้าไม่สำเร็จ"), error)
+
+    # -- additions to a page -----------------------------------------------
+
+    def add_image(self):
+        """A picture from this computer, to be dragged to its place."""
+        path = ask_picture(self, tr("เลือกรูปที่จะเพิ่ม"))
+        if not path:
+            return
+        image = read_picture(path)
+        if image is None:
+            self.say(tr("เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ PNG หรือ JPG"))
+            return
+        self.work_with(self.a_select)
+        self.view.start_placing(image, tr("เพิ่มรูปแล้ว {}", undo_hint()), PICTURE)
+
+    def add_signature(self, way=SignatureDialog.FROM_PICTURE):
+        """Make a signature. It is then the chosen one, and a click puts it on the page."""
+        self.a_place.trigger()
+        dialog = SignatureDialog(self, way)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.sign_panel.refresh(None if dialog.keep() else dialog.picture())
+
+    def ask_link_target(self) -> str | int | None:
+        dialog = LinkDialog(self, self.document.page_count)
+        return dialog.target() if dialog.exec() == QDialog.DialogCode.Accepted else None
+
+    def add_note(self, number, x, y):
+        dialog = NoteDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.view.change_page(lambda additions: additions.add_remark(number, (x, y), dialog.text()), tr("เพิ่มโน้ตแล้ว"))
+
+    def change_note(self, number, remark):
+        dialog = NoteDialog(self, remark.text)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.text() != remark.text:
+            self.view.change_page(lambda additions: additions.change_remark(number, remark, dialog.text()), tr("แก้โน้ตแล้ว"))
+
+    def remove_note(self, number, remark):
+        self.view.change_page(lambda additions: additions.remove_remark(number, remark), tr("ลบโน้ตแล้ว {}", undo_hint()))
+
+    # -- undo and closing --------------------------------------------------
 
     def _time_travel(self, step):
         step()
         self.view.show_document(self.document, True)
         if self.pages.count() != self.document.page_count:
-            self.pages.show_document(self.document, self.view.current())
-        self.pages.refresh()
+            self._list_pages([self.view.current()] if self.tab != worktabs.PAGES else [])
+        self._draw_pages_again()
         self._sync()
 
     def undo(self):
@@ -889,7 +917,7 @@ class MainWindow(QMainWindow):
 
     def is_typing(self) -> bool:
         """Whether something is open on the page that the person has not finished."""
-        return bool(self.view.editor or self.view.placement)
+        return bool(self.view.editor or self.view.placement or self.view.field)
 
     def leave_for_update(self) -> bool:
         """Finish the open work first, so that nothing is left to ask once the installer waits."""
@@ -913,17 +941,28 @@ class MainWindow(QMainWindow):
         if self.document and self.document.path:
             remember_file(self.document.path, self.view.current())
 
-    def _fill_open_menu(self):
-        self.open_menu.clear()
-        self.open_menu.addAction(self.a_open)
-        recent = [r for r in recent_files() if os.path.exists(r[0])][:8]
-        if recent:
-            self.open_menu.addSection(tr("ไฟล์ล่าสุด"))
-            for path, _ in recent:
-                self.open_menu.addAction(Path(path).name.replace("&", "&&"), lambda p=path: self.load(p)).setToolTip(path)
+    def _fill_file_menu(self):
+        """The menu at the left: everything that is about whole files."""
+        menu = self.file_menu
+        menu.clear()
+        menu.addAction(self.a_open)
+        recent = [path for path, _ in recent_files() if Path(path).exists()][:8]
+        latest = menu.addMenu(icon("clock"), tr("เปิดล่าสุด"))
+        latest.setEnabled(bool(recent))
+        for path in recent:
+            latest.addAction(Path(path).name.replace("&", "&&"), lambda path=path: self.load(path)).setToolTip(path)
+        for actions in ((self.a_save, self.a_save_as), (self.a_print,), (self.a_home, self.a_settings), (self.a_close,)):
+            menu.addSeparator()
+            menu.addActions(actions)
         if SYSTEM.can_choose_default_program:
-            self.open_menu.addSeparator()
-            self.open_menu.addAction(self.a_default)
+            menu.insertAction(self.a_close, self.a_default)
+            menu.insertSeparator(self.a_close)
+
+    def search(self):
+        """The search box is above the pages, not above the grid."""
+        if self.tab == worktabs.PAGES:
+            self.open_tab(worktabs.VIEW)
+        self.find.enter()
 
     def _view_menu(self, point):
         v = self.view
@@ -938,25 +977,42 @@ class MainWindow(QMainWindow):
             menu.addAction(icon("highlight"), tr("ไฮไลต์ข้อความที่เลือก"), lambda: v.highlight_chosen(self.highlight_bar.color))
         signature = v.can_lift() and v.signature_under(point)
         if signature:
-            menu.addAction(icon("sign"), tr("ย้ายหรือปรับขนาดลายเซ็น"), lambda: v.lift(*signature))
-            menu.addAction(icon("delete"), tr("ลบลายเซ็น"), lambda: v.remove_signature(*signature))
+            is_picture = signature[1].kind != SIGNATURE
+            menu.addAction(icon("hand"), tr("ย้ายหรือปรับขนาดรูป") if is_picture else tr("ย้ายหรือปรับขนาดลายเซ็น"), lambda: v.lift(*signature))
+            menu.addAction(icon("delete"), tr("ลบรูป") if is_picture else tr("ลบลายเซ็น"), lambda: v.remove_signature(*signature))
         marked = self.document.can_edit and v.highlight_under(point)
         if marked:
             menu.addAction(icon("unmark"), tr("ยกเลิกไฮไลต์"), lambda: v.remove_highlight(*marked))
+        if self.document.can_edit:
+            self._offer_additions(menu, point)
         if self.document.can_edit and v.mode in (READ, SELECT) and v.text_under(point):
             menu.addAction(icon("edit"), tr("แก้ไขข้อความนี้"), lambda: v.edit_at(point))
         menu.addSeparator()
         menu.addActions([self.a_find, self.a_print, self.a_full])
         menu.exec(v.viewport().mapToGlobal(point))
 
+    def _offer_additions(self, menu, point):
+        """What can be done with the note, shape or link under the mouse."""
+        view = self.view
+        note = view.thing_under(point, lambda page, pos: page.remark_at(pos))
+        if note:
+            menu.addAction(icon("note"), tr("แก้โน้ต"), lambda: self.change_note(*note))
+            menu.addAction(icon("delete"), tr("ลบโน้ต"), lambda: self.remove_note(*note))
+        shape = view.thing_under(point, view.shape_at)
+        if shape:
+            menu.addAction(icon("delete"), tr("ลบรูปทรง"), lambda: view.remove_shape(*shape))
+        link = view.thing_under(point, lambda page, pos: page.link_at(pos))
+        if link:
+            menu.addAction(icon("delete"), tr("ลบลิงก์"), lambda: view.remove_link(link[0], link[1][0]))
+
     def copy(self):
         if not self.view.chosen:
             return
         if not self.document.can_copy:
-            self.statusBar().showMessage(tr("เจ้าของไฟล์นี้ไม่อนุญาตให้คัดลอกข้อความ"), 6000)
+            self.say(tr("เจ้าของไฟล์นี้ไม่อนุญาตให้คัดลอกข้อความ"), 6000)
             return
         QApplication.clipboard().setText(self.view.chosen_text())
-        self.statusBar().showMessage(tr("คัดลอกแล้ว"), 3000)
+        self.say(tr("คัดลอกแล้ว"), 3000)
 
     def print(self):
         self.view.commit()
@@ -964,7 +1020,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, NAME, tr("ไม่พบเครื่องพิมพ์ในเครื่องนี้\n"
                                                    "เพิ่มเครื่องพิมพ์ใน การตั้งค่า ของ {} ก่อน แล้วลองอีกครั้ง", SYSTEM.name))
             return
-        dialog = printing.PrintDialog(self, self.document, self.view.current(), self.pages.selected(), self.files.front.name)
+        dialog = printing.PrintDialog(self, self.document, self.view.current(), self.marked_pages(), self.files.front.name)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.run_print_job(dialog.job)
 
@@ -980,8 +1036,8 @@ class MainWindow(QMainWindow):
     def full_screen(self):
         on = not self.isFullScreen()
         self.showFullScreen() if on else self.showNormal()
-        for w in (self.tool_bar, self.statusBar()):
-            w.setVisible(not on)
+        if on and self.tab == worktabs.PAGES:
+            self.open_tab(worktabs.VIEW)
         if on:
             self.statusBar().clearMessage()
             self._zoom_before = self.view.zoom, self.view.fit
@@ -1001,3 +1057,14 @@ class MainWindow(QMainWindow):
 
     def default_program(self):
         SYSTEM.choose_default_program(self)
+
+
+def _column(*widgets) -> QWidget:
+    """Widgets below one another without gaps. The last one takes the room that is left."""
+    whole = QWidget()
+    column = QVBoxLayout(whole)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(0)
+    for widget in widgets:
+        column.addWidget(widget, int(widget is widgets[-1]))
+    return whole

@@ -19,6 +19,7 @@ class Look:
     zoom: float
     fit: str | None
     top: float
+    tab: str
 
 
 class OpenFile:

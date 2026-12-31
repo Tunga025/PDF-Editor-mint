@@ -17,7 +17,7 @@ class LanguagesDialog(ToolDialog):
     def __init__(self, parent):
         super().__init__(parent, tr("ภาษาที่อ่านจากภาพ"), tr("ใช้ภาษาที่เลือก"),
                          tr("เลือกภาษาที่มีในไฟล์สแกนหรือรูปภาพ เพื่อให้คลิกแก้ไขตัวอักษรในภาพได้\n"
-                            "ภาษาไทยและอังกฤษมีในโปรแกรมแล้ว ภาษาอื่นจะดาวน์โหลดเมื่อเลือกใช้ครั้งแรก"))
+                            "ภาษาไทยและอังกฤษมีในโปรแกรมแล้ว ภาษาอื่นจะดาวน์โหลดเมื่อเลือกใช้ครั้งแรก"), "language")
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("ค้นหาภาษา"))
         self.search.setClearButtonEnabled(True)

@@ -1,4 +1,5 @@
 """Save a copy of a document that needs a password."""
+import math
 import secrets
 from dataclasses import dataclass
 
@@ -42,6 +43,14 @@ class Protection:
         """The owner's password lifts all limits, so with limits it must differ from the one to open the file."""
         unlimited = self.may_print and self.may_copy and self.may_edit
         return self.password if unlimited else secrets.token_urlsafe(24)
+
+
+def strength(password) -> float:
+    """How hard a password is to guess, from 0 to 1. Longer ones and ones of more kinds of letters are harder."""
+    kinds = (str.islower, str.isupper, str.isdigit, lambda letter: not letter.isalnum() or not letter.isascii())
+    pool = sum(size for size, kind in zip((26, 26, 10, 33), kinds) if any(map(kind, password)))
+    guesses = len(password) * math.log2(pool) * len(set(password)) / len(password) if password else 0
+    return min(1.0, guesses / 80)
 
 
 def save_protected(document, protection: Protection, target):

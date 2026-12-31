@@ -123,7 +123,7 @@ class PictureSource(StampSource):
 class StampDialog(ToolDialog):
     def __init__(self, parent, document, current, marked):
         super().__init__(parent, tr("ใส่ลายน้ำ"), tr("ใส่ลายน้ำ"),
-                         tr("พิมพ์ข้อความหรือเลือกรูป ที่จะใส่จาง ๆ บนหน้าเอกสาร ภาพด้านขวาคือผลที่จะได้"))
+                         tr("พิมพ์ข้อความหรือเลือกรูป ที่จะใส่จาง ๆ บนหน้าเอกสาร ภาพด้านขวาคือผลที่จะได้"), "stamp")
         self._document, self._current = document, current
         self.words, self.from_picture = WordsSource(document.cat), PictureSource()
         self.sources = QTabWidget()
@@ -179,7 +179,7 @@ class StampDialog(ToolDialog):
         self._both.setSpacing(22)
         self._both.addLayout(self.form, 1)
         self._both.addWidget(self._preview, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        self.column.insertLayout(2, self._both)
+        self.column.insertLayout(0, self._both)
 
     def resizeEvent(self, event):
         """In a narrow window the page goes below the options."""
