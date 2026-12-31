@@ -1,0 +1,118 @@
+﻿key,th,en
+home,หน้าแรก,Home
+recent,เปิดล่าสุด,Recent
+all_tools,เครื่องมือทั้งหมด,All tools
+favorites,ไฟล์โปรด,Favorites
+settings,การตั้งค่า,Settings
+language_english,ภาษา: ไทย,Language: English
+hi_what_would_you_like_to_work_on,สวัสดี วันนี้จะแก้ไฟล์อะไรดี,Hi! What would you like to work on?
+pick_a_pdf_file_then_choose_what_you_want_to_do,เลือกไฟล์ PDF ที่ต้องการ แล้วเลือกสิ่งที่อยากทำได้เลย,"Pick a PDF file, then choose what you want to do"
+open_pdf,เปิดไฟล์ PDF,Open PDF
+or_drop_a_file_here,หรือลากไฟล์มาวางตรงนี้,or drop a file here
+what_do_you_want_to_do,อยากทำอะไรกับไฟล์,What do you want to do?
+see_all,ดูทั้งหมด,See all
+edit_text,แก้ข้อความ,Edit text
+change_delete_or_add_text,แก้ ลบ หรือเพิ่มข้อความ,"Change, delete or add text"
+merge_pdfs,รวมไฟล์ PDF,Merge PDFs
+combine_several_files_into_one,รวมหลายไฟล์เป็นไฟล์เดียว,Combine several files into one
+split_pdf,แยกไฟล์ PDF,Split PDF
+save_pages_as_a_new_file,แยกบางหน้าเป็นไฟล์ใหม่,Save pages as a new file
+place_your_signature_image,วางรูปลายเซ็นในเอกสาร,Place your signature image
+set_password,ตั้งรหัสผ่าน,Set password
+ask_for_a_password_to_open,ต้องใส่รหัสก่อนเปิดไฟล์,Ask for a password to open
+rotate_pages,หมุนหน้า,Rotate pages
+fix_upside_down_pages,แก้หน้าที่กลับหัวหรือตะแคง,Fix upside-down pages
+add_watermark,ใส่ลายน้ำ,Add watermark
+faint_text_on_every_page,ใส่ข้อความจาง ๆ ทุกหน้า,Faint text on every page
+print,พิมพ์,Print
+send_the_file_to_your_printer,สั่งพิมพ์ออกเครื่องพิมพ์,Send the file to your printer
+recent_files,ไฟล์ที่เปิดล่าสุด,Recent files
+clear_list,ล้างรายการ,Clear list
+lease_agreement_pdf,สัญญาเช่าบ้าน.pdf,Lease agreement.pdf
+quotation_december_pdf,ใบเสนอราคา_ธันวาคม.pdf,Quotation_December.pdf
+10_minutes_ago,10 นาทีที่แล้ว,10 minutes ago
+yesterday_4_20_pm,เมื่อวาน 16:20,"Yesterday, 4:20 PM"
+dec_28_2026,28 ธ.ค. 2569,"Dec 28, 2026"
+8_pages_1_2_mb,8 หน้า · 1.2 MB,8 pages · 1.2 MB
+3_pages_420_kb,3 หน้า · 420 KB,3 pages · 420 KB
+24_pages_8_6_mb,24 หน้า · 8.6 MB,24 pages · 8.6 MB
+file,ไฟล์,File
+edit_text_2,แก้ไขข้อความ,Edit text
+pages,จัดการหน้า,Pages
+fill_in,กรอกข้อมูล,Fill in
+sign,เซ็นชื่อ,Sign
+password,รหัสผ่าน,Password
+watermark,ลายน้ำ,Watermark
+highlight,ไฮไลต์,Highlight
+notes,โน้ต,Notes
+view,มุมมอง,View
+lease_agreement_pdf_pdf_editor_mint,สัญญาเช่าบ้าน.pdf  ·  PDF Editor Mint,Lease agreement.pdf  ·  PDF Editor Mint
+search_in_file,ค้นหาคำในไฟล์,Search in file
+english,ไทย,English
+save,บันทึก,Save
+page_2_of_8,หน้า 2 จาก 8,Page 2 of 8
+add_text,เพิ่มข้อความ,Add text
+text,ข้อความ,Text
+font,ตัวอักษร,Font
+spacing,ระยะห่าง,Spacing
+paragraph,ย่อหน้า,Paragraph
+add_image,เพิ่มรูป,Add image
+add_link,เพิ่มลิงก์,Add link
+draw_shape,วาดรูปทรง,Draw shape
+insert,เพิ่มลงในหน้า,Insert
+delete,ลบที่เลือก,Delete
+unsaved_changes,ยังไม่ได้บันทึกการแก้ไข,Unsaved changes
+select_all,เลือกทุกหน้า,Select all
+select,เลือก,Select
+delete_pages,ลบหน้า,Delete pages
+add_blank_page,เพิ่มหน้าว่าง,Add blank page
+selected_pages,หน้าที่เลือก,Selected pages
+split,แยกไฟล์,Split
+merge,รวมไฟล์,Merge
+lease_agreement_pdf_8_pages,สัญญาเช่าบ้าน.pdf  ·  8 หน้า,Lease agreement.pdf  ·  8 pages
+click_to_select_pages_drag_a_page_to_change_the_,คลิกเพื่อเลือกหน้า  ·  ลากหน้าไปวางเพื่อเปลี่ยนลำดับ,Click to select pages  ·  Drag a page to change the order
+2_pages_selected,เลือกไว้ 2 หน้า,2 pages selected
+rotate,หมุน,Rotate
+delete_2,ลบ,Delete
+save_as_new_file,แยกออกเป็นไฟล์ใหม่,Save as new file
+signature,ลายเซ็น,Signature
+place_signature,วางลายเซ็น,Place signature
+add_date,ใส่วันที่,Add date
+drag_to_move,ลากย้าย,Drag to move
+my_signatures,ลายเซ็นของฉัน,My signatures
+pick_one_then_click_where_it_goes,เลือกลายเซ็น แล้วคลิกตรงที่จะวาง,"Pick one, then click where it goes"
+signature_png,ลายเซ็น.png,signature.png
+add_signature_image,เพิ่มรูปลายเซ็น,Add signature image
+photograph_your_signature_on_white_paper,ถ่ายรูปลายเซ็นบนกระดาษขาว,Photograph your signature on white paper
+and_choose_that_image_png_or_jpg,แล้วเลือกรูปนั้นมาใช้ (PNG หรือ JPG),and choose that image (PNG or JPG)
+signatures_stay_on_this_computer,ลายเซ็นเก็บไว้ในเครื่องนี้เท่านั้น,Signatures stay on this computer
+use_the_bin_on_a_card_to_delete_it,กดถังขยะบนการ์ดเพื่อลบได้ทุกเมื่อ,Use the bin on a card to delete it
+anyone_opening_the_file_will_need_it,ทุกคนต้องใส่รหัสนี้ก่อนเปิดไฟล์,Anyone opening the file will need it
+type_it_again,พิมพ์รหัสอีกครั้ง,Type it again
+fairly_hard_to_guess,รหัสนี้เดายากพอใช้,Fairly hard to guess
+passwords_match,รหัสตรงกัน,Passwords match
+if_you_forget_it_the_file_can_t_be_opened_keep_i,ถ้าลืมรหัสจะเปิดไฟล์นี้ไม่ได้ ควรจดเก็บไว้,"If you forget it, the file can't be opened. Keep it safe."
+cancel,ยกเลิก,Cancel
+undo,เลิกทำ,Undo
+redo,ทำซ้ำ,Redo
+align_left,ชิดซ้าย,Align left
+app_language,ภาษาของโปรแกรม,App language
+the_language_of_menus_and_buttons,ภาษาที่ใช้ในเมนูและปุ่มต่าง ๆ,The language of menus and buttons
+text_size,ขนาดตัวหนังสือ,Text size
+makes_menus_and_buttons_bigger_and_easier_to_rea,ทำให้เมนูและปุ่มใหญ่ขึ้น อ่านง่ายขึ้น,Makes menus and buttons bigger and easier to read
+normal,ปกติ,Normal
+large,ใหญ่,Large
+extra_large,ใหญ่มาก,Extra large
+default_font,ฟอนต์ตั้งต้น,Default font
+used_when_you_add_new_text_to_a_file,ฟอนต์ที่ใช้เมื่อพิมพ์ข้อความใหม่ลงในไฟล์,Used when you add new text to a file
+privacy,ความเป็นส่วนตัว,Privacy
+files_signatures_and_the_recent_list_stay_on_thi,ไฟล์ ลายเซ็น และรายการไฟล์ล่าสุดเก็บไว้ในเครื่องนี้เท่านั้น,"Files, signatures and the recent list stay on this computer"
+remember_recently_opened_files,จำรายการไฟล์ที่เปิดล่าสุด,Remember recently opened files
+clear_recent_files,ล้างรายการไฟล์ล่าสุด,Clear recent files
+delete_saved_signatures,ลบลายเซ็นที่บันทึกไว้,Delete saved signatures
+read_privacy_policy,อ่านนโยบายความเป็นส่วนตัว,Read privacy policy
+for_windows_and_mac,สำหรับ Windows และ Mac,For Windows and Mac
+what_s_new,ดูว่ามีอะไรใหม่,What's new
+page_n,หน้า {n},Page {n}
+page_n_of_m,หน้า {n} จาก {m},Page {n} of {m}
+n_pages_selected,เลือกไว้ {n} หน้า,{n} pages selected
