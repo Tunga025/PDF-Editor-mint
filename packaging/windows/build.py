@@ -1,6 +1,6 @@
 """Build the Windows installer on Linux: python3 packaging/windows/build.py OUTPUT.exe
 
-Needs: pip, fonttools, makensis (nsis), x86_64-w64-mingw32-gcc and, for the plugin that draws the installer, i686-w64-mingw32-gcc.
+Needs: pip, pillow, makensis (nsis), x86_64-w64-mingw32-gcc and, for the plugin that draws the installer, i686-w64-mingw32-gcc.
 """
 import shutil
 import subprocess
@@ -9,11 +9,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from fontTools.ttLib import TTFont
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
+from backdrop import save_backdrop  # noqa: E402
 from pdfthai import LABEL, NAME, VERSION  # noqa: E402
 
 WORK = ROOT / "build"
@@ -106,6 +105,7 @@ def add_app():
         shutil.copytree(ROOT / part, STAGE / "app" / part, ignore=shutil.ignore_patterns("__pycache__", "macos*.py"))
     shutil.copy(ROOT / "main.py", STAGE / "app")
     shutil.copy(ROOT / "LICENSES.txt", STAGE / "licenses" / "README.txt")
+    shutil.copy(HERE / "look" / "OFL-Anuphan.txt", STAGE / "licenses" / "Anuphan.txt")
     # Paths Python may use; nothing outside this folder is ever searched.
     (STAGE / "python313._pth").write_text("lib\\std\nlib\\dlls\nlib\\site\napp\n")
 
@@ -120,25 +120,17 @@ def fill_in(name):
     return path
 
 
-def count_families(fonts):
-    names = (TTFont(path, lazy=True)["name"] for path in fonts.glob("*.ttf"))
-    return len({name.getDebugName(16) or name.getDebugName(1) for name in names})
-
-
 def list_files(first_percent=5, last_percent=95):
-    """The lines of the installer that lay out the program's files, with how far it is in between. The fonts come last."""
-    fonts = STAGE / "app" / "fonts"
-    files = sorted((path for path in STAGE.rglob("*") if path.is_file()), key=lambda path: (fonts in path.parents, path.parent, path.name))
+    """The lines of the installer that lay out the program's files, with how far it is in between."""
+    files = sorted((path for path in STAGE.rglob("*") if path.is_file()), key=lambda path: (path.parent, path.name))
     total = sum(path.stat().st_size for path in files)
     lines, folder, done, shown = [], None, 0, 0
     for path in files:
         percent = first_percent + (last_percent - first_percent) * done // total
         if percent != shown:
-            lines.append(f'!insertmacro PERCENT "" {percent}')
+            lines.append(f"!insertmacro REACHED {percent}")
             shown = percent
         if path.parent != folder:
-            if fonts in path.parents and (folder is None or fonts not in (folder, *folder.parents)):
-                lines.append(f'!insertmacro STEP "กำลังเพิ่มฟอนต์ไทย {count_families(fonts)} แบบ"')
             folder = path.parent
             inside = str(folder.relative_to(STAGE)).replace("/", "\\")
             lines.append('SetOutPath "$INSTDIR"' if inside == "." else f'SetOutPath "$INSTDIR\\{inside}"')
@@ -169,7 +161,9 @@ def main(out):
     subprocess.run(["x86_64-w64-mingw32-gcc", "-O2", "-municode", "-mwindows", "-static", fill_in("launcher.c"), WORK / "rc.o",
                     "-o", STAGE / "PDFThai.exe"], cwd=HERE, check=True)
     files, megabytes = list_files()
-    subprocess.run(["makensis", "-V2", "-WX", "-INPUTCHARSET", "UTF8", f"-DFILES={files}", f"-DMEGABYTES={megabytes:.0f}", f"-DPLUGIN={build_plugin()}",
+    backdrop = WORK / "backdrop.bmp"
+    save_backdrop(backdrop)
+    subprocess.run(["makensis", "-V2", "-WX", "-INPUTCHARSET", "UTF8", f"-DFILES={files}", f"-DMEGABYTES={megabytes:.0f}", f"-DPLUGIN={build_plugin()}", f"-DBACKDROP={backdrop}",
                     f"-DOUT={Path(out).resolve()}", f"-DSTAGE={STAGE}", f"-DVERSION={VERSION}",
                     f"-DLABEL={LABEL}", f"-DAPP={NAME}", "installer.nsi"],
                    cwd=HERE, check=True)
