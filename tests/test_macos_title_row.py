@@ -49,3 +49,19 @@ def test_events_during_the_end_of_the_window_do_no_harm(row):
     title_row = row.findChild(TitleRow)
     vars(title_row).clear()  # what Python's clean-up does to it
     assert title_row.eventFilter(row, QEvent(QEvent.Type.MouseButtonDblClick)) is False
+
+
+def test_every_widget_up_to_the_window_may_reach_under_the_title_bar(row):
+    safe = Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea
+    assert not any(widget.testAttribute(safe) for widget in (row, row.parentWidget(), row.window()))
+
+
+def test_row_joined_before_it_is_in_the_window_reaches_the_top_too(qt):  # noqa: F811
+    window, page, row = QMainWindow(), QWidget(), QWidget()
+    QVBoxLayout(page).addWidget(row)
+    MacOS().join_title_row(window, row)
+    window.setCentralWidget(page)
+    window.show()
+    safe = Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea
+    assert not any(widget.testAttribute(safe) for widget in (row, page, window))
+    window.close()

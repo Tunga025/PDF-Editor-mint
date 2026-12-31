@@ -1,9 +1,15 @@
 """The parts of the macOS version that need Qt: files sent by Finder and the menus at the top of the screen."""
+import ctypes
+import ctypes.util
+
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication
 
 from ..language import tr
+from ..theme import px
+
+_TITLE_HIDDEN = 1   # NSWindowTitleHidden
 
 
 class MacApplication(QApplication):
@@ -34,6 +40,7 @@ class TitleRow(QObject):
     The row keeps its own height and widgets. Its empty places move the window, like a title bar does.
     """
     BUTTONS = 80  # what the three round buttons take at the left
+    HEIGHT = 36   # macOS puts the round buttons 14 to 16 points below the edge; a low row has its own beside them
 
     def __init__(self, window, row):
         super().__init__(row)
@@ -41,9 +48,10 @@ class TitleRow(QObject):
         self._margins = row.contentsMargins()
         window.setWindowFlag(Qt.WindowType.ExpandedClientAreaHint)
         window.setWindowFlag(Qt.WindowType.NoTitleBarBackgroundHint)
-        self._reach_the_top()
+        row.setFixedHeight(px(self.HEIGHT))
         self._make_room()
         self._answers = {
+            QEvent.Type.Show: self._take_the_place,
             QEvent.Type.MouseButtonPress: self._move_window,
             QEvent.Type.MouseButtonDblClick: self._change_size,
             QEvent.Type.WindowStateChange: self._make_room,
@@ -58,12 +66,14 @@ class TitleRow(QObject):
             answer()
         return False
 
-    def _reach_the_top(self):
-        """Qt keeps the contents of every widget below the title bar unless it is told not to."""
+    def _take_the_place(self):
+        """Only now is the row inside the window. Qt keeps contents below the title bar unless every widget
+        from the row up to the window is told not to."""
         widget = self._row
         while widget:
             widget.setAttribute(Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, False)
             widget = None if widget is self._window else widget.parentWidget()
+        hide_title(self._window)
 
     def _make_room(self):
         left, top, right, bottom = (getattr(self._margins, side)() for side in ("left", "top", "right", "bottom"))
@@ -79,6 +89,20 @@ class TitleRow(QObject):
             self._window.showNormal()
         else:
             self._window.showMaximized()
+
+
+def hide_title(window):
+    """The row shows the file's name, so macOS need not write it there too. Dock and Mission Control still know it."""
+    if QApplication.platformName() != "cocoa":
+        return
+    objc = ctypes.CDLL(ctypes.util.find_library("objc"))
+    objc.sel_registerName.restype, objc.sel_registerName.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
+    address = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+    ask = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(address)
+    tell = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long)(address)
+    native = ask(int(window.winId()), objc.sel_registerName(b"window"))
+    if native:
+        tell(native, objc.sel_registerName(b"setTitleVisibility:"), _TITLE_HIDDEN)
 
 
 def build_menu_bar(window):

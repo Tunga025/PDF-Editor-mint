@@ -287,6 +287,27 @@ def test_full_screen(win):
     assert not win.isFullScreen() and win.ribbon.isVisible() and win.tab_row.isVisible() and win.side.isVisible()
 
 
+def test_full_screen_of_the_system_keeps_the_tools(win):
+    win.showFullScreen()  # what the green button of a Mac does
+    win.a_read.trigger()
+    assert win.ribbon.isVisible() and win.tab_row.isVisible() and win.title_row.isVisible()
+    win.a_full.trigger()
+    assert win.isFullScreen() and not win.ribbon.isVisible()
+    win.showNormal()      # and pressing it again
+    assert win.ribbon.isVisible() and win.title_row.isVisible() and not win.isFullScreen()
+
+
+def test_file_in_front_comes_back_when_it_is_opened_from_the_first_screens(win):
+    path = str(DATA / "chrome.pdf")
+    win.load(path)
+    win.show_home()
+    win.home.fileWanted.emit(path)  # chosen among the latest files
+    assert not win.is_at_home()
+    win.show_home()
+    win.receive([path])             # a double click outside the program
+    assert not win.is_at_home()
+
+
 def test_print(win, tmp_path):
     from test_printing import lying, print_job
     from PySide6.QtPrintSupport import QPrinter
