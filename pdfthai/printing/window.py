@@ -72,7 +72,7 @@ class PrintDialog(FittingDialog):
         picture = QLabel()
         picture.setPixmap(icon("print").pixmap(20, 20))
         heading = QLabel(tr("พิมพ์เอกสาร"))
-        heading.setObjectName("section")
+        heading.setObjectName("formSection")
         about = ShortenedLabel(tr("{} ({} หน้า)", self._name, self._document.page_count), Qt.TextElideMode.ElideMiddle)
         about.setObjectName("quiet")
         head = QHBoxLayout()

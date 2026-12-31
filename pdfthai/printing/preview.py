@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVB
 
 from ..icons import icon
 from ..language import tr
-from ..theme import BLUE, SOFT
+from ..theme import DEEP, SOFT
 from .pictures import KEPT, PagePictures, SidePainter
 from .plan import View
 
@@ -97,7 +97,7 @@ class PaperView(QWidget):
 
     @staticmethod
     def _draw_fold(painter, paper):
-        painter.setPen(QPen(QColor(BLUE), 1.5, Qt.PenStyle.DashLine))
+        painter.setPen(QPen(QColor(DEEP), 1.5, Qt.PenStyle.DashLine))
         middle = paper.width() / 2
         painter.drawLine(QPointF(middle, 0), QPointF(middle, paper.height()))
         note = QRectF(0, paper.height(), paper.width(), FOLD_NOTE)
@@ -116,7 +116,7 @@ class Preview(QWidget):
         self._both_sides, self._look = False, (False, True)
         self.paper = PaperView(document)
         heading = QLabel(tr("ตัวอย่างก่อนพิมพ์"))
-        heading.setObjectName("section")
+        heading.setObjectName("formSection")
         self.size_note, self.where = QLabel(), QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
         self.size_note.setObjectName("quiet")
         self.where.setWordWrap(True)

@@ -20,7 +20,7 @@ NONE = QPrinter.DuplexMode.DuplexNone
 
 def _heading(text):
     label = QLabel(text)
-    label.setObjectName("section")
+    label.setObjectName("formSection")
     return label
 
 

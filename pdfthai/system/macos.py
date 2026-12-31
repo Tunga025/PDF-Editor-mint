@@ -70,6 +70,10 @@ class MacOS(System):
         from .macos_window import build_menu_bar
         build_menu_bar(window)
 
+    def join_title_row(self, window, row):
+        from .macos_window import TitleRow
+        TitleRow(window, row)
+
     def choose_default_program(self, window):
         """macOS lets only the person choose, in Finder."""
         from PySide6.QtWidgets import QMessageBox

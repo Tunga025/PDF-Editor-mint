@@ -1,5 +1,5 @@
 """The parts of the macOS version that need Qt: files sent by Finder and the menus at the top of the screen."""
-from PySide6.QtCore import QEvent, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication
 
@@ -26,6 +26,59 @@ class MacApplication(QApplication):
     def connect_window(self, window):
         self._window = window
         window.receive(self._early_files)
+
+
+class TitleRow(QObject):
+    """Lets the first row of the window take the place of the title bar, beside the round buttons of macOS.
+
+    The row keeps its own height and widgets. Its empty places move the window, like a title bar does.
+    """
+    BUTTONS = 80  # what the three round buttons take at the left
+
+    def __init__(self, window, row):
+        super().__init__(row)
+        self._window, self._row = window, row
+        self._margins = row.contentsMargins()
+        window.setWindowFlag(Qt.WindowType.ExpandedClientAreaHint)
+        window.setWindowFlag(Qt.WindowType.NoTitleBarBackgroundHint)
+        self._reach_the_top()
+        self._make_room()
+        self._answers = {
+            QEvent.Type.MouseButtonPress: self._move_window,
+            QEvent.Type.MouseButtonDblClick: self._change_size,
+            QEvent.Type.WindowStateChange: self._make_room,
+        }
+        row.installEventFilter(self)
+        window.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        expected = self._window if event.type() == QEvent.Type.WindowStateChange else self._row
+        answer = self._answers.get(event.type())
+        if answer and watched is expected:
+            answer()
+        return False
+
+    def _reach_the_top(self):
+        """Qt keeps the contents of every widget below the title bar unless it is told not to."""
+        widget = self._row
+        while widget:
+            widget.setAttribute(Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, False)
+            widget = None if widget is self._window else widget.parentWidget()
+
+    def _make_room(self):
+        left, top, right, bottom = (getattr(self._margins, side)() for side in ("left", "top", "right", "bottom"))
+        buttons = 0 if self._window.isFullScreen() else self.BUTTONS  # a full screen has no round buttons
+        self._row.setContentsMargins(left + buttons, top, right, bottom)
+
+    def _move_window(self):
+        if handle := self._window.windowHandle():
+            handle.startSystemMove()
+
+    def _change_size(self):
+        if self._window.isMaximized():
+            self._window.showNormal()
+        else:
+            self._window.showMaximized()
 
 
 def build_menu_bar(window):

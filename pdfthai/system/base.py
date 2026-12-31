@@ -53,6 +53,9 @@ class System:
     def build_menu_bar(self, window):
         """Windows keeps every command in the tool bar, so there is nothing to build."""
 
+    def join_title_row(self, window, row):
+        """Called before the window is shown, when its first row is ready to take the place of the title bar."""
+
     # -- printers --------------------------------------------------------
 
     def printer_settings(self):

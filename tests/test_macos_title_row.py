@@ -1,0 +1,44 @@
+"""The first row of the window in the place of the title bar on a Mac. How it looks is checked on a real one."""
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QPushButton, QVBoxLayout, QWidget
+
+from pdfthai.system.macos import MacOS
+from test_ui import qt  # noqa: F401
+
+
+@pytest.fixture
+def row(qt):  # noqa: F811
+    window, page, row = QMainWindow(), QWidget(), QWidget()
+    line = QHBoxLayout(row)
+    line.setContentsMargins(0, 0, 0, 0)
+    row.setContentsMargins(8, 4, 8, 4)
+    line.addWidget(QPushButton("Undo"))
+    line.addStretch()
+    QVBoxLayout(page).addWidget(row)
+    window.setCentralWidget(page)
+    MacOS().join_title_row(window, row)
+    window.resize(600, 300)
+    window.show()
+    yield row
+    window.close()
+
+
+def test_row_leaves_room_for_the_round_buttons_except_in_full_screen(qt, row):  # noqa: F811
+    assert row.contentsMargins().left() == 88
+    row.window().showFullScreen()
+    qt.processEvents()
+    assert row.contentsMargins().left() == 8
+    row.window().showNormal()
+    qt.processEvents()
+    assert row.contentsMargins().left() == 88
+
+
+def test_double_click_on_the_row_changes_the_size_but_on_a_button_does_not(qt, row):  # noqa: F811
+    QTest.mouseDClick(row.findChild(QPushButton), Qt.MouseButton.LeftButton)
+    assert not row.window().isMaximized()
+    QTest.mouseDClick(row, Qt.MouseButton.LeftButton)
+    assert row.window().isMaximized()
+    QTest.mouseDClick(row, Qt.MouseButton.LeftButton)
+    assert not row.window().isMaximized()
