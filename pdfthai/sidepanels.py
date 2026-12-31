@@ -9,6 +9,7 @@ from .icons import icon, tinted
 from .language import tr
 from .messages import NAME, show_error
 from .parts import Glyph, label, picture_button
+from .thai import with_places_to_wrap
 from .theme import DEEP, FAINT, px
 
 CARD_HEIGHT = 110
@@ -202,7 +203,7 @@ class NotesPanel(SidePanel):
         self._empty.setVisible(self.list.count() == 0)
 
     def _add(self, number, remark, chosen):
-        item = QListWidgetItem(icon("note", DEEP), tr("หน้า {}", number + 1) + "\n" + (remark.text.strip() or "-"))
+        item = QListWidgetItem(icon("note", DEEP), tr("หน้า {}", number + 1) + "\n" + with_places_to_wrap(remark.text.strip() or "-"))
         item.setData(Qt.ItemDataRole.UserRole, (number, remark))
         item.setToolTip(remark.text)
         self.list.addItem(item)

@@ -366,3 +366,14 @@ def test_a_locked_file_opens_every_tab_without_changing_anything(five, tmp_path)
         if key != worktabs.PAGES:
             click(five, 200, 300)
     assert not five.document.dirty and not five.a_image.isEnabled()
+
+
+def test_thai_words_wrap_without_help_from_the_system(qt):  # noqa: F811
+    """Windows and macOS don't tell Qt where Thai words end, so the program marks the places itself."""
+    from pdfthai.parts import Paragraph
+    from pdfthai.thai import with_places_to_wrap
+    words = "รวมหลายไฟล์เป็นไฟล์เดียว (PDF) 1.50 บาท"
+    marked = with_places_to_wrap(words)
+    assert marked.replace("\u200b", "") == words
+    assert "หลาย\u200bไฟล์" in marked and "(PDF)" in marked
+    assert Paragraph(words).text() == words

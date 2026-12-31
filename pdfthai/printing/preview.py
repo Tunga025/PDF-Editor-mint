@@ -5,6 +5,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVB
 
 from ..icons import icon
 from ..language import tr
+from ..parts import Paragraph
+from ..thai import with_places_to_wrap
 from ..theme import DEEP, SOFT
 from .pictures import KEPT, PagePictures, SidePainter
 from .plan import View
@@ -53,7 +55,7 @@ class PaperView(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self._view is None:
             painter.setPen(QColor(SOFT))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, tr("ยังไม่มีหน้าให้แสดง"))
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, with_places_to_wrap(tr("ยังไม่มีหน้าให้แสดง")))
         else:
             self._draw_sheets(painter, ratio)
         painter.end()
@@ -117,9 +119,8 @@ class Preview(QWidget):
         self.paper = PaperView(document)
         heading = QLabel(tr("ตัวอย่างก่อนพิมพ์"))
         heading.setObjectName("formSection")
-        self.size_note, self.where = QLabel(), QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
+        self.size_note, self.where = QLabel(), Paragraph(alignment=Qt.AlignmentFlag.AlignCenter)
         self.size_note.setObjectName("quiet")
-        self.where.setWordWrap(True)
         self.back = self._arrow("previous", tr("ดูแผ่นก่อนหน้า"), -1)
         self.next = self._arrow("next", tr("ดูแผ่นถัดไป"), 1)
         head, foot = QHBoxLayout(), QHBoxLayout()

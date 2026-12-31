@@ -4,13 +4,30 @@ from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QWidget
 
 from .icons import icon, tinted
+from .thai import with_places_to_wrap
 from .theme import FAINT, ORANGE, PALE, SOFT, px
 
 
+class Paragraph(QLabel):
+    """Words that go on in the next line where a word ends, in Thai too."""
+
+    def __init__(self, text="", **options):
+        super().__init__(**options)
+        self._words = ""
+        self.setWordWrap(True)
+        self.setText(text)
+
+    def setText(self, text):
+        self._words = text
+        super().setText(with_places_to_wrap(text))
+
+    def text(self):
+        return self._words
+
+
 def label(text, name="", wraps=False) -> QLabel:
-    words = QLabel(text)
+    words = Paragraph(text) if wraps else QLabel(text)
     words.setObjectName(name)
-    words.setWordWrap(wraps)
     return words
 
 

@@ -35,6 +35,8 @@ def _words():
     return words, max(map(len, words), default=0)
 
 
+_WRAP = "\u200b"   # takes no room
+_THAI_LETTER = re.compile("[\u0e01-\u0e2f\u0e30-\u0e3a\u0e40-\u0e4e]")
 _CLUSTER = re.compile(
     "[\u0e40-\u0e44]?[\u0e01-\u0e2e](?:[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]*)[\u0e30\u0e32\u0e33\u0e45]?"
     "(?:[\u0e01-\u0e2e]\u0e4c)?|.", re.S)
@@ -83,6 +85,14 @@ def segments(text: str) -> list[str]:
             out[-1] += parts.pop(0)
         out.extend(parts)
     return out
+
+
+def with_places_to_wrap(text: str) -> str:
+    """Mark where Thai text may go on in the next line. Qt finds that by itself only on Linux."""
+    pieces = segments(text)
+    marks = (_WRAP if _THAI_LETTER.match(before[-1]) and _THAI_LETTER.match(after) else ""
+             for before, after in zip(pieces, pieces[1:] + [" "]))
+    return "".join(piece + mark for piece, mark in zip(pieces, marks))
 
 
 # -- words as people choose them ---------------------------------------------------

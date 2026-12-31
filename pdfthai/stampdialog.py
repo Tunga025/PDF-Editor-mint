@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFileDialog, QFormLayout, 
 from .language import ENGLISH_CODE, THAI, current_language, tr
 from .messages import PICTURE_FILTER
 from .pagescope import PageScope
+from .parts import Paragraph
 from .settings import last_folder, remember_folder
 from .stamps import Once, PictureStamp, Repeated, Stamp, TextStamp, picture_bytes
 from .tooldialog import ToolDialog
@@ -91,8 +92,7 @@ class PictureSource(StampSource):
         choose = QPushButton(tr("เลือกรูป…"))
         choose.setAutoDefault(False)
         choose.clicked.connect(self._choose)
-        self._name = QLabel(tr("ยังไม่ได้เลือกรูป"))
-        self._name.setWordWrap(True)
+        self._name = Paragraph(tr("ยังไม่ได้เลือกรูป"))
         column = QVBoxLayout(self)
         column.addWidget(choose, 0, Qt.AlignmentFlag.AlignLeft)
         column.addWidget(self._name)

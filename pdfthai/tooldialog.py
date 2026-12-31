@@ -3,7 +3,7 @@ from abc import abstractmethod
 
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from .fitting import FittingArea, FittingDialog
 from .language import tr
@@ -133,9 +133,7 @@ class ToolDialog(FittingDialog):
         super().accept()
 
     def add_note(self, text):
-        note = QLabel(text)
-        note.setObjectName("quiet")
-        note.setWordWrap(True)
+        note = label(text, "quiet", wraps=True)
         note.setMinimumHeight(note.sizeHint().height())
         self.form.addRow(note)
         return note

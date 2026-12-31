@@ -7,6 +7,7 @@ import pymupdf
 
 from .fitting import FittedPicture, FittingArea, FittingDialog
 from .language import tr
+from .parts import label
 from .watermark import Mark, remove_from_page
 
 WIDTH, HEIGHT = 300, 400
@@ -38,9 +39,7 @@ class WatermarkDialog(FittingDialog):
         grid.setHorizontalSpacing(18)
         for column, (title, picture) in enumerate(((tr("หน้า {} ตอนนี้ ส่วนที่จะลบเป็นสีแดง", self.shown + 1), self.before),
                                                    (tr("หลังลบ"), self.after))):
-            name = QLabel(title)
-            name.setObjectName("quiet")
-            name.setWordWrap(True)
+            name = label(title, "quiet", wraps=True)
             picture.setObjectName("sheet")
             grid.addWidget(name, 0, column)
             grid.addWidget(picture, 1, column)
