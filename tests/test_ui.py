@@ -287,6 +287,16 @@ def test_full_screen(win):
     assert not win.isFullScreen() and win.ribbon.isVisible() and win.tab_row.isVisible() and win.side.isVisible()
 
 
+def test_full_screen_of_the_system_keeps_the_tools(win):
+    win.showFullScreen()  # what the green button of a Mac does
+    win.a_read.trigger()
+    assert win.ribbon.isVisible() and win.tab_row.isVisible() and win.title_row.isVisible()
+    win.a_full.trigger()
+    assert win.isFullScreen() and not win.ribbon.isVisible()
+    win.showNormal()      # and pressing it again
+    assert win.ribbon.isVisible() and win.title_row.isVisible() and not win.isFullScreen()
+
+
 def test_print(win, tmp_path):
     from test_printing import lying, print_job
     from PySide6.QtPrintSupport import QPrinter

@@ -5,7 +5,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QMainWindow, QMenu, QMessageBox, QSplitter, QStackedWidget,
                                QTabWidget, QVBoxLayout, QWidget)
@@ -69,7 +69,7 @@ class MainWindow(QMainWindow):
         self.updater = Updater(self)
         self.resize(QSize(1280, 860).boundedTo(self.screen().availableGeometry().size() - FRAME))
         self.setAcceptDrops(True)
-        self._updating = False
+        self._updating = self._shows_only_page = False
         self.tab = worktabs.VIEW
         self._hint = ""
         self._strip_width = STRIP
@@ -378,7 +378,7 @@ class MainWindow(QMainWindow):
 
     def show_home(self, place=home.START):
         """The first screens. Open files stay open behind them."""
-        if self.isFullScreen():
+        if self._shows_only_page:
             self.full_screen()
         self.view.commit()
         self.home.back_to(self.files.front.name if self.document else None)
@@ -431,8 +431,8 @@ class MainWindow(QMainWindow):
 
     def _sync_bars(self):
         """The first screens have their own buttons, and a full screen shows only the page."""
-        working = self.document is not None and not self.is_at_home() and not self.isFullScreen()
-        self.title_row.setVisible(not self.isFullScreen())
+        working = self.document is not None and not self.is_at_home() and not self._shows_only_page
+        self.title_row.setVisible(not self._shows_only_page)
         for bar in (self.tab_row, self.ribbon, self.statusBar()):
             bar.setVisible(working)
         self.statusBar().unsaved.setVisible(bool(self.document and self.document.dirty))
@@ -440,7 +440,7 @@ class MainWindow(QMainWindow):
 
     def _fit_window(self):
         """Leave out what a small window has no room for."""
-        whole, wide = not self.isFullScreen(), self.width() >= px(NARROW)
+        whole, wide = not self._shows_only_page, self.width() >= px(NARROW)
         beside_pages = self.left.currentWidget() is self.side
         self.left.setVisible(whole and (wide or not beside_pages))
         width = px(self.sign_panel.WIDTH if wide else 230)
@@ -653,7 +653,7 @@ class MainWindow(QMainWindow):
         """Finish the typing in the file in front and remember how it looks, before another one is shown."""
         if not self.document:
             return
-        if self.isFullScreen():
+        if self._shows_only_page:
             self.full_screen()
         self.view.commit()
         self.files.front.look = self._look()
@@ -1073,7 +1073,11 @@ class MainWindow(QMainWindow):
         self.say(tr("ยกเลิกการพิมพ์แล้ว") if progress.stopped else tr("ส่งไปพิมพ์แล้ว {} หน้า", job.page_count))
 
     def full_screen(self):
-        on = not self.isFullScreen()
+        """Show only the page on the whole screen, or go back.
+
+        The system's own full screen, such as the green button of a Mac, keeps all tools: it is only a larger window.
+        """
+        on = self._shows_only_page = not self._shows_only_page
         self.showFullScreen() if on else self.showNormal()
         if on and self.tab == worktabs.PAGES:
             self.open_tab(worktabs.VIEW)
@@ -1088,8 +1092,14 @@ class MainWindow(QMainWindow):
         self._sync()
         self.view.setFocus()
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        left = event.type() == QEvent.Type.WindowStateChange and not self.isFullScreen()
+        if left and event.oldState() & Qt.WindowState.WindowFullScreen and self._shows_only_page:
+            self.full_screen()  # left by a way of the system, so the tools come back too
+
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
+        if event.key() == Qt.Key.Key_Escape and self._shows_only_page:
             self.full_screen()
         else:
             super().keyPressEvent(event)
