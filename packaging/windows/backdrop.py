@@ -1,12 +1,14 @@
 """Puts together the picture behind the installer's pages, at 250 %. cover.c makes it smaller to fit the screen."""
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 LOOK = Path(__file__).resolve().parent / "look"
 SCALE = 2.5
-LOGO, SMALL_LOGO, WORDMARK = (352, 62, 108), (19, 15, 30), (477, 87)  # places and sides in dots at 100 %
+LOGO, SMALL_LOGO = (352, 62, 108), (19, 15, 30)  # places and sides in dots at 100 %
 CURVE = ((475, 163), (560, 148), (655, 163))  # start, control point and end of the line under the name
+NAME_PLACE, NAME_SIZE = (477, 111), 32   # where its first letter stands
+INK, ORANGE = "#23272e", "#f58310"
 CURVE_COLOR, SHADOW_COLOR = "#FFB03C", (240, 110, 10)
 
 
@@ -42,13 +44,24 @@ def curved_line(size):
     return colored
 
 
-def save_backdrop(path):
+def wordmark(name, size):
+    """The program's name in large letters, its last word in orange."""
+    font = ImageFont.truetype(LOOK / "Anuphan-SemiBold.ttf", dots(NAME_SIZE))
+    start, _, last = name.rpartition(" ")
+    mark = Image.new("RGBA", size)
+    draw, (x, y) = ImageDraw.Draw(mark), map(dots, NAME_PLACE)
+    draw.text((x, y), start + " ", INK, font, anchor="ls")
+    draw.text((x + font.getlength(start + " "), y), last, ORANGE, font, anchor="ls")
+    return mark
+
+
+def save_backdrop(path, name):
     backdrop, logo = picture("window-background"), picture("logo-tile")
     place = dots(LOGO[0]), dots(LOGO[1])
     small = logo.resize((dots(SMALL_LOGO[2]),) * 2, Image.Resampling.LANCZOS)
     backdrop.alpha_composite(shadow_of(logo, place, backdrop.size))
     backdrop.alpha_composite(logo, place)
     backdrop.alpha_composite(small, (dots(SMALL_LOGO[0]), dots(SMALL_LOGO[1])))
-    backdrop.alpha_composite(picture("wordmark"), (dots(WORDMARK[0]), dots(WORDMARK[1])))
+    backdrop.alpha_composite(wordmark(name, backdrop.size))
     backdrop.alpha_composite(curved_line(backdrop.size))
     backdrop.convert("RGB").save(path)

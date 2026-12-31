@@ -89,7 +89,8 @@ QPushButton { background: #ffffff; border: 1px solid EDGE; border-radius: BUTTON
 QPushButton:hover { background: CREAM; border-color: RIM; }
 QPushButton:pressed { background: WASH; }
 QPushButton:focus { border-color: DEEP; }
-QPushButton:default, QPushButton#main { background: FIRE; border-color: ORANGE; color: #ffffff; font-weight: 600; }
+QPushButton:default, QPushButton#main { background: FIRE; border-color: ORANGE; color: #ffffff; }
+QPushButton#main { font-weight: 600; }
 QPushButton#main:hover, QPushButton:default:hover { background: FIRE_LIT; }
 QPushButton#main:focus, QPushButton:default:focus { border-color: INK; }
 QPushButton:disabled, QPushButton#main:disabled { background: #ece8df; border-color: #ece8df; color: FAINT; }
@@ -128,9 +129,9 @@ QListWidget#signatures::item { border: 2px solid transparent; border-radius: 6px
 QListWidget#signatures::item:hover { background: CREAM; }
 QListWidget#signatures::item:selected { background: WASH; border-color: DEEP; }
 
-QTabBar#files { background: #efebe3; border: 0; border-bottom: 1px solid LINE; }
+QTabBar#files { background: #efebe3; border: 0; border-bottom: 1px solid LINE; font-size: 14~; font-weight: 600; }
 QTabBar#files::tab { background: #efebe3; color: SOFT; border: 0; border-right: 1px solid EDGE; border-top: 2px solid #efebe3;
-  padding: 7px 6px 7px 14px; min-width: 70px; max-width: 176px; font-size: 14~; }
+  padding: 7px 6px 7px 14px; min-width: 70px; font-weight: 400; }
 QTabBar#files::tab:hover { background: PANEL; border-top-color: PANEL; color: INK; }
 QTabBar#files::tab:selected { background: #ffffff; color: ORANGE; border-top-color: DEEP; font-weight: 600; }
 QTabBar#files::scroller { width: 48px; }

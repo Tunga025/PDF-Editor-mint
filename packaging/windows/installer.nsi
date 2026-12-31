@@ -11,9 +11,9 @@ ManifestDPIAware true
 !include WordFunc.nsh
 !include "texts.nsh"
 
-!define OLD_APP "PDF ไทย"  ; the name up to version 1.2.1
+!define OLDEST_APP "PDF ไทย"  ; the name up to version 1.2.1
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PDFThai"
-Name "${APP} ${LABEL}"
+Name "${APP} ${LABEL}" "${APP_IN_DIALOGS} ${LABEL}"  ; NSIS wants a second & where a single one would underline a letter
 Caption "${APP}"
 UninstallCaption "${APP}"
 !macro NO_SUBTITLE NUMBER
@@ -213,7 +213,8 @@ Function LookForOldVersion
   ${WordFind} "$0" " " "+1" $OldVersion
   ; Someone who has thrown the icon away doesn't get it back.
   ${IfNot} ${FileExists} "$DESKTOP\${APP}.lnk"
-  ${AndIfNot} ${FileExists} "$DESKTOP\${OLD_APP}.lnk"
+  ${AndIfNot} ${FileExists} "$DESKTOP\${FORMER_APP}.lnk"
+  ${AndIfNot} ${FileExists} "$DESKTOP\${OLDEST_APP}.lnk"
     StrCpy $WantsDesktopIcon 0
   ${EndIf}
 FunctionEnd
@@ -536,6 +537,11 @@ FunctionEnd
   Delete "$INSTDIR\vcruntime140_1.dll"
 !macroend
 
+!macro REMOVE_SHORTCUTS NAME
+  Delete "$SMPROGRAMS\${NAME}.lnk"
+  Delete "$DESKTOP\${NAME}.lnk"
+!macroend
+
 ; Between two files: goes back when the person has pressed the button to stop. Only new installations have it.
 Function StopIfAsked
   ${If} ${Silent}
@@ -566,8 +572,8 @@ Section
   !include "${FILES}"  ; written by build.py: every file, and how far it is
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  Delete "$SMPROGRAMS\${OLD_APP}.lnk"
-  Delete "$DESKTOP\${OLD_APP}.lnk"
+  !insertmacro REMOVE_SHORTCUTS "${OLDEST_APP}"
+  !insertmacro REMOVE_SHORTCUTS "${FORMER_APP}"
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\PDFThai.exe"
   ${If} $WantsDesktopIcon == 1
     CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\PDFThai.exe"
@@ -615,8 +621,7 @@ Section "Uninstall"
   !insertmacro REMOVE_FILES "un."
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\${APP}.lnk"
-  Delete "$DESKTOP\${APP}.lnk"
+  !insertmacro REMOVE_SHORTCUTS "${APP}"
   Delete "$LOCALAPPDATA\PDFThai\PDFThai\fonts.json"
   Delete "$LOCALAPPDATA\PDFThai\PDFThai\fonts-2.json"
   RMDir /r "$TEMP\PDFEditorMint-fonts"

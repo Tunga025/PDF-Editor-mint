@@ -2,7 +2,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton
 
-from . import LABEL
+from . import FORMER_NAME, LABEL, NAME
 from .language import tr
 from .parts import label
 from .theme import px
@@ -44,8 +44,8 @@ class NewsWindow(_Telling):
 
     def __init__(self, parent):
         super().__init__(parent, tr("มีอะไรใหม่ใน {}", LABEL), "", "star")
-        for news in NEWS:
-            self._tell("•  " + tr(news))
+        for news in (tr("เปลี่ยนชื่อจาก {} เป็น {}", FORMER_NAME, NAME), *map(tr, NEWS)):
+            self._tell("•  " + news)
         look = QPushButton(tr("ตรวจหาเวอร์ชันใหม่"))
         look.setAutoDefault(False)
         look.clicked.connect(self._look)

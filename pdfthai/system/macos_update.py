@@ -31,6 +31,10 @@ mv "$new" "$app" || { mv "$old" "$app"; give_up; }
 "$opener" "$app" || { mv "$app" "$new"; mv "$old" "$app"; give_up; }
 rm -rf "$old" "$image"
 """
+_RENAME = """
+while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+[ -d "$2" ] && [ ! -e "$3" ] && mv "$2" "$3"
+"""
 _SECONDS_TO_QUIT = 120
 
 
@@ -53,11 +57,30 @@ def obstacle(app: Path | None) -> str | None:
     return None
 
 
+def take_new_name(app: Path | None, name: str, process=None):
+    """An update keeps the file name of the app it replaces. After this program has quit the app gets its present name.
+
+    Nothing happens while an update waits for the same moment, or when another app has that name already.
+    """
+    if obstacle(app) or app.name == f"{name}.app" or _beside(app, "new").exists():
+        return None
+    return _start_script(_RENAME, process or os.getpid(), app, app.with_name(f"{name}.app"))
+
+
+def _beside(app, kind):
+    return app.with_name(f".{app.stem}-{kind}.app")
+
+
+def _start_script(script, *arguments):
+    """Runs on by itself when this program is gone."""
+    return subprocess.Popen(["/bin/sh", "-c", script, "update", *map(str, arguments)], start_new_session=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 class MacUpdate:
     def __init__(self, app: Path, image: Path):
         self._app, self._image = app, image
-        self._new = app.with_name(f".{app.stem}-new.app")
-        self._old = app.with_name(f".{app.stem}-old.app")
+        self._new, self._old = _beside(app, "new"), _beside(app, "old")
 
     def prepare(self):
         """Lay the new app beside the installed one. Raises UpdateError and leaves nothing behind when it is not right."""
@@ -76,9 +99,8 @@ class MacUpdate:
 
     def swap_after_quit(self, process=None, opener="/usr/bin/open", seconds=_SECONDS_TO_QUIT):
         """Returns at once; the swap waits until this program is gone."""
-        arguments = (process or os.getpid(), self._app, self._new, self._old, self._image, opener, int(seconds * 5))
-        return subprocess.Popen(["/bin/sh", "-c", _SWAP, "update", *map(str, arguments)], start_new_session=True,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return _start_script(_SWAP, process or os.getpid(), self._app, self._new, self._old, self._image, opener,
+                             int(seconds * 5))
 
     def cancel(self):
         """Without the new app the waiting script does nothing."""

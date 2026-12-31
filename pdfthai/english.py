@@ -684,6 +684,7 @@ _LOOK = {
     "ค้นหาคำในไฟล์": "Search in file",
     "ปิด": "Close",
     "มีอะไรใหม่ใน {}": "What's new in {}",
+    "เปลี่ยนชื่อจาก {} เป็น {}": "Renamed from {} to {}",
     "หน้าตาใหม่ทั้งโปรแกรม ตัวหนังสือและปุ่มใหญ่ขึ้น": "A new look for the whole program, with larger text and buttons",
     "แต่ละแท็บทำงานเดียว หาเครื่องมือได้ง่ายขึ้น": "Each tab does one job, so tools are easier to find",
     "เครื่องมือใหม่: เพิ่มรูป เพิ่มลิงก์ วาดรูปทรง แปะโน้ต และกรอกแบบฟอร์ม": "New tools: add images, links, shapes and notes, and fill in forms",

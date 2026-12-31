@@ -79,6 +79,7 @@ class Group(QWidget):
         self._column.setContentsMargins(px(7 if tight else 12), px(8), px(7 if tight else 12), px(5))
         for button in self._buttons:
             button.show_tight(tight)
+        self._column.activate()  # so that the row knows the new width at once
 
 
 class Scroller(QWidget):

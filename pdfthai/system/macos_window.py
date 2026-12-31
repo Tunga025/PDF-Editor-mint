@@ -52,9 +52,9 @@ class TitleRow(QObject):
         window.installEventFilter(self)
 
     def eventFilter(self, watched, event):
-        expected = self._window if event.type() == QEvent.Type.WindowStateChange else self._row
-        answer = self._answers.get(event.type())
-        if answer and watched is expected:
+        # While a window goes away, Python can empty this object before Qt stops asking it.
+        answer = vars(self).get("_answers", {}).get(event.type())
+        if answer and watched is (self._window if event.type() == QEvent.Type.WindowStateChange else self._row):
             answer()
         return False
 

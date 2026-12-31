@@ -22,7 +22,7 @@
 !define WHAT_IT_DOES "แก้ ลบ หรือเพิ่มข้อความภาษาไทยและอังกฤษ$\nรวม แยก และหมุนหน้าในไฟล์ PDF$\nใส่ลายเซ็น ลายน้ำ รหัสผ่าน และสั่งพิมพ์ได้ในตัว¦Edit, delete or add Thai and English text$\nMerge, split and rotate PDF files$\nSign, watermark, password-protect and print"
 !define WHERE "ตำแหน่งที่ติดตั้ง¦Install location"
 !define WITH_ICON "สร้างทางลัดบนเดสก์ท็อป¦Create a desktop shortcut"
-!define CHOOSE_FOLDER "เลือกโฟลเดอร์ที่จะเก็บ ${APP}¦Choose the folder for ${APP}"
+!define CHOOSE_FOLDER "เลือกโฟลเดอร์ที่จะเก็บโปรแกรม¦Choose the folder for the program"
 
 ; ---- when a version is there already ----
 !define SAME_VERSION "มีเวอร์ชัน ${VERSION} อยู่แล้ว¦Version ${VERSION} is already here"

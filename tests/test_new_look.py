@@ -377,3 +377,48 @@ def test_thai_words_wrap_without_help_from_the_system(qt):  # noqa: F811
     assert marked.replace("\u200b", "") == words
     assert "หลาย\u200bไฟล์" in marked and "(PDF)" in marked
     assert Paragraph(words).text() == words
+
+
+def test_the_name_is_shown_whole(win):  # noqa: F811
+    """An ampersand means something else in rich text and in menus, so it could get lost."""
+    from PySide6.QtGui import QTextDocumentFragment
+    from pdfthai import NAME
+    brand = QTextDocumentFragment.fromHtml(win.home.sidebar._brand.text()).toPlainText()
+    assert brand == NAME
+    assert NAME in win.windowTitle() and win.title_row.name.text().endswith(NAME)
+    root = Path(__file__).parent.parent
+    assert (root / "README.md").read_text("utf-8").startswith(f"# {NAME}\n")
+    assert (root / "LICENSES.txt").read_text("utf-8").startswith(NAME)
+
+
+def test_short_file_names_are_whole_on_their_tabs(five, tmp_path):  # noqa: F811
+    """There was room for the names, but each lost its end."""
+    from PySide6.QtWidgets import QStyle, QStyleOptionTab
+    for name in ("สัญญาเช่าบ้าน.pdf", "ใบเสนอราคา.pdf"):
+        five.document.save(str(tmp_path / name))
+        five.load(str(tmp_path / name))
+    tabs = five.tabs
+    for place in range(tabs.count()):
+        option = QStyleOptionTab()
+        tabs.initStyleOption(option, place)
+        room = tabs.style().subElementRect(QStyle.SubElement.SE_TabBarTabText, option, tabs).width()
+        assert tabs.fontMetrics().horizontalAdvance(tabs.tabText(place)) <= room
+
+
+def test_the_row_of_tools_keeps_its_width(five):  # noqa: F811
+    five.resize(1280, 860)
+    widths = set()
+    for tab in ("edit", "view", "edit", "view", "edit"):
+        five.open_tab(tab)
+        if tab == "edit":
+            widths.add(five.ribbon._pages["edit"].needed_width())
+    assert len(widths) == 1
+
+
+def test_the_main_button_has_room_for_its_words(five):  # noqa: F811
+    from pdfthai.tools.files import SplitDialog
+    dialog = SplitDialog(five, 5)
+    dialog.show()
+    assert dialog.go.font().weight() >= 600
+    assert dialog.go.fontMetrics().horizontalAdvance(dialog.go.text()) + 20 < dialog.go.width()
+    dialog.close()

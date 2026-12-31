@@ -52,6 +52,7 @@ class ToolDialog(FittingDialog):
         self.form.setHorizontalSpacing(px(16))
         self.go, self.stop = QPushButton(go_text), QPushButton(tr("ยกเลิก"))
         self.go.setDefault(True)
+        self.go.setObjectName("main")
         self.stop.setAutoDefault(False)  # Enter goes on, it never cancels
         self.go.clicked.connect(self.accept)
         self.stop.clicked.connect(self.reject)

@@ -64,7 +64,9 @@ class MacOS(System):
         return MacApplication(arguments)
 
     def connect_window(self, application, window):
+        from .macos_update import installed_app, take_new_name
         application.connect_window(window)
+        application.aboutToQuit.connect(lambda: take_new_name(installed_app(), NAME))
 
     def build_menu_bar(self, window):
         from .macos_window import build_menu_bar

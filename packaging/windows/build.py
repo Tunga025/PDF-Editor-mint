@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
 from backdrop import save_backdrop  # noqa: E402
-from pdfthai import LABEL, NAME, VERSION  # noqa: E402
+from pdfthai import FORMER_NAME, LABEL, NAME, VERSION  # noqa: E402
 
 WORK = ROOT / "build"
 STAGE = WORK / "stage"
@@ -162,10 +162,10 @@ def main(out):
                     "-o", STAGE / "PDFThai.exe"], cwd=HERE, check=True)
     files, megabytes = list_files()
     backdrop = WORK / "backdrop.bmp"
-    save_backdrop(backdrop)
+    save_backdrop(backdrop, NAME)
     subprocess.run(["makensis", "-V2", "-WX", "-INPUTCHARSET", "UTF8", f"-DFILES={files}", f"-DMEGABYTES={megabytes:.0f}", f"-DPLUGIN={build_plugin()}", f"-DBACKDROP={backdrop}",
                     f"-DOUT={Path(out).resolve()}", f"-DSTAGE={STAGE}", f"-DVERSION={VERSION}",
-                    f"-DLABEL={LABEL}", f"-DAPP={NAME}", "installer.nsi"],
+                    f"-DLABEL={LABEL}", f"-DAPP={NAME}", f"-DAPP_IN_DIALOGS={NAME.replace('&', '&&')}", f"-DFORMER_APP={FORMER_NAME}", "installer.nsi"],
                    cwd=HERE, check=True)
 
 

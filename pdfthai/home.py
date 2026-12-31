@@ -1,11 +1,12 @@
 """The first screens: open a file, pick a tool, go back to a file, or change the settings."""
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
-from . import settings
+from . import NAME, settings
 from .aboutwindow import NewsWindow
 from .cards import ToolTile, Welcome
 from .filerows import FileList
@@ -19,6 +20,12 @@ from .theme import ORANGE, px
 from .tools import EVERY_TOOL, FAVORED
 
 LOGO = Path(__file__).resolve().parent.parent / "data" / "icon.png"
+
+
+def _colored_name() -> str:
+    """The program's name with its last word in orange."""
+    start, _, last = NAME.rpartition(" ")
+    return f"{escape(start)} <span style='color:{ORANGE}'>{escape(last)}</span>"
 START, RECENT, TOOLS, FAVORITES, SETTINGS = "start", "recent", "tools", "favorites", "settings"
 PLACES = ((START, "home", "หน้าแรก"), (RECENT, "clock", "เปิดล่าสุด"), (TOOLS, "pages", "เครื่องมือทั้งหมด"), (FAVORITES, "star", "ไฟล์โปรด"))
 SIDEBAR, SLIM_SIDEBAR = 264, 72
@@ -39,7 +46,7 @@ class Sidebar(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         logo = QLabel()
         logo.setPixmap(QIcon(str(LOGO)).pixmap(QSize(px(46), px(46)), self.devicePixelRatioF()))
-        self._brand = label(f"PDF Editor <span style='color:{ORANGE}'>Mint</span>", "brand")
+        self._brand = label(_colored_name(), "brand")
         top = QHBoxLayout()
         top.setSpacing(px(12))
         top.addWidget(logo)
