@@ -153,7 +153,7 @@ QListWidget#notes::item:hover { border-color: RIM; }
 QListWidget#notes::item:selected { background: WASH; border-color: DEEP; color: INK; }
 QToolButton#bin { color: RED; padding: 2px; }
 QToolButton#bin:hover { background: #fbe4df; }
-QPushButton#drop { background: CREAM; border: 2px dashed RIM; border-radius: 6px; color: ORANGE; font-weight: 600; }
+QPushButton#drop { min-height: 74~; background: CREAM; border: 2px dashed RIM; border-radius: 6px; color: ORANGE; font-weight: 600; }
 QPushButton#drop:hover, QPushButton#drop:focus { background: WASH; border-color: DEEP; }
 
 QWidget#update { background: WASH; border-bottom: 2px solid DEEP; }
@@ -202,24 +202,27 @@ QMenu::separator { height: 1px; background: LINE; margin: 5px 6px; }
 
 QWidget#sidebar { background: PANEL; border-right: 1px solid LINE; }
 QLabel#brand { font-size: 18~; font-weight: 600; background: transparent; }
-QPushButton#place { background: transparent; border: 1px solid transparent; border-radius: 14px; padding: 0 18px; text-align: left; font-size: 16~; color: SOFT; }
+QPushButton#place { background: transparent; border: 1px solid transparent; border-radius: 14px; min-height: 48~; padding: 0 18px; text-align: left; font-size: 16~; color: SOFT; }
 QPushButton#place:hover { background: #efeae0; }
 QPushButton#place:checked { background: WASH; color: INK; font-weight: 600; }
+QPushButton#place[slim="true"], QPushButton#language[slim="true"] { padding: 0 10px; }
 QPushButton#place:focus { border-color: DEEP; }
-QPushButton#language { text-align: left; font-size: 15~; padding: 6px 14px; }
+QPushButton#language { text-align: left; font-size: 15~; min-height: 40~; border-radius: LANGUAGE_CORNERpx; padding: 0 14px; }
 QWidget#start, QScrollArea#startarea { background: PAPER; border: 0; }
 QLabel#welcome { font-size: 33~; font-weight: 600; color: #ffffff; background: transparent; }
 QLabel#welcomeText { font-size: 17~; color: #ffffff; background: transparent; }
+QPushButton#onHero, QPushButton#dropHint { min-height: 52~; }
 QPushButton#onHero { background: #ffffff; border: 0; border-radius: HERO_CORNERpx; color: ORANGE; font-size: 17~; font-weight: 600; padding: 0 28px; }
 QPushButton#onHero:hover { background: CREAM; }
 QPushButton#onHero:focus { border: 2px solid INK; }
-QLabel#dropHint { border: 1px solid #ffffff; border-radius: HERO_CORNERpx; color: #ffffff; font-size: 17~; background: transparent; padding: 0 24px; }
+QPushButton#dropHint { border: 1px solid #ffffff; border-radius: HERO_CORNERpx; color: #ffffff; font-size: 17~; background: transparent; padding: 0 24px; }
+QPushButton#dropHint:hover, QPushButton#dropHint:focus { background: rgba(255, 255, 255, 40); }
 QLabel#pageTitle { font-size: 30~; font-weight: 600; }
 QLabel#section { font-size: 20~; font-weight: 600; }
 QLabel#rowTitle { font-size: 16~; font-weight: 600; background: transparent; }
 QLabel#rowText { font-size: 15~; color: SOFT; background: transparent; }
 QLabel#rowDetail { font-size: 15~; color: FAINT; background: transparent; }
-QLabel#pdfMark { background: #fdeae4; color: RED; border-radius: 8px; font-size: 11~; font-weight: 600; }
+QFrame#card QLabel#pdfMark { background: #fdeae4; color: RED; border-radius: 8px; font-size: 11~; font-weight: 600; }
 QPushButton#tile { background: #ffffff; border: 1px solid LINE; border-radius: 18px; padding: 0; text-align: left; }
 QPushButton#tile:hover { background: #fffdf9; border-color: RIM; }
 QPushButton#tile:pressed { background: CREAM; }
@@ -230,7 +233,7 @@ QPushButton#row:hover { background: CREAM; }
 QPushButton#row:focus { border-color: DEEP; }
 QFrame#rowLine { background: LINE; border: 0; }
 QFrame#switch { background: #f0ebe2; border: 0; border-radius: SWITCH_CORNERpx; }
-QFrame#switch QPushButton { background: transparent; border: 1px solid transparent; border-radius: CHOICE_CORNERpx; padding: 5px 20px; }
+QFrame#switch QPushButton { background: transparent; border: 1px solid transparent; border-radius: CHOICE_CORNERpx; min-height: 26~; padding: 4px 20px; }
 QFrame#switch QPushButton:hover { background: #e6dfd3; }
 QFrame#switch QPushButton:checked { background: FIRE; color: #ffffff; font-weight: 600; }
 QFrame#switch QPushButton:focus { border-color: DEEP; }
@@ -263,8 +266,8 @@ QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus { background:
 """
 
 # Half the height of what they belong to, for ends that are quite round.
-_CORNERS = {"SAVE_CORNER": 16, "SEARCH_CORNER": 15, "BUTTON_CORNER": 17, "DARK_CORNER": 28, "HERO_CORNER": 26,
-            "SWITCH_CORNER": 23, "CHOICE_CORNER": 18}
+_CORNERS = {"SAVE_CORNER": 16, "SEARCH_CORNER": 15, "BUTTON_CORNER": 17, "DARK_CORNER": 28, "HERO_CORNER": 26, "LANGUAGE_CORNER": 20,
+            "SWITCH_CORNER": 21, "CHOICE_CORNER": 17}
 _COLORS = {name: value for name, value in globals().items() if name.isupper() and not name.startswith("_") and isinstance(value, str)
            and (value.startswith("#") or value.startswith("qlinear"))}
 

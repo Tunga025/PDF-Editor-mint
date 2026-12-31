@@ -217,9 +217,9 @@ class EvenColumns(QLayout):
     def _rows(self, width):
         """[(height, items)] and the width of a column."""
         columns = self._columns(width)
-        one = (width - (columns - 1) * self._gap) // columns
+        one = (width - (columns - 1) * self._gap) / columns
         rows = [self._items[n:n + columns] for n in range(0, len(self._items), columns)]
-        return [(max(self._height(item, one) for item in row), row) for row in rows], one
+        return [(max(self._height(item, int(one)) for item in row), row) for row in rows], one
 
     @staticmethod
     def _height(item, width):
@@ -246,5 +246,6 @@ class EvenColumns(QLayout):
         top = rect.y()
         for height, row in rows:
             for column, item in enumerate(row):
-                item.setGeometry(QRect(rect.x() + column * (one + self._gap), top, one, height))
+                left, right = (round(rect.x() + column * (one + self._gap) + more) for more in (0, one))
+                item.setGeometry(QRect(left, top, right - left, height))
             top += height + self._line_gap

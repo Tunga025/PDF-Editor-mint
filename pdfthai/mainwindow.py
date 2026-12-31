@@ -36,7 +36,8 @@ from .openfiles import FileTabs, Look, OpenFiles
 from .pagelist import PageList
 from .pictures import ask_picture, read_picture
 from .ribbon import Ribbon
-from .settings import default_font, last_folder, recent_files, remember_file, remember_folder, remember_language, remember_text_size
+from .settings import (default_font, last_folder, recent_files, remember_file, remember_folder, remember_language,
+                       remember_page_count, remember_text_size)
 from .shapemenu import ShapeMenu
 from .sidepanels import NotesPanel, SignPanel
 from .signature import SignatureDialog
@@ -50,6 +51,7 @@ from .updater import Updater
 from .view import READ, SELECT, TEXT, TOOL, PdfView
 
 NARROW = 760    # a window below this width shows no pages beside the page
+STRIP = 196     # the usual width of the pages beside the page
 LOW = 640       # a window below this height has a lower ribbon
 HOME, WORK = 0, 1   # the places in the stack
 
@@ -69,6 +71,8 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self._updating = False
         self.tab = worktabs.VIEW
+        self._hint = ""
+        self._strip_width = STRIP
         self._build()
         if load_fonts:
             self._load_fonts()
@@ -94,6 +98,7 @@ class MainWindow(QMainWindow):
         self._build_bars()
         self.setCentralWidget(self._build_center())
         SYSTEM.build_menu_bar(self)
+        self._divide()
         self._connect_view()
         self._connect_format()
         self._connect_side()
@@ -179,6 +184,7 @@ class MainWindow(QMainWindow):
         self.ribbon = Ribbon()
         worktabs.fill_ribbon(self.ribbon, self)
         self.shape_menu.wanted.connect(self.a_shape.trigger)
+        self.update_bar = self.updater.make_bar()
         self.setStatusBar(BottomBar(self.updater.make_reminder()))
         bar = self.statusBar()
         self.page_box, self.page_label, self.zoom_label, self.note = bar.page_box, bar.page_label, bar.zoom_label, bar.note
@@ -190,12 +196,12 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.home)
         self.stack.addWidget(self._build_work_area())
-        center = _column(self.title_row, self.tab_row, self.updater.make_bar(), self.stack)
+        center = _column(self.title_row, self.tab_row, self.update_bar, self.stack)
         SYSTEM.join_title_row(self, self.title_row)
         return center
 
     def _make_home(self) -> HomePage:
-        page = HomePage()
+        page = HomePage(self.cat.families, partial(font_sample, self.cat))
         page.openWanted.connect(self.open)
         page.fileWanted.connect(self.load)
         page.toolWanted.connect(lambda tool: tool.start(self))
@@ -318,8 +324,15 @@ class MainWindow(QMainWindow):
         self.view.set_mode(way.mode, tool)
         self.finder.page_shown()
         self._sync()
-        if tool and tool.hint and self.document:
-            self.say(tool.hint, 12000)
+        self._tell_hint(tool.hint if tool and self.document else "")
+
+    def _tell_hint(self, hint):
+        """How to use the tool in hand. The words for the tool before it are taken away."""
+        if hint:
+            self.say(hint, 12000)
+        elif self._hint and self.statusBar().currentMessage() == self._hint:
+            self.statusBar().clearMessage()
+        self._hint = hint
 
     def _show_tab(self, key):
         """Bring the buttons and the panel of a tab to the front."""
@@ -327,7 +340,7 @@ class MainWindow(QMainWindow):
         self.tab_row.show_tab(key)
         self.ribbon.show_page(key)
         panel = {worktabs.SIGN: self.sign_panel, worktabs.NOTES: self.notes_panel}.get(key, self.side)
-        self.left.setCurrentWidget(panel)
+        self._change_panel(panel)
         arranging = key == worktabs.PAGES
         if arranging and self.document:
             marked = self.pages.selected() if len(self.pages.selected()) > 1 else ()
@@ -339,6 +352,22 @@ class MainWindow(QMainWindow):
         self.desk.setCurrentWidget(self.grid_page if arranging else self.splitter)
         self.statusBar().show_zoom_controls(not arranging)
         self._fit_window()
+
+    def _change_panel(self, panel):
+        """The strip of pages keeps the width that the person gave it."""
+        before = self.left.currentWidget()
+        if panel is before:
+            return
+        if before is self.side and self.left.isVisible():
+            self._strip_width = round(self.left.width() / px(1000) * 1000)
+        self.left.setCurrentWidget(panel)
+        self._fit_window()
+        self._divide()
+
+    def _divide(self):
+        """Give the panel at the left its width, and the pages the rest."""
+        width = px(self._strip_width) if self.left.currentWidget() is self.side else self.left.maximumWidth()
+        self.splitter.setSizes([width, max(1, self.width() - width)])
 
     def _read_page(self, number):
         self.open_tab(worktabs.VIEW)
@@ -940,6 +969,7 @@ class MainWindow(QMainWindow):
     def _keep_place(self):
         if self.document and self.document.path:
             remember_file(self.document.path, self.view.current())
+            remember_page_count(self.document.path, self.document.page_count)
 
     def _fill_file_menu(self):
         """The menu at the left: everything that is about whole files."""

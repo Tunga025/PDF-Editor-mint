@@ -82,6 +82,16 @@ def choose_to_remember_files(wanted):
         forget_files()
 
 
+def page_count(path) -> int | None:
+    """How many pages a file had when it was last open."""
+    return next((number for known, number in _paths("page counts") if known == _full(path)), None)
+
+
+def remember_page_count(path, number):
+    rows = [[_full(path), number]] + [row for row in _paths("page counts") if row[0] != _full(path)]
+    QSettings().setValue("page counts", json.dumps(rows[:50]))
+
+
 def remember_file(path, page):
     if not remembers_files():
         return
@@ -96,7 +106,7 @@ def forget_file(path):
 
 
 def forget_files():
-    for key in ("recent", "opened"):
+    for key in ("recent", "opened", "page counts"):
         QSettings().remove(key)
 
 
