@@ -662,6 +662,7 @@ class MainWindow(QMainWindow):
     def show_file(self, file):
         """Bring the tab of an open file to the front."""
         if file is self.files.front:
+            self.show_work()  # it may lie behind the first screens
             return
         self._put_away()
         self.files.front = file
