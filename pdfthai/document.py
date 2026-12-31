@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import celltext, erasing, glyphs, highlights, pagenotes, scans, signatures, tables, thai, underlines
+from . import celltext, erasing, glyphs, highlights, pagelinks, pagenotes, scans, signatures, tables, thai, underlines
 from .additions import Additions
 from .signatures import SIGNATURE
 from .contentfilter import differs_outside, prepare, separate_annotations
@@ -217,6 +217,10 @@ class Document:
         self._redo.clear()
         self._stamp, self._next = self._next, self._next + 1
         self._cache.clear()
+
+    def page_order(self) -> list[int]:
+        """The number of each page inside the file, which stays with the page when it moves."""
+        return [self.doc.page_xref(number) for number in range(self.page_count)]
 
     def undo(self):
         if self._undo:
@@ -651,7 +655,7 @@ class Document:
         key = (pno, "links")
         if key not in self._cache:
             with self.flat(pno) as page:
-                found = page.get_links()
+                found = pagelinks.read(page)
             out = []
             for ln in found:
                 to, uri = ln.get("page", -1), ln.get("uri")
@@ -1060,7 +1064,7 @@ class Document:
         """Restore the links between different pages that are both in out."""
         place = {old: new for new, old in reversed(list(enumerate(pages)))}
         for new, old in enumerate(pages):
-            for link in self.doc[old].get_links():
+            for link in pagelinks.read(self.doc[old]):
                 goal = link.get("page", -1)
                 if link["kind"] not in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED) or goal == old or goal not in place:
                     continue
@@ -1246,11 +1250,11 @@ def _length(item) -> float:
 def redact(page, areas, fill=False, **what):
     """Apply redactions but keep the links, which MuPDF would remove as well."""
     prepare(page.parent, page)
-    links = page.get_links()
+    links = pagelinks.read(page)
     for r in areas:
         page.add_redact_annot(pymupdf.Rect(r), fill=fill, cross_out=False)
     page.apply_redactions(**what)
-    left = [tuple(ln["from"]) for ln in page.get_links()]
+    left = [tuple(ln["from"]) for ln in pagelinks.read(page)]
     for ln in links:
         if tuple(ln["from"]) not in left:
             ln.pop("xref", None)

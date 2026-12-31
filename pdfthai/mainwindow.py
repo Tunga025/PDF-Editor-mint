@@ -422,8 +422,8 @@ class MainWindow(QMainWindow):
             self._explain(action, locked=bool(doc) and not can_edit)
         self.highlight_bar.set_enabled(can_edit)
         self.a_print.setEnabled(bool(doc and doc.can_print))
-        self.a_undo.setEnabled(bool(doc and (doc.can_undo or view.editor)))
-        self.a_redo.setEnabled(bool(doc and doc.can_redo and not view.editor))
+        self.a_undo.setEnabled(bool(doc and (doc.can_undo or view.editor or view.field)))
+        self.a_redo.setEnabled(bool(doc and doc.can_redo and not view.editor and not view.field))
         self.a_delete.setEnabled(bool(view.selection and not view.editor))
         self.a_drop.setEnabled(can_edit and doc.page_count > 1)
         for action in (self.a_change_note, self.a_remove_note):
@@ -923,15 +923,18 @@ class MainWindow(QMainWindow):
     # -- undo and closing --------------------------------------------------
 
     def _time_travel(self, step):
+        before = self.document.page_order()
         step()
         self.view.show_document(self.document, True)
-        if self.pages.count() != self.document.page_count:
+        if self.document.page_order() != before:
             self._list_pages([self.view.current()] if self.tab != worktabs.PAGES else [])
         self._draw_pages_again()
         self._sync()
 
     def undo(self):
         if self.view.placement and self._put_back():
+            return
+        if self.view.field and self.view.field.take_back():
             return
         if self.view.editor:
             self.view.editor.document().undo()

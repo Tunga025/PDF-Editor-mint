@@ -274,6 +274,8 @@ class PdfView(QGraphicsView):
         place = self.verticalScrollBar().value()
         self._close_field()
         self._tool_page = None
+        if self.tool:
+            self.tool.let_go()
         self.editor = self.selection = self._drag = self.chosen = self._reading = None
         self._end_placing()
         self._queue.clear()

@@ -422,3 +422,41 @@ def test_the_main_button_has_room_for_its_words(five):  # noqa: F811
     assert dialog.go.font().weight() >= 600
     assert dialog.go.fontMetrics().horizontalAdvance(dialog.go.text()) + 20 < dialog.go.width()
     dialog.close()
+
+
+def turned_page_with_link(turned):
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_text((60, 80), "Some words here", fontsize=20)
+    page.insert_link({"kind": pymupdf.LINK_URI, "uri": "https://example.com/", "from": pymupdf.Rect(60, 60, 240, 90)})
+    page.set_rotation(turned)
+    return pdf.tobytes()
+
+
+@pytest.mark.parametrize("turned", (0, 90, 180, 270))
+def test_links_on_turned_pages_stay_in_place_when_text_is_edited(win, tmp_path, turned):  # noqa: F811
+    from pdfthai import pagelinks
+    (tmp_path / "a.pdf").write_bytes(turned_page_with_link(turned))
+    win.load(str(tmp_path / "a.pdf"))
+    document = win.document
+    assert document.links(0)[0][0] == pytest.approx((60, 60, 240, 90), abs=0.1)
+    document.delete_text(0, document.text_items(0)[0])
+    assert [link[0] for link in document.links(0)] == [pytest.approx((60, 60, 240, 90), abs=0.1)]
+    document.additions.remove_link(0, document.links(0)[0][0])
+    assert not document.links(0) and not pagelinks.read(document.doc[0])
+
+
+def test_undo_while_a_field_is_open(form):
+    """The typing goes first, then what was filled in before."""
+    form.open_tab(worktabs.FILL)
+    fields = [field for field in form.document.additions.fields(0) if field.kind.name == "TEXT"]
+    form.document.additions.fill(0, fields[0], "one")
+    form.view.show_document(form.document, True)
+    value = lambda: next(f.value for f in form.document.additions.fields(0) if f.name == fields[0].name)  # noqa: E731
+    form.view.open_field(form.view.pages[0], fields[1])
+    form.view.field.insertPlainText("two")
+    assert form.a_undo.isEnabled() and not form.a_redo.isEnabled()
+    form.undo()
+    assert form.view.field and value() == "one"
+    form.undo()
+    assert not form.view.field and value() == fields[0].value

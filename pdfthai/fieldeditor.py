@@ -35,6 +35,16 @@ class FieldEditor(QPlainTextEdit):
     def is_changed(self) -> bool:
         return self.text() != self.field.value
 
+    def take_back(self) -> bool:
+        """Undo the last typing. False when nothing has been typed."""
+        if not self.is_changed():
+            return False
+        if self.document().isUndoAvailable():
+            self.undo()
+        else:
+            self.setPlainText(self.field.value)
+        return True
+
     def follow(self):
         """Stay on the field while the page moves or changes its size."""
         x0, y0, x1, y1 = self.field.box

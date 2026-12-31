@@ -1,7 +1,7 @@
 """What the person adds to a page besides text: shapes, sticky notes, links, and entries in form fields."""
 import pymupdf
 
-from . import forms, remarks, shapes
+from . import forms, pagelinks, remarks, shapes
 
 
 class Additions:
@@ -63,7 +63,7 @@ class Additions:
 
     def remove_link(self, pno, box):
         def remove(page):
-            for link in [link for link in page.get_links() if tuple(link["from"]) == tuple(box)]:
+            for link in [link for link in pagelinks.read(page) if tuple(link["from"]) == tuple(box)]:
                 page.delete_link(link)
         self._change(pno, remove)
 

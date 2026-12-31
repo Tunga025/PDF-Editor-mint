@@ -55,6 +55,9 @@ class PageTool:
         """A key was pressed. True when the tool has used it."""
         return False
 
+    def let_go(self):
+        """The document has changed, so what the tool holds may be gone."""
+
     def cursor(self, view, page, pos):
         return Qt.CursorShape.CrossCursor
 
@@ -143,6 +146,9 @@ class ShapeTool(PageTool):
         else:
             view.remove_shape(number, shape)
         return True
+
+    def let_go(self):
+        self.held = self._draft = None
 
     def cursor(self, view, page, pos):
         return Qt.CursorShape.SizeAllCursor if view.shape_at(page, pos) else Qt.CursorShape.CrossCursor
