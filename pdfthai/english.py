@@ -33,6 +33,7 @@ _WINDOW = {
     "พอดีความกว้าง": "Fit width",
     "พอดีหน้า": "Fit page",
     "เครื่องมือ": "Tools",
+    "แทรก": "Insert", "กรอกและเซ็น": "Fill and Sign",
     "จัดการหน้า": "Pages",
     "ย้ายหรือปรับขนาดลายเซ็น": "Move or resize the signature",
     "ลบลายเซ็น": "Remove signature",

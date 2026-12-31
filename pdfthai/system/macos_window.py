@@ -89,8 +89,11 @@ def build_menu_bar(window):
     menus = {
         tr("ไฟล์"): ([w.a_open], [w.a_save, w.a_save_as], [w.a_print], [w.a_default], [w.a_close, close]),
         tr("แก้ไข"): ([w.a_undo, w.a_redo], [w.a_find, w.a_next, w.a_prev], [w.a_read, w.a_select, w.a_text, w.a_highlight]),
-        tr("มุมมอง"): ([w.a_in, w.a_out, w.a_fit, w.a_fit_page], [w.a_next_file, w.a_previous_file], [w.a_full]),
-        tr("หน้า"): ([w.a_rotate, w.a_blank, w.a_insert, w.a_extract, w.a_drop],),
+        tr("มุมมอง"): ([w.a_home, w.a_settings], [w.a_in, w.a_out, w.a_fit, w.a_fit_page], [w.a_next_file, w.a_previous_file], [w.a_full]),
+        tr("แทรก"): ([w.a_image, w.a_link, w.a_shape], [w.a_note, w.a_change_note, w.a_remove_note]),
+        tr("กรอกและเซ็น"): ([w.a_fill, w.a_type, w.a_check, w.a_cross, w.a_date],
+                            [w.a_place, w.a_signature_picture, w.a_draw_signature, w.a_type_signature]),
+        tr("หน้า"): ([w.a_arrange, w.a_every_page], [w.a_rotate, w.a_blank, w.a_insert, w.a_extract, w.a_drop]),
         tr("เครื่องมือ"): (list(w.tool_actions.values()),),
     }
     for title, groups in menus.items():

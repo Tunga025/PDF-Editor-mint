@@ -130,8 +130,9 @@ class PagePictures(QListWidget):
         self.clearSelection()
         if wanted:
             self.setCurrentRow(wanted[0])
-        for number in wanted:
-            self.item(number).setSelected(True)
+        for item in (self.item(number) for number in wanted):
+            if not item.isSelected():
+                item.setSelected(True)
 
     def show_nothing(self):
         self._document = None

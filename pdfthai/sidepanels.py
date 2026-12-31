@@ -50,12 +50,12 @@ class SignatureCard(QPushButton):
         remove = picture_button("delete", tr("ลบลายเซ็นนี้ออกจากเครื่อง"), 16)
         remove.setObjectName("bin")
         remove.setIcon(icon("delete", "#c83c28"))
-        remove.setVisible(can_be_removed)
         remove.clicked.connect(lambda *_: self.removeWanted.emit())
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, px(8), px(6))
         row.addStretch()
         row.addWidget(remove, 0, Qt.AlignmentFlag.AlignBottom)
+        remove.setVisible(can_be_removed)
 
     def paintEvent(self, event):
         super().paintEvent(event)

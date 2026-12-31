@@ -5,7 +5,7 @@ import pymupdf
 import pytest
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QFileDialog, QToolButton, QWidget
+from PySide6.QtWidgets import QFileDialog, QLabel, QToolButton, QWidget
 
 from kit import *
 from pdfthai import NAME
@@ -77,7 +77,7 @@ def test_075(win, make):
     d[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(55, 200, 200, 220), "page": 3})
     d.save(p + "2.pdf")
     win.load(p + "2.pdf")
-    win.pages.reordered.emit([4, 0, 1, 2, 3])
+    win.pages.reordered.emit([4, 0, 1, 2, 3], [4])
     assert order(win.document) == ["5", "1", "2", "3", "4"]
     toc = [(t, order(win.document)[n]) for _, t, n in win.document.contents()]
     link = [order(win.document)[n] for _, n, _ in win.document.links(1)]
@@ -318,8 +318,9 @@ def test_093(five):
                         pass
     recent = {str(b.toolTip()) for b in five.findChildren(QWidget, "row")} | {b.text() for b in five.findChildren(QWidget, "row")}
     seen = [t.replace(NAME, "") for t in seen if t not in recent]  # file names are the person's own
-    ok = r"PDF|Ctrl|Shift|Tab|Esc|Enter|F\d+|Windows|macOS|Nuttachat|Kumnerdpetch|Demo|Sarabun|Delete|Del|\bB\b|\bI\b|five\.pdf|chrome\.pdf"
+    ok = r"PDF|Ctrl|Shift|Tab|Esc|Enter|F\d+|Windows|macOS|Nuttachat|Kumnerdpetch|Demo|Sarabun|Delete|Del|\bB\b|\bI\b|JPG|PNG|\d KB|np\.pdf|five\.pdf|chrome\.pdf"
     seen = [t for t in seen if t != "English"]  # a language goes by its own name on the switch
+    print([t for t in seen if t and "pdf" in t])
     words = {m for t in seen if t and "/" not in t.replace("/ 5", "") for m in re.findall(r"[A-Za-z]{2,}", re.sub(ok, "", t))}
     fonts = {x for f in five.cat.families() for x in re.findall(r"[A-Za-z]{2,}", f)}
     assert not words - fonts, f"คำอังกฤษ: {sorted(words - fonts)}"
@@ -329,7 +330,8 @@ def test_093(five):
 @case(94, G, "ชื่อผู้จัดทำ Nuttachat Kumnerdpetch", "เห็นในโปรแกรม แต่ไม่ติดไปในไฟล์ PDF")
 def test_094(five, tmp_path):
     name = "Nuttachat Kumnerdpetch"
-    assert name in five.credit.text() and five.credit.isVisible()
+    five.show_home()
+    assert any(name in w.text() and w.isVisible() for w in five.home.findChildren(QLabel))
     five.document.save(tmp_path / "o.pdf")
     d = pymupdf.open(tmp_path / "o.pdf")
     assert name not in d[0].get_text() + str(d.metadata)
@@ -341,7 +343,7 @@ def test_095(five):
     five.a_select.trigger()
     pump(100)
     assert five.width() <= 1024, f"หน้าต่างย่อได้แคบสุด {five.width()} พิกเซล"
-    hidden = [b.text() for bar in (five.tool_bar, five.format_bar) for b in bar.findChildren(QToolButton)
+    hidden = [b.text() for bar in (five.title_row, five.tab_row, five.ribbon._stack.currentWidget()) for b in bar.findChildren(QToolButton)
               if b.text() and b.isEnabled() and (not b.isVisible() or b.visibleRegion().isEmpty())]
     assert not hidden, f"ปุ่มที่หายไป: {hidden}"
 

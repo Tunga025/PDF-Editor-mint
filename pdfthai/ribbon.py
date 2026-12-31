@@ -46,7 +46,7 @@ class BigButton(QToolButton):
         bold.setPixelSize(px(14.5))
         bold.setWeight(QFont.Weight.DemiBold)  # as while it is chosen, so that it never changes its width
         words = QFontMetrics(bold).horizontalAdvance(self.defaultAction().iconText().replace("&&", "&"))
-        self.setFixedSize(max(px(56 if tight else 72 if compact else 88), words + px(12 if tight else 22)), px(62 if compact else 84))
+        self.setFixedSize(max(px(56 if tight else 72 if compact else 88), words + px(14 if tight else 22)), px(62 if compact else 84))
 
 
 class Group(QWidget):

@@ -163,7 +163,7 @@ def test_closing_goes_to_the_neighbour_and_then_the_first_screen(three, asked):
     QTest.mouseClick(cross(three, 0), Qt.MouseButton.LeftButton)       # one that is not in front
     assert names(three) == [NAMES[1]] and three.document.page_count == 5
     QTest.mouseClick(three.tabs, Qt.MouseButton.MiddleButton, pos=three.tabs.tabRect(0).center())
-    assert three.document is None and three.stack.currentIndex() == 0 and not three.tool_bar.isVisible()
+    assert three.document is None and three.stack.currentIndex() == 0 and not three.ribbon.isVisible()
     assert not asked and not three.view.pages and not three.a_close.isEnabled()
     three.view.repaint()
     three.load(recent_files()[0][0])

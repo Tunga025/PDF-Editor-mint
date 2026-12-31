@@ -217,7 +217,8 @@ def test_password_mismatch(ten, monkeypatch, said, tmp_path):
 def sign(window, monkeypatch, name="น้ำใจ ผู้ใหญ่", style=1):
     fill(monkeypatch, SignatureDialog, lambda d: (d.sources.setCurrentIndex(1), d.typed.style_box.setCurrentIndex(style),
                                                   d.typed.name.setText(name)))
-    tools.Sign().start(window)
+    window.a_type_signature.trigger()
+    click(window, 200, 350)
     pump()
     assert window.view.placement
 
@@ -250,7 +251,7 @@ def test_sign_other_page(ten, monkeypatch):
     sign(ten, monkeypatch)
     click(ten, 200, 300, page=1)
     pump()
-    ten.placement_bar.place.click()
+    ten.placement_bar.place_button.click()
     pictures = [len(ten.document.signatures(n)) for n in range(3)]
     assert pictures == [0, 1, 0], pictures
 

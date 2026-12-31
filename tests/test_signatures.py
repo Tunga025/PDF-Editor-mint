@@ -123,7 +123,7 @@ def test_drag_a_signature_that_is_on_the_page(window, mode, rotation, qt):  # no
     before = page.mapRectToScene(*BOX[:2], BOX[2] - BOX[0], BOX[3] - BOX[1])
     drag(window, (160, 330), QPoint(40, 30))
     assert window.view.lifted and window.placement_bar.remove.isVisible()
-    window.placement_bar.place.click()
+    window.placement_bar.place_button.click()
     [signature] = window.document.signatures(0)
     x0, y0, x1, y1 = signature.box
     after = window.view.pages[0].mapRectToScene(x0, y0, x1 - x0, y1 - y0)
@@ -170,7 +170,7 @@ def test_to_another_page(window, qt):  # noqa: F811
     qt.processEvents()
     click(window, 160, 330)
     click(window, 200, 300, page=1)
-    window.placement_bar.place.click()
+    window.placement_bar.place_button.click()
     assert [len(window.document.signatures(n)) for n in (0, 1)] == [0, 1]
 
 

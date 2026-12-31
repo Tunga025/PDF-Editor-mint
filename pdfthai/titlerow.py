@@ -26,7 +26,6 @@ class TitleRow(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self._icon = QLabel()
         self._icon.setPixmap(QIcon(str(PROGRAM_ICON)).pixmap(QSize(px(22), px(22)), self.devicePixelRatioF()))
-        self._icon.setVisible(SYSTEM.sets_window_icon)
         self.name = ShortenedLabel("", Qt.TextElideMode.ElideMiddle)
         self.name.setObjectName("fileName")
         self.undo, self.redo, self.save = self._button(undo), self._button(redo), self._button(save)
@@ -38,7 +37,8 @@ class TitleRow(QWidget):
         self._row.setContentsMargins(0, 0, 0, 0)
         self._row.setSpacing(px(8))
         self._row.addSpacing(px(14))
-        self._row.addWidget(self._icon)
+        if SYSTEM.sets_window_icon:
+            self._row.addWidget(self._icon)
         self._row.addWidget(self.name, 3)
         self._row.addSpacing(px(10))
         for button in self.buttons:

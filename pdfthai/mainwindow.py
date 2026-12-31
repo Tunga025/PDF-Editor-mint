@@ -483,7 +483,7 @@ class MainWindow(QMainWindow):
             return tr("ไม่มีฟอนต์ {} ในเครื่อง จะใช้ {} แทน", names or tr("เดิม"), style.family)
         if view.selection:
             return tr("พิมพ์เพื่อแทนที่ กด Delete เพื่อลบ คลิกอีกครั้งเพื่อแก้บางส่วน")
-        idle = self.document and view.pages and view.mode == SELECT and not view.editor
+        idle = view.pages and view.document is self.document and view.mode == SELECT and not view.editor
         if idle and self.finder.is_reading():
             return tr("กำลังอ่านตัวอักษรจากภาพ คลิกคำที่ต้องการแก้ได้เลย")
         if idle and not self.document.has_text(view.current()):
@@ -930,13 +930,18 @@ class MainWindow(QMainWindow):
         self._sync()
 
     def undo(self):
-        if self.view.placement:
-            self.view.cancel()
+        if self.view.placement and self._put_back():
             return
         if self.view.editor:
             self.view.editor.document().undo()
         elif self.document and self.document.can_undo:
             self._time_travel(self.document.undo)
+
+    def _put_back(self) -> bool:
+        """Let go of the picture in hand. True when that undid something: it was new, or it had been moved."""
+        undone = self.view.placement.changed or not self.view.lifted
+        self.view.cancel()
+        return undone
 
     def redo(self):
         if self.view.editor:

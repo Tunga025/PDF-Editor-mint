@@ -4,17 +4,19 @@ import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QDropEvent, QImage, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton, QToolButton
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from pdfthai import tools
+from pdfthai.cards import ToolTile
 from pdfthai.crashguard import CrashGuard
 from pdfthai.document import Document
 from pdfthai.fonts import Catalogue
+from pdfthai.home import START, TOOLS
 from pdfthai.pagescope import PageScope
 from pdfthai.signature import SignatureDialog, trimmed, without_paper
 from pdfthai.stampdialog import StampDialog
 from pdfthai.tools import files, pages
-from test_ui import qt, ui, win  # noqa: F401 (fixtures)
+from test_ui import click, qt, ui, win  # noqa: F401 (fixtures)
 
 
 @pytest.fixture
@@ -64,15 +66,16 @@ def page_texts(document):
     return [document.doc[n].get_text().strip() for n in range(document.page_count)]
 
 
-def test_every_tool_describes_itself_and_has_a_tile(qt):  # noqa: F811
+def test_every_tool_has_a_tile_and_the_favoured_ones_a_large_card(qt):  # noqa: F811
     window = ui.MainWindow(Catalogue(), load_fonts=False)
-    tiles = [b for b in window.stack.widget(0).findChildren(QPushButton) if b.objectName() == "tile"]
-    assert [t.accessibleName() for t in tiles] == [t.title for t in tools.TOOLS] and len(tiles) == 10
-    assert all(len(t.description.split("\n")) == 2 and not t.icon.isspace() for t in tools.TOOLS)
-    beside_page = [b.text() for b in window.tool_panel.buttons]
-    over_page = [b.text() for b in window.tool_bar.findChildren(QToolButton)]
-    assert beside_page == [t.title for t in tools.TOOLS if not t.on_tool_bar]
-    assert [over_page.count(t.title) for t in tools.TOOLS if t.on_tool_bar] == [1, 1]
+    window.show()
+    window.show_home(TOOLS)
+    names = [t.accessibleName() for t in window.home.findChildren(ToolTile) if t.isVisible()]
+    assert names == [t.title for t in tools.EVERY_TOOL] and set(tools.TOOLS) < set(tools.EVERY_TOOL)
+    window.show_home(START)
+    names = [t.accessibleName() for t in window.home.findChildren(ToolTile) if t.isVisible()]
+    assert names == [t.title for t in tools.FAVORED]
+    assert all(t.description and not t.icon.isspace() for t in tools.EVERY_TOOL)
 
 
 def test_tile_asks_for_a_file_first(qt, tmp_path, monkeypatch, told):  # noqa: F811
@@ -172,8 +175,10 @@ def test_watermark_needs_text_or_a_picture(five, monkeypatch, told, tmp_path):
 
 
 def sign(window, monkeypatch):
+    """Make a signature and put it on the page, where it is then in hand."""
     answer(monkeypatch, SignatureDialog, lambda d: (d.sources.setCurrentIndex(1), d.typed.name.setText("ตั๋ง")))
-    start(window, tools.Sign)
+    window.a_type_signature.trigger()
+    click(window, 200, 350)
 
 
 def test_sign_move_resize_and_put_down(five, monkeypatch, qt):  # noqa: F811
@@ -200,14 +205,17 @@ def test_sign_move_resize_and_put_down(five, monkeypatch, qt):  # noqa: F811
     QTest.keyClick(view.viewport(), Qt.Key.Key_Return)
     [signature] = five.document.signatures(0)
     assert signature.box == pytest.approx(grown, abs=1) and not view.placement and not five.placement_bar.isVisible()
-    five.undo()
+    for _ in range(2):  # the move, and putting it there
+        five.undo()
     assert not five.document.signatures(0)
 
 
-def test_escape_and_undo_drop_the_signature(five, monkeypatch):
+def test_escape_leaves_the_signature_and_undo_takes_it_away(five, monkeypatch):
     sign(five, monkeypatch)
     QTest.keyClick(five.view.viewport(), Qt.Key.Key_Escape)
-    assert not five.view.placement and not five.document.dirty
+    assert not five.view.placement and len(five.document.signatures(0)) == 1
+    five.undo()
+    assert not five.document.signatures(0) and not five.document.dirty
     sign(five, monkeypatch)
     five.undo()
     assert not five.view.placement and not five.document.dirty
@@ -235,7 +243,7 @@ def test_signature_stands_upright_on_rotated_pages(five, monkeypatch, rotation):
 
 
 def test_drawn_signature(qt):  # noqa: F811
-    dialog = SignatureDialog(None)
+    dialog = SignatureDialog(None, SignatureDialog.DRAWN)
     dialog.show()
     pad = dialog.drawn
     assert dialog.problem()
@@ -326,7 +334,7 @@ def test_photo_of_a_signature_loses_its_paper(qt, tmp_path, paper):  # noqa: F81
     painter.fillRect(100, 80, 200, 12, QColor(25, 35, 95))
     painter.end()
     photo.save(str(tmp_path / "ลายเซ็น.jpg"), quality=90)
-    dialog = SignatureDialog(None)
+    dialog = SignatureDialog(None, SignatureDialog.DRAWN)
     dialog.sources.setCurrentWidget(dialog.from_picture)
     files_dropped = QMimeData()
     files_dropped.setUrls([QUrl.fromLocalFile(str(tmp_path / "ลายเซ็น.jpg"))])

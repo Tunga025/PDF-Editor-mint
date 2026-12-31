@@ -297,6 +297,7 @@ class PdfView(QGraphicsView):
             self.scene().removeItem(p)
         for p in self.pages:
             self.scene().addItem(p)
+        self._current = min(self._current, len(self.pages) - 1)  # a page of this document, whoever asks from now on
         self.setSceneRect(-widest / 2 - GAP, 0, widest + 2 * GAP, y)
         self._scale(self.zoom)
         self.verticalScrollBar().setValue(place if keep_place else 0)

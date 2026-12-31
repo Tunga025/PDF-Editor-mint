@@ -8,14 +8,14 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QPointF, QSize, Qt
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import QEvent, QObject, QPointF, QSize, Qt
+from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QDialog, QLabel, QPushButton, QRadioButton, QToolButton,
                                QWidget)
 
 from pdfthai import app as ui
-from pdfthai import language
+from pdfthai import language, worktabs
 from pdfthai.document import Document
 from pdfthai.english import ENGLISH
 from pdfthai.fitting import FRAME, FittingArea, ShortenedLabel
@@ -116,24 +116,48 @@ def test_language_changes_at_once_and_the_work_stays(window):
     settle()
     assert window.document is document and document.can_undo
     assert (window.view.current(), window.view.zoom, window.view.mode) == (page, 0.9, "select")
-    assert window.a_select.isChecked() and window.a_open.text() == "Open" and window.a_undo.isEnabled()
+    assert window.a_select.isChecked() and window.a_open.text() == "Open…" and window.a_undo.isEnabled()
     assert not [w.text() for w in shown_words(window) if THAI.search(w.text()) and w.text() != "ไทย"]
     assert saved_language() == "en"
     window.undo()
     assert "ข้อความ" not in document.doc[0].get_text()
     window.change_language("th")
     settle()
-    assert window.a_open.text() == "เปิด" and window.document is document
+    assert window.a_open.text() == "เปิดไฟล์…" and window.document is document
     assert saved_language() == "th"
 
 
 def test_language_is_changed_from_the_first_screen(window):
-    button = next(b for b in window.findChildren(QPushButton) if b.text() == "English")
-    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    [english] = [a for a in window.home.sidebar.language.findChildren(QAction) if a.text() == "English"]
+    english.trigger()
     settle()
     first = window.stack.widget(0)
     assert not [w.text() for w in shown_words(first) if THAI.search(w.text()) and w.text() != "ไทย"]
-    assert len([b for b in window.findChildren(QToolButton) if b.defaultAction() is window.a_read]) == 1
+    assert len([b for b in window.findChildren(QToolButton) if b.defaultAction() is window.a_select]) == 1
+
+
+def test_no_window_flashes_up_beside_the_program(window):
+    """A widget that is shown before it has its place is a window of its own for a moment."""
+    seen = []
+
+    class Watcher(QObject):
+        def eventFilter(self, widget, event):
+            if event.type() == QEvent.Type.Show and widget.isWidgetType() and widget.isWindow() and widget is not window:
+                seen.append(widget)
+            return False
+    watcher = Watcher()
+    ui.QApplication.instance().installEventFilter(watcher)
+    window._use(paper())
+    window.change_language("en")
+    settle()
+    for key in worktabs.TITLES:
+        window.open_tab(key)
+        settle()
+    for place in window.home.sidebar.places:
+        window.show_home(place)
+        settle()
+    ui.QApplication.instance().removeEventFilter(watcher)
+    assert not seen
 
 
 def test_shortcuts_work_after_changing_language(window):
@@ -200,43 +224,34 @@ def test_the_window_shows_everything_whole(window, code, size):
     settle()
     assert window.size() == QSize(*size)
     assert_all_shown(window)
-    assert all(b.isVisibleTo(window) for b in window.tool_panel.buttons) and window.page_label.isVisible()
+    assert window.page_label.isVisible()
     right = window.page_label.mapTo(window, window.page_label.rect().topRight()).x()
     assert right <= window.width() - 6
 
 
 @pytest.mark.parametrize("code", language.LANGUAGES)
-def test_every_tool_is_in_sight_on_a_small_laptop(window, code):
+def test_every_button_is_in_sight_on_a_small_laptop(window, code):
     """1366x768, less the bar of Windows and the title of the window."""
     window.change_language(code)
-    settle()
     window.resize(1366, 690)
     window._use(paper())
-    window.a_select.trigger()
-    settle()
-    assert window.tool_panel.verticalScrollBar().maximum() == 0
-    assert all(b.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon for b in window.tool_panel.buttons)
+    for key in worktabs.TITLES:
+        window.open_tab(key)
+        settle()
+        page = window.ribbon.findChildren(QToolButton)
+        cut = [b.text() for b in page if b.isVisible() and b.visibleRegion().boundingRect().size() != b.size()]
+        assert not cut, (key, cut)
 
 
-def test_the_tool_panel_starts_tools_and_leaves_a_full_screen(window, monkeypatch):
-    started = []
-    monkeypatch.setattr(files.Split, "run", lambda tool, win: started.append(tool.title))
+def test_the_buttons_leave_a_full_screen(window):
     window._use(paper())
     settle()
-    button = next(b for b in window.tool_panel.buttons if b.defaultAction() is window.tool_actions[files.Split])
-    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
-    assert started == [files.Split.title]
     window.full_screen()
     settle()
-    assert not window.tool_panel.isVisible()
+    assert not window.ribbon.isVisible() and not window.title_row.isVisible()
     window.full_screen()
     settle()
-    assert window.tool_panel.isVisible()
-
-
-def test_the_save_button_only_saves(window):
-    menu = window.tool_bar.widgetForAction(window.a_save).menu()
-    assert menu.actions() == [window.a_save, window.a_save_as]
+    assert window.ribbon.isVisible() and window.title_row.isVisible()
 
 
 @pytest.mark.parametrize("size", SIZES)
@@ -245,9 +260,9 @@ def test_done_and_cancel_stay_in_reach_while_typing(window, size):
     window._use(paper())
     window.a_select.trigger()
     settle()
-    window.format_bar.show_state(Run("", "Sarabun", 16), True, False)
+    window.view.start_new(window.view.pages[0], QPointF(200, 300))
     settle()
-    assert window.format_bar.done.isVisible() and window.format_bar.drop.isVisible()
+    assert window.typing_bar.done.isVisible() and window.typing_bar.drop.isVisible()
 
 
 def test_pages_stay_fitted_to_the_window(window):
@@ -316,5 +331,4 @@ def test_every_button_fits_in_the_smallest_window(window, code):
     for mode in window.mode_actions.values():
         mode.trigger()
         settle()
-        bars = [bar for bar in (window.tool_bar, window.highlight_bar) if bar.isVisible()]
-        assert all(bar.sizeHint().width() <= bar.width() for bar in bars), [bar.sizeHint().width() for bar in bars]
+        assert window.width() == 680 and window.tab_row.width() <= 680 and window.ribbon.width() <= 680

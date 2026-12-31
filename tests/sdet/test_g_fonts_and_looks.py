@@ -17,7 +17,8 @@ from kit import case, edit, item, pump
 from pdfthai import stamps, tools, watermark
 from pdfthai.document import Document
 from pdfthai.fonts import Catalogue
-from pdfthai.signature import PictureSignature, SignatureDialog, png_bytes
+from pdfthai.savedsignatures import png_bytes
+from pdfthai.signature import PictureSignature, SignatureDialog
 from pdfthai.stampdialog import StampDialog
 from pdfthai.tools import files, pages
 from pdfthai.writer import Run
@@ -321,7 +322,7 @@ def test_first_screen_sizes(win, size):
     win.resize(*size)
     pump(100)
     tiles = [b for b in visible_parts(win, QPushButton) if b.objectName() == "tile"]
-    assert len(tiles) == len(tools.TOOLS)
+    assert len(tiles) == len(tools.FAVORED)
     for tile in tiles:
         for label in tile.findChildren(QLabel):
             if label.text():
@@ -336,6 +337,8 @@ def test_first_screen_sizes(win, size):
 @case(169, START, "คลิกปุ่มเครื่องมือทุกปุ่มบนหน้าแรกด้วยเมาส์แล้วยกเลิก", "แต่ละปุ่มเริ่มเครื่องมือของตัวเอง ไม่มีข้อผิดพลาด")
 def test_tiles_click(win, monkeypatch, said):
     from PySide6.QtWidgets import QFileDialog
+    win.show_home("tools")
+    pump()
     asked, started = [], []
     monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a: (asked.append(1), ([], ""))[1])
     monkeypatch.setattr(QDialog, "exec", lambda d: 0)

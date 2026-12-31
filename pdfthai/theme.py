@@ -63,7 +63,7 @@ QWidget#tabRow QToolButton { padding: 4px 8px; font-size: 15.5~; }
 QWidget#tabRow QToolButton#fileMenu { background: #ffffff; border: 1px solid EDGE; border-radius: 9px; font-weight: 600; padding: 4px 12px; }
 QWidget#tabRow QToolButton#fileMenu:hover { border-color: RIM; background: CREAM; }
 QWidget#tabRow QToolButton#fileMenu:focus { border-color: DEEP; }
-QWidget#tabRow QToolButton#tab { border: 0; border-radius: 0; border-top-left-radius: 9px; border-top-right-radius: 9px; padding: 0 15px; color: SOFT; background: transparent; }
+QWidget#tabRow QToolButton#tab { border: 0; border-radius: 0; border-top-left-radius: 9px; border-top-right-radius: 9px; padding: 0 6px; color: SOFT; background: transparent; }
 QWidget#tabRow QToolButton#tab:hover { background: #efeae0; }
 QWidget#tabRow QToolButton#tab:checked { background: PAPER; color: ORANGE; font-weight: 600; }
 QWidget#tabRow QToolButton#tab:focus { background: CREAM; }
@@ -75,7 +75,7 @@ QWidget#ribbon { border-bottom: 1px solid LINE; }
 QFrame#groupLine { background: LINE; border: 0; }
 QLabel#groupName { font-size: 13.5~; font-weight: 600; color: SOFT; }
 QLabel#groupWord { font-size: 14~; color: SOFT; }
-QToolButton#big { font-size: 14.5~; border-radius: 12px; padding: 5px 4px; }
+QToolButton#big { font-size: 14.5~; border-radius: 12px; padding: 5px 1px; }
 QToolButton#small { background: #ffffff; border: 1px solid LINE; border-radius: 8px; padding: 0 8px; }
 QToolButton#small:hover { border-color: RIM; background: CREAM; }
 QToolButton#small:checked { background: WASH; border-color: RIM; color: ORANGE; }
@@ -109,6 +109,7 @@ QComboBox QAbstractItemView { background: #ffffff; border: 1px solid EDGE; outli
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { border: 0; width: 20px; background: transparent; }
 QAbstractSpinBox::up-arrow { image: url("ART/chevron-up.png"); width: 10px; height: 10px; }
 QAbstractSpinBox::down-arrow { image: url("ART/chevron.png"); width: 10px; height: 10px; }
+QLineEdit QToolButton { padding: 0; border: 0; }
 QLineEdit#secret { font-size: 17~; border-radius: 12px; padding: 0 14px; }
 
 QTabWidget#side { background: PANEL; }
