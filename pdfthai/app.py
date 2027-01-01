@@ -50,7 +50,7 @@ def main(argv=None):
         QFontDatabase.addApplicationFont(str(f))
     theme.apply(app)
     use_language(saved_language())
-    picture = Path(__file__).resolve().parent.parent / "data" / "icon.png"
+    picture = Path(__file__).resolve().parent.parent / "data" / "icon.ico"  # it has simpler drawings for the small sizes
     if SYSTEM.sets_window_icon:
         app.setWindowIcon(QIcon(str(picture)))
     window = MainWindow(Catalogue())

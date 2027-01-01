@@ -8,7 +8,7 @@ import pytest
 
 from pdfthai.system import macos_update
 from pdfthai.system.macos_update import (MacUpdate, UpdateError, _announced_size, download, installed_app,
-                                          obstacle)
+                                          obstacle, take_new_name)
 
 
 def make_app(path, version, identifier="com.pdfthai.editor"):
@@ -134,3 +134,32 @@ def test_size_of_a_download_is_the_last_one_named(tmp_path):
 def test_download_only_takes_https_and_can_be_stopped(tmp_path):
     assert not download("http://example.com/x", tmp_path / "x", lambda done, total: True)
     assert not download("file:///etc/hostname", tmp_path / "x", lambda done, total: True)
+
+
+def gone_process():
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    return gone.pid
+
+
+def test_an_updated_app_takes_the_new_name_after_it_quits(tmp_path):
+    app = make_app(tmp_path / "PDF Editor Mint.app", "2.0")
+    assert take_new_name(app, "M&T Craft PDF", gone_process()).wait(20) == 0
+    assert version_of(tmp_path / "M&T Craft PDF.app") == "2.0"
+    assert not app.exists()
+
+
+def test_the_name_stays_when_another_app_has_the_new_one(tmp_path):
+    app = make_app(tmp_path / "PDF Editor Mint.app", "2.0")
+    other = make_app(tmp_path / "M&T Craft PDF.app", "3.0")
+    take_new_name(app, "M&T Craft PDF", gone_process()).wait(20)
+    assert (version_of(app), version_of(other)) == ("2.0", "3.0")
+    assert [path.name for path in other.iterdir()] == ["Contents"]
+
+
+def test_nothing_is_renamed_without_need_or_during_an_update(tmp_path):
+    app = make_app(tmp_path / "PDF Editor Mint.app", "2.0")
+    assert take_new_name(None, "M&T Craft PDF") is None
+    assert take_new_name(app, "PDF Editor Mint") is None
+    make_app(tmp_path / ".PDF Editor Mint-new.app", "3.0")
+    assert take_new_name(app, "M&T Craft PDF") is None

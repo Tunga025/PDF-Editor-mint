@@ -1,11 +1,12 @@
 """Offers a new version in the window and puts it in place when the person agrees."""
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from . import updates
 from .language import current_language, tr
 from .messages import NAME, ProgressWindow, show_error
+from .parts import Paragraph
 from .system import SYSTEM
 from .waiting import rest, send, wait_with_progress
 
@@ -25,11 +26,10 @@ class UpdateBar(QWidget):
         super().__init__()
         self.setObjectName("update")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self._title, self._news = QLabel(), QLabel()
+        self._title, self._news = Paragraph(), Paragraph()
         self._title.setObjectName("title")
         for words in (self._title, self._news):
             words.setTextFormat(Qt.TextFormat.PlainText)
-            words.setWordWrap(True)
         self.update_button, self.later = QPushButton(tr("อัปเดต")), QPushButton(tr("ไว้ทีหลัง"))
         self.update_button.setObjectName("main")
         self.update_button.clicked.connect(self.updateWanted)

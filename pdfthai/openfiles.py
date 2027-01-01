@@ -9,6 +9,9 @@ from .document import Document
 from .icons import icon
 from .language import tr
 from .textitem import Unit
+from .theme import px
+
+BESIDE_NAME, WIDEST_TAB = 40, 220   # dots at the size of large text
 
 
 @dataclass(frozen=True)
@@ -19,6 +22,7 @@ class Look:
     zoom: float
     fit: str | None
     top: float
+    tab: str
 
 
 class OpenFile:
@@ -131,6 +135,14 @@ class FileTabs(QTabBar):
             if file is self._files.front:
                 self.setCurrentIndex(place)
         self.blockSignals(False)
+
+    def tabSizeHint(self, place):
+        """Wide enough for the bold name that a chosen tab has. Qt measures the style's font wrongly and cuts names short."""
+        size = super().tabSizeHint(place)
+        button = self.tabButton(place, QTabBar.ButtonPosition.RightSide)
+        wanted = self.fontMetrics().horizontalAdvance(self.tabText(place).replace("&&", "&")) + (button.sizeHint().width() if button else 0)
+        size.setWidth(min(max(size.width(), wanted + px(BESIDE_NAME)), px(WIDEST_TAB)))
+        return size
 
     def _add_tab(self):
         place = self.addTab("")

@@ -1,7 +1,7 @@
 """Parts of windows that adapt to the room they get, so that nothing is cut off on a small screen."""
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QPainter, QPixmap
-from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QLayout, QScrollArea, QSizePolicy, QToolBar, QToolButton, QVBoxLayout,
+from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QLayout, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 FRAME = QSize(24, 60)  # room for the title bar and edges of a window
@@ -134,52 +134,6 @@ class FittingDialog(QDialog):
         fit_to_screen(self)
 
 
-class FittingToolBar(QToolBar):
-    """Shows only the pictures of its buttons when there is no room for their words."""
-
-    def __init__(self, title):
-        super().__init__(title)
-        self.setMovable(False)
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
-        self._styles = {}   # the buttons that have a picture and words, with how they show both
-        self._words_width = None
-        self.has_words = True
-
-    def _show_words(self, shown):
-        only_picture = Qt.ToolButtonStyle.ToolButtonIconOnly
-        for button, style in self._styles.items():
-            button.setToolButtonStyle(style if shown else only_picture)
-        self.has_words = shown
-        self.layout().invalidate()
-
-    def _measure(self):
-        """Find out how much room the words take."""
-        with_words = (Qt.ToolButtonStyle.ToolButtonTextUnderIcon, Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self._styles = {button: button.toolButtonStyle() for button in self.findChildren(QToolButton)
-                        if button.toolButtonStyle() in with_words and button.objectName() != "qt_toolbar_ext_button"}
-        whole = self.sizeHint().width()
-        self._show_words(False)
-        self._words_width = whole - self.sizeHint().width()
-        self._show_words(True)
-
-    def fit(self):
-        if not self.isVisible():
-            return
-        if self._words_width is None:
-            self._measure()
-        needed = self.sizeHint().width() + (0 if self.has_words else self._words_width)
-        if (needed <= self.width()) != self.has_words:
-            self._show_words(not self.has_words)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.fit()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.fit()
-
-
 class EvenColumns(QLayout):
     """Puts widgets in columns of the same width, row by row, and in fewer columns where they would not fit."""
 
@@ -217,9 +171,9 @@ class EvenColumns(QLayout):
     def _rows(self, width):
         """[(height, items)] and the width of a column."""
         columns = self._columns(width)
-        one = (width - (columns - 1) * self._gap) // columns
+        one = (width - (columns - 1) * self._gap) / columns
         rows = [self._items[n:n + columns] for n in range(0, len(self._items), columns)]
-        return [(max(self._height(item, one) for item in row), row) for row in rows], one
+        return [(max(self._height(item, int(one)) for item in row), row) for row in rows], one
 
     @staticmethod
     def _height(item, width):
@@ -246,5 +200,6 @@ class EvenColumns(QLayout):
         top = rect.y()
         for height, row in rows:
             for column, item in enumerate(row):
-                item.setGeometry(QRect(rect.x() + column * (one + self._gap), top, one, height))
+                left, right = (round(rect.x() + column * (one + self._gap) + more) for more in (0, one))
+                item.setGeometry(QRect(left, top, right - left, height))
             top += height + self._line_gap

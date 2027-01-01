@@ -15,7 +15,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._g_l_y_f import ROUND_XY_TO_GRID, Glyph as GlyfGlyph, GlyphComponent
 
-from . import fonts, thai
+from . import fonts, thai, underlines
 from .mending import OWN_TAG
 
 
@@ -27,6 +27,7 @@ class Run:
     color: tuple = (0.0, 0.0, 0.0)
     bold: bool = False
     italic: bool = False
+    underline: bool = False
 
 
 class Place(NamedTuple):
@@ -58,6 +59,12 @@ class Shaped:
     glyphs: list
     fake_bold: bool
     fake_italic: bool
+    underline: bool = False
+
+    @property
+    def end(self) -> float:
+        """Where the last letter ends, from the start of the line."""
+        return max((glyph.x + glyph.advance for glyph in self.glyphs), default=0.0)
 
 
 _TALL = "\u0e1b\u0e1d\u0e1f\u0e2c"
@@ -99,7 +106,7 @@ def shape(cat: fonts.Catalogue, runs: list[Run]) -> tuple[list[Shaped], float]:
                 x += pos.x_advance * k
             result.append(Shaped(face, run.size, run.color,
                                  _attach_text(text, glyphs, font, cmap, k),
-                                 run.bold and not face.bold, run.italic and not face.italic))
+                                 run.bold and not face.bold, run.italic and not face.italic, run.underline))
             pen = x
     return result, pen
 
@@ -455,6 +462,12 @@ def _show(part, codes, p, dx, dy, slant):
     return out
 
 
+def _bars(shaped, direction) -> list:
+    """The lines below the underlined parts of [(origin, parts), ...]."""
+    return [underlines.below(origin, direction, part.glyphs[0].x, part.end, part.size, part.color)
+            for origin, parts in shaped for part in parts if part.underline and part.glyphs]
+
+
 def missing_glyphs(cat, runs) -> str:
     """The characters that no font on this computer can draw."""
     parts = shape(cat, runs)[0]
@@ -498,6 +511,7 @@ def write_lines(cat, page, lines, direction=(1.0, 0.0)):
             out += _show(part, codes[_font_key(part)], p, dx, dy, slant)
             out.append("ET")
     out.append("Q\n")
+    out.append(underlines.drawing(page, _bars(shaped, direction)).decode("ascii"))
     page.wrap_contents()
     xref = doc.get_new_xref()
     doc.update_object(xref, "<<>>")

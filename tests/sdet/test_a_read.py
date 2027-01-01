@@ -135,7 +135,7 @@ def long(win, make):
 @case(13, G, "ไปหน้าที่ต้องการด้วยช่องเลขหน้า", "เลื่อนไปหน้านั้นและตัวเลขตรงกัน")
 def test_013(long):
     long.page_box.setValue(6)
-    assert long.view.current() == 5 and long.page_label.text() == "/ 8"
+    assert long.view.current() == 5 and long.page_label.text() == "จาก 8"
 
 
 @case(14, G, "พิมพ์เลขหน้าเกินจำนวน เช่น 99", "ไม่ออกนอกช่วง ไม่มีข้อผิดพลาด")
@@ -176,10 +176,10 @@ def test_017(long):
     long.a_full.trigger()
     pump(80)
     inside = long.view.current()
-    assert long.isFullScreen() and not long.tool_bar.isVisible()
+    assert long.isFullScreen() and not long.ribbon.isVisible()
     QTest.keyClick(long.view, Qt.Key.Key_Escape)
     pump(80)
-    assert not long.isFullScreen() and long.tool_bar.isVisible() and long.side.isVisible()
+    assert not long.isFullScreen() and long.ribbon.isVisible() and long.side.isVisible()
     assert (inside, long.view.current()) == (4, 4), f"ตอนเต็มจออยู่หน้า {inside + 1} ออกแล้วอยู่หน้า {long.view.current() + 1}"
 
 

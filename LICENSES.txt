@@ -1,4 +1,4 @@
-PDF Editor Mint ใช้ส่วนประกอบโอเพนซอร์สต่อไปนี้
+M&T Craft PDF ใช้ส่วนประกอบโอเพนซอร์สต่อไปนี้
 
 PyMuPDF / MuPDF      GNU AGPL 3.0 (หรือสัญญาอนุญาตเชิงพาณิชย์จาก Artifex)
 Qt / PySide6         GNU LGPL 3.0
@@ -13,6 +13,7 @@ fontTools            MIT
   Tlwg Typo, Umpush, Waree (ดูไฟล์ COPYRIGHT-TLWG และ GPL-2 ในโฟลเดอร์ app\fonts)
   ต้นฉบับ: https://linux.thai.net/pub/thailinux/software/fonts-tlwg
 ฟอนต์ IBM Plex Sans Thai Looped, Allura SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\data\ui)
+ฟอนต์ Anuphan (ใช้ในหน้าติดตั้ง) SIL Open Font License 1.1 (ดูไฟล์ Anuphan.txt)
 รายการคำภาษาไทย     PyThaiNLP
 ไฟล์ภาษาสำหรับอ่านตัวอักษรจากภาพ (Tesseract tessdata_fast)    Apache 2.0 (ดูไฟล์ LICENSE ในโฟลเดอร์ app\data\tessdata)
   ภาษาอื่นดาวน์โหลดจาก https://github.com/tesseract-ocr/tessdata_fast เมื่อเลือกใช้

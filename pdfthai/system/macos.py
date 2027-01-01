@@ -64,11 +64,17 @@ class MacOS(System):
         return MacApplication(arguments)
 
     def connect_window(self, application, window):
+        from .macos_update import installed_app, take_new_name
         application.connect_window(window)
+        application.aboutToQuit.connect(lambda: take_new_name(installed_app(), NAME))
 
     def build_menu_bar(self, window):
         from .macos_window import build_menu_bar
         build_menu_bar(window)
+
+    def join_title_row(self, window, row):
+        from .macos_window import TitleRow
+        TitleRow(window, row)
 
     def choose_default_program(self, window):
         """macOS lets only the person choose, in Finder."""

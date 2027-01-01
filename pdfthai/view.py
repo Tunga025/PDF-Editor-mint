@@ -1,26 +1,33 @@
 """The page area: shows pages and handles selecting, typing, moving and erasing."""
 import math
+from dataclasses import replace
+from typing import NamedTuple
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QImage, QKeySequence, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsRectItem, QGraphicsScene, QGraphicsView
 
+from .fieldeditor import FieldEditor
 from .editor import ACCENT, LINE_EDGE, WORD_EDGE, CellEditor, Editor
+from .forms import Kind as FieldKind
 from .language import tr
 from .messages import undo_hint
-from .placement import Placement
+from .pagetools import PageTool, link_menu
+from .placement import Placement, paint_frame
 from .scans import is_scan
-from .signature import png_bytes
+from .savedsignatures import picture_bytes
+from .signatures import SIGNATURE
 from .system import SYSTEM
 from .tables import Cell
 from .textitem import Unit
+from .theme import DEEP, DESK, EDGE
 from .writer import Run, measure, missing_glyphs
 
 NEAR = 4   # how far beside a text a click still means it, in points
 READING_ZOOM = 1.25  # a good size for reading
 GAP = 18
-READ, SELECT, TEXT, MARK = "read", "select", "text", "highlight"
-COPY_BLUE, FOUND, FOUND_NOW = QColor("#b5d3f2"), QColor("#ffe69a"), QColor("#ffb45c")
+READ, SELECT, TEXT, MARK, TOOL = "read", "select", "text", "highlight", "tool"
+CHOSEN, FOUND, FOUND_NOW = QColor("#ffd699"), QColor("#ffe69a"), QColor("#ffb45c")
 
 
 class PageItem(QGraphicsObject):
@@ -49,7 +56,7 @@ class PageItem(QGraphicsObject):
     def paint(self, painter, option, widget=None):
         page = QRectF(0, 0, self.w, self.h)
         for spread in (5, 3.5, 2, 1):  # a soft shadow, a little lower than the page
-            painter.fillRect(page.adjusted(-spread * .6, 0, spread * .6, spread), QColor(29, 36, 64, 11))
+            painter.fillRect(page.adjusted(-spread * .6, 0, spread * .6, spread), QColor(60, 45, 20, 11))
         painter.fillRect(page, Qt.GlobalColor.white)
         scale = min(self.view.pixel_scale(), math.sqrt(40e6 / max(1, self.w * self.h)))
         if self.pix is None or abs(self.pix_scale - scale) > 1e-6:
@@ -58,7 +65,7 @@ class PageItem(QGraphicsObject):
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.drawPixmap(page, self.pix, QRectF(self.pix.rect()))
         self._paint_marks(painter)
-        pen = QPen(QColor("#c9d1ce"), 0)
+        pen = QPen(QColor(EDGE), 0)
         painter.setPen(pen)
         painter.drawRect(page)
         editor = self.view.editor
@@ -67,16 +74,22 @@ class PageItem(QGraphicsObject):
                 painter.fillRect(QRectF(*_xywh(editor.item.bbox)).adjusted(-1, 0, 1, 0), editor.background)
             return
         if self.hover and self.view.mode == SELECT:
-            painter.setPen(QPen(QColor("#7f8ed8"), 0))
-            painter.setBrush(QColor(127, 142, 216, 30))
+            painter.setPen(QPen(QColor(DEEP), 0))
+            painter.setBrush(QColor(255, 196, 120, 40))
             is_cell = isinstance(self.hover, Cell)
             box = QRectF(*_xywh(self.hover if is_cell else self.hover.bbox))
             painter.drawRect(box if is_cell else box.adjusted(-2, -1, 2, 1))
         sel = self.view.selection
         if sel and sel[0] == self.number:
-            painter.setPen(QPen(ACCENT, 0))
-            painter.setBrush(QColor(43, 63, 174, 24))
-            painter.drawRect(QRectF(*_xywh(sel[1].bbox)).adjusted(-2, -1, 2, 1))
+            self._paint_selection(painter, QRectF(*_xywh(sel[1].bbox)).adjusted(-2, -1, 2, 1))
+        if self.view.tool:
+            self.view.tool.paint(painter, self)
+
+    def _paint_selection(self, painter, box):
+        painter.fillRect(box, QColor(255, 178, 84, 45))
+        side = 3 / self.view.transform().m11()
+        corners = (box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft())
+        paint_frame(painter, box, [QRectF(p.x() - side, p.y() - side, 2 * side, 2 * side) for p in corners])
 
     def _paint_marks(self, painter):
         """Search results and selected text, tinted so that the letters stay readable."""
@@ -86,7 +99,7 @@ class PageItem(QGraphicsObject):
                 marks.append((a, b, FOUND_NOW if n == view.hit else FOUND))
         chosen = view.chosen_on(self.number)
         if chosen:
-            marks.append((*chosen, view.mark_color if view.mode == MARK and view.mark_color else COPY_BLUE))
+            marks.append((*chosen, view.mark_color if view.mode == MARK and view.mark_color else CHOSEN))
         if not marks:
             return
         text = view.document.page_text(self.number)
@@ -108,6 +121,10 @@ class PageItem(QGraphicsObject):
         return next((s for s in reversed(self.view.document.signatures(self.number))
                      if QRectF(*_xywh(s.box)).contains(pos)), None)
 
+    def remark_at(self, pos):
+        remarks = self.view.document.additions.remarks(self.number)
+        return next((remark for remark in reversed(remarks) if remark.holds(pos.x(), pos.y())), None)
+
     def text_at(self, pos):
         if self.items is None:
             self.items = self.view.document.text_items(self.number, self.view.unit)
@@ -127,16 +144,23 @@ class PageItem(QGraphicsObject):
     def hoverMoveEvent(self, event):
         if self.view.can_lift() and self.signature_at(event.pos()):
             self.setCursor(Qt.CursorShape.SizeAllCursor)
-            self.setToolTip(tr("คลิกลายเซ็นเพื่อย้าย ปรับขนาด หรือลบ"))
+            self.setToolTip(tr("คลิกเพื่อย้าย ปรับขนาด หรือลบ"))
+            return
+        remark = self.remark_at(event.pos())
+        if remark:
+            self.setToolTip(remark.text)
+        if self.view.tool:
+            self.setToolTip(remark.text if remark else "")
+            self.setCursor(self.view.tool.cursor(self.view, self, event.pos()))
             return
         if self.view.mode == READ:
             p, link = event.pos(), self.link_at(event.pos())
             on_text = not link and self.view.document.page_text(self.number).on_text(p.x(), p.y())
             self.setCursor(Qt.CursorShape.PointingHandCursor if link else
                            Qt.CursorShape.IBeamCursor if on_text else Qt.CursorShape.ArrowCursor)
-            self.setToolTip((link[2] or tr("ไปหน้า {}", link[1] + 1)) if link else "")
+            self.setToolTip((link[2] or tr("ไปหน้า {}", link[1] + 1)) if link else remark.text if remark else "")
             return
-        self.setToolTip("")
+        self.setToolTip(remark.text if remark else "")
         if self.view.mode == SELECT and not self.view.editor:
             cell = self.view.cell_under(self, event.pos())
             found = cell or self.text_at(event.pos())
@@ -153,6 +177,18 @@ class PageItem(QGraphicsObject):
     def hoverLeaveEvent(self, event):
         self.hover = None
         self.update()
+
+
+class _Words(NamedTuple):
+    moved: str
+    removed: str
+
+
+def _words_for(stamp) -> _Words:
+    """What to tell after a signature, or another picture, has been changed."""
+    if stamp.kind == SIGNATURE:
+        return _Words(tr("ย้ายลายเซ็นแล้ว"), tr("ลบลายเซ็นแล้ว"))
+    return _Words(tr("ย้ายรูปแล้ว"), tr("ลบรูปแล้ว"))
 
 
 def _is_typing(event) -> bool:
@@ -194,6 +230,9 @@ class PdfView(QGraphicsView):
     copyWanted = Signal()
     searchChanged = Signal(bool)
     placingChanged = Signal(bool)
+    shifted = Signal()              # the pages, or the picture in hand, are at another place of the window
+    remarkWanted = Signal(int, object)              # page number and the note that was clicked
+    newRemarkWanted = Signal(int, float, float)     # page number and place
     unknownClicked = Signal(int, float, float)  # page number and place of something drawn that the file does not call text
 
     def __init__(self, catalogue):
@@ -206,6 +245,9 @@ class PdfView(QGraphicsView):
         self.new_style = Run("")
         self.mark_color = None          # the colour to highlight with, or None to take highlights off
         self.placement = None           # a picture that is waiting to be put on a page
+        self.tool: PageTool | None = None   # what the mouse does in the mode TOOL
+        self._tool_page = None          # the page where the mouse went down for the tool
+        self.field: FieldEditor | None = None   # the form field that is being filled in
         self.lifted = None              # (page number, signature) while a signature is moved; the page is drawn without it
         self.zoom, self._current = 1.0, 0
         self.fit, self._fitted_size = None, None  # the name of the method that chose the zoom, if one did
@@ -217,18 +259,23 @@ class PdfView(QGraphicsView):
         self._search_timer = QTimer(self, singleShot=True, interval=0)
         self._search_timer.timeout.connect(self._search_next)
         self.setScene(QGraphicsScene(self))
-        self.setBackgroundBrush(QColor("#e2e7e5"))
+        self.setBackgroundBrush(QColor(DESK))
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         self.setAcceptDrops(True)
         self.verticalScrollBar().valueChanged.connect(self._find_current)
+        self.shifted.connect(lambda: self.field and self.field.follow())
 
     # -- showing pages ---------------------------------------------------
 
     def show_document(self, document, keep_place=False):
         place = self.verticalScrollBar().value()
+        self._close_field()
+        self._tool_page = None
+        if self.tool:
+            self.tool.let_go()
         self.editor = self.selection = self._drag = self.chosen = self._reading = None
         self._end_placing()
         self._queue.clear()
@@ -252,6 +299,7 @@ class PdfView(QGraphicsView):
             self.scene().removeItem(p)
         for p in self.pages:
             self.scene().addItem(p)
+        self._current = min(self._current, len(self.pages) - 1)  # a page of this document, whoever asks from now on
         self.setSceneRect(-widest / 2 - GAP, 0, widest + 2 * GAP, y)
         self._scale(self.zoom)
         self.verticalScrollBar().setValue(place if keep_place else 0)
@@ -262,6 +310,8 @@ class PdfView(QGraphicsView):
 
     def show_nothing(self):
         """Let go of the document, when its file is closed."""
+        self._close_field()
+        self._tool_page = None
         self.editor = self.selection = self._drag = self.chosen = self._reading = None
         self._end_placing()
         self._queue.clear()
@@ -304,6 +354,15 @@ class PdfView(QGraphicsView):
         self.setTransform(QTransform.fromScale(s, s))
         self.zoomChanged.emit(self.zoom)
         self._find_current()
+        self.shifted.emit()
+
+    def scrollContentsBy(self, dx, dy):
+        super().scrollContentsBy(dx, dy)
+        self.shifted.emit()
+
+    def redraw_pages(self):
+        for page in self.pages:
+            page.update()
 
     def fit_width(self):
         self.fit = self.fit_width.__name__
@@ -330,6 +389,7 @@ class PdfView(QGraphicsView):
     def resizeEvent(self, event):
         """Keep the pages fitted, with the same lines in view."""
         super().resizeEvent(event)
+        self.shifted.emit()
         if not self.fit or not self.pages or self.size() == self._fitted_size:
             return  # the same size means that only a scroll bar came or went
         self._fitted_size = self.size()
@@ -385,9 +445,10 @@ class PdfView(QGraphicsView):
 
     # -- modes and selection ---------------------------------------------
 
-    def set_mode(self, mode):
+    def set_mode(self, mode, tool=None):
+        """Choose what the mouse does on the pages. The mode TOOL needs a tool."""
         self.commit()
-        self.mode, self.chosen = mode, None
+        self.mode, self.tool, self.chosen = mode, tool, None
         for p in self.pages:
             p.hover = None
         self.select(None)
@@ -418,10 +479,12 @@ class PdfView(QGraphicsView):
 
     def mousePressEvent(self, event):
         pos = self.mapToScene(event.position().toPoint())
+        if self.field:
+            self.commit()
         if self.editor:
             if self.editor.contains(self.editor.mapFromScene(pos)):
                 return super().mousePressEvent(event)
-            typing_new = self.mode == TEXT
+            typing_new = self.mode == TEXT or bool(self.tool and self.tool.types_text)
             self.commit()
             if typing_new:
                 return
@@ -444,7 +507,10 @@ class PdfView(QGraphicsView):
             self.placement.take(pos)
             self.placement.grabMouse()  # so that it can be dragged at once
             return
-        if self.mode == READ:
+        if self.mode == TOOL:
+            self._tool_page = page
+            self.tool.press(self, page, here)
+        elif self.mode == READ:
             link = page.link_at(here)
             spot = (page.number, self.document.page_text(page.number).position(here.x(), here.y()))
             if event.modifiers() & Qt.KeyboardModifier.ShiftModifier and self.chosen:
@@ -500,6 +566,9 @@ class PdfView(QGraphicsView):
             here = page.mapFromScene(pos)
             self.choose(start, (page.number, self.document.page_text(page.number).position(here.x(), here.y())))
             return
+        if self._tool_page:
+            self.tool.drag(self, self._tool_page, self._tool_page.mapFromScene(self.mapToScene(event.position().toPoint())))
+            return
         if not self._drag:
             return super().mouseMoveEvent(event)
         page, start, ghost = self._drag
@@ -529,6 +598,11 @@ class PdfView(QGraphicsView):
         if self.placement:
             super().mouseReleaseEvent(event)
             self.placingChanged.emit(True)  # only now: the bar moves the page, which would disturb a drag
+            return
+        if self._tool_page:
+            page, self._tool_page = self._tool_page, None
+            if not self.editor:
+                self.tool.release(self, page, page.mapFromScene(self.mapToScene(event.position().toPoint())))
             return
         if self._reading:
             link, self._reading = self._reading[1], None
@@ -595,6 +669,8 @@ class PdfView(QGraphicsView):
     def keyPressEvent(self, event):
         if self.editor:
             return super().keyPressEvent(event)
+        if self.tool and not self.placement and self.tool.key(self, event.key()):
+            return
         if self.placement and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.commit()
         elif self.lifted and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
@@ -822,15 +898,20 @@ class PdfView(QGraphicsView):
             self._run(lambda: self.document.delete_text(number, item), tr("ลบข้อความแล้ว"))
 
     def restyle_selection(self, **change):
-        from dataclasses import replace
+        def restyle(number, item):
+            paragraphs = [[replace(run, **change) for run in paragraph] for paragraph in item.paragraphs]
+            self._rewrite(number, item, paragraphs, item.origin)
+        self.change_selection(restyle, tr("เปลี่ยนรูปแบบแล้ว"))
+
+    def change_selection(self, change, message):
+        """change(page number, item) changes the look or place of the selected text, which stays selected."""
         number, item = self.selection
-        paras = [[replace(r, **change) for r in p] for p in item.paragraphs]
-        if self._run(lambda: self._rewrite(number, item, paras, item.origin), tr("เปลี่ยนรูปแบบแล้ว")):
-            page = self.pages[number]
-            items = self.document.text_items(number, self.unit)
-            page.items = items
-            near = min(items, default=None, key=lambda i: math.dist(i.origin, item.origin))
-            self.select((number, near) if near else None)
+        if not self._run(lambda: change(number, item), message):
+            return
+        items = self.document.text_items(number, self.unit)
+        self.pages[number].items = items
+        near = min(items, default=None, key=lambda other: math.dist(other.origin, item.origin))
+        self.select((number, near) if near else None)
 
     def _background(self, page, box):
         return QColor(*self.document.background(page.number, box))
@@ -934,29 +1015,117 @@ class PdfView(QGraphicsView):
 
     def commit(self):
         """Put what has been typed, or the picture that is being placed, into the PDF."""
-        if self.editor:
+        if self.field:
+            self._field_done(True, 0)
+        elif self.editor:
             self.editor.finish(True)
         elif self.placement:
             self._drop_picture()
 
     def cancel(self):
+        if self.field:
+            self._field_done(False, 0)
         if self.editor:
             self.editor.finish(False)
         self._end_placing()
 
+    # -- links, shapes, notes and fields ---------------------------------
+
+    def change_page(self, change, message) -> bool:
+        """change(additions) does one step with the additions of the document."""
+        return self._run(lambda: change(self.document.additions), message)
+
+    def add_link(self, number, box, target):
+        if target is not None:
+            self.change_page(lambda additions: additions.add_link(number, box, target), tr("เพิ่มลิงก์แล้ว {}", undo_hint()))
+
+    def remove_link(self, number, box):
+        self.change_page(lambda additions: additions.remove_link(number, box), tr("ลบลิงก์แล้ว"))
+
+    def offer_to_remove_link(self, page, link):
+        corner = self.mapFromScene(page.mapRectToScene(QRectF(*_xywh(link[0])))).boundingRect().bottomLeft()
+        link_menu(self, lambda: self.remove_link(page.number, link[0])).exec(self.viewport().mapToGlobal(corner))
+
+    def remove_shape(self, number, shape):
+        self.change_page(lambda additions: additions.remove_shape(number, shape), tr("ลบรูปทรงแล้ว"))
+
+    def shape_at(self, page, pos):
+        """The shape on top at a place of a page."""
+        shapes = self.document.additions.shapes(page.number)
+        return next((shape for shape in reversed(shapes) if shape.holds(pos.x(), pos.y())), None)
+
+    def thing_under(self, point, look):
+        """(page number, what is there) for a point of the window. look(page, place) answers None for nothing."""
+        pos = self.mapToScene(point)
+        page = self._page_at(pos)
+        found = page and look(page, page.mapFromScene(pos))
+        return (page.number, found) if found else None
+
+    def fill_field(self, number, field, value):
+        self.change_page(lambda additions: additions.fill(number, field, value), tr("กรอกแล้ว"))
+
+    def open_field(self, page, field):
+        """Let the person type in a field of a form."""
+        self.commit()
+        self.field = FieldEditor(self, page, field)
+        self.field.finished.connect(self._field_done)
+        self.editingChanged.emit(True)
+
+    def _close_field(self) -> FieldEditor | None:
+        field, self.field = self.field, None
+        if field:
+            field.hide()
+            field.deleteLater()
+        return field
+
+    def _field_done(self, keep, step):
+        done = self._close_field()
+        self.setFocus()
+        self.editingChanged.emit(False)
+        number, field = done.page.number, done.field
+        if keep and done.is_changed():
+            self.fill_field(number, field, done.text())
+        if step:
+            self._open_field_beside(number, field, step)
+
+    def _open_field_beside(self, number, field, step):
+        """Go to the next field to type in on the page, or to the one before."""
+        fields = sorted((other for other in self.document.additions.fields(number) if other.kind == FieldKind.TEXT),
+                        key=lambda other: (round(other.box[1] / 6), other.box[0]))
+        place = next((n for n, other in enumerate(fields) if other.xref == field.xref), None)
+        if place is None or not 0 <= place + step < len(fields):
+            return
+        page, onto = self.pages[number], fields[place + step]
+        self.ensureVisible(page.mapRectToScene(QRectF(*_xywh(onto.box))), 20, 40)
+        self.open_field(page, onto)
+
     # -- placing a picture -----------------------------------------------
 
-    def start_placing(self, image, done_message):
+    def start_placing(self, image, done_message, kind=SIGNATURE):
         """Let image float over the page in view until the person puts it down."""
         self.commit()
         page = self.pages[self._current]
         width = min(0.3 * page.shown_size()[0], 0.3 * page.shown_size()[1] * image.width() / image.height())
         self.placement = Placement(page, image, width)
-        self._placed_message = done_message
+        self._placed_message, self._placed_kind = done_message, kind
         seen = self.mapToScene(self.viewport().rect()).boundingRect() & page.mapRectToScene(QRectF(0, 0, page.w, page.h))
         self.placement.center_on(page.mapFromScene(seen.center()))
         self.setFocus()
         self.placingChanged.emit(True)
+
+    def put_picture(self, page, pos, image, width, kind, message, lift=False):
+        """Put a picture with its middle at a place of a page. Without a width it gets a good size for a signature."""
+        shown = page.shown_size()
+        width = width or min(0.25 * shown[0], 0.12 * shown[1] * image.width() / image.height())
+        height = width * image.height() / image.width()
+        if page.rotation_ in (90, 270):
+            width, height = height, width
+        x, y = pos.x() - width / 2, pos.y() - height / 2
+        done = self._run(lambda: self.document.add_signature(page.number, (x, y, x + width, y + height), picture_bytes(image),
+                                                             page.rotation_, kind), message)
+        added = self.document.signatures(page.number) if done and lift else []
+        if added:
+            self.lift(page.number, added[-1])
 
     def _end_placing(self):
         if self.placement:
@@ -972,17 +1141,19 @@ class PdfView(QGraphicsView):
         untouched, lifted = not self.placement.changed, self.lifted
         self._end_placing()
         if not lifted:
-            self._run(lambda: self.document.add_signature(page.number, box, png_bytes(image), page.rotation_), self._placed_message)
+            self._run(lambda: self.document.add_signature(page.number, box, picture_bytes(image), page.rotation_, self._placed_kind),
+                      self._placed_message)
         elif page.number != lifted[0]:
-            self._run(lambda: self.document.move_signature_to_page(*lifted, page.number, box, png_bytes(image), page.rotation_),
-                      tr("ย้ายลายเซ็นแล้ว"))
+            self._run(lambda: self.document.move_signature_to_page(*lifted, page.number, box, picture_bytes(image), page.rotation_),
+                      _words_for(lifted[1]).moved)
         elif not untouched:
-            self._run(lambda: self.document.move_signature(*lifted, box), tr("ย้ายลายเซ็นแล้ว"))
+            self._run(lambda: self.document.move_signature(*lifted, box), _words_for(lifted[1]).moved)
 
     # -- moving a signature that is on a page --------------------------------
 
     def can_lift(self):
-        return self.mode in (READ, SELECT) and self.document.can_edit and not self.editor and not self.placement
+        usual = self.mode in (READ, SELECT) or bool(self.tool and self.tool.lifts_pictures)
+        return usual and self.document.can_edit and not self.editor and not self.placement
 
     def lift(self, number, signature):
         """Take a signature off the page, so that it floats and can be moved, resized or removed."""
@@ -1010,7 +1181,7 @@ class PdfView(QGraphicsView):
             self.remove_signature(*lifted)
 
     def remove_signature(self, number, signature):
-        self._run(lambda: self.document.remove_signature(number, signature), tr("ลบลายเซ็นแล้ว"))
+        self._run(lambda: self.document.remove_signature(number, signature), _words_for(signature).removed)
 
     def signature_under(self, point):
         """(page number, signature) under a point of the window, or None."""

@@ -159,7 +159,7 @@ def test_page_operations(win):
     win.view.commit()
     [item] = [i for i in win.document.text_items(0) if i.text == "ตั้งตรง"]
     assert item.direction == (0, -1)
-    win.pages.reordered.emit([1, 0])
+    win.pages.reordered.emit([1, 0], [1])
     assert texts(win) == []
     win.pages.setCurrentRow(0)
     win.a_drop.trigger()
@@ -218,7 +218,7 @@ def drag(w, a, b):
 
 def test_reading_select_copy_and_word(win):
     win.a_read.trigger()
-    assert not win.format_bar.isVisible()
+    assert not win.format_bar.font_group.isVisible()
     drag(win, spot(win, 58, 95), spot(win, 300, 155))
     QTest.keyClick(win.view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
     assert QApplication.clipboard().text() == "ที่นี่มีน้ำ\nบรรทัดสอง"
@@ -232,7 +232,7 @@ def test_reading_select_copy_and_word(win):
 def test_edit_straight_from_reading(win):
     win.a_read.trigger()
     win.view.edit_at(spot(win, 70, 95))
-    assert win.a_select.isChecked() and win.view.editor and win.format_bar.isVisible()
+    assert win.a_select.isChecked() and win.view.editor and win.format_bar.font_group.isVisible()
     win.view.editor.insert_plain(" ใหม่")
     win.view.commit()
     assert "ที่นี่มีน้ำ ใหม่" in texts(win)
@@ -282,9 +282,30 @@ def test_place_is_remembered(win, tmp_path):
 def test_full_screen(win):
     win.a_read.trigger()
     win.a_full.trigger()
-    assert win.isFullScreen() and not win.tool_bar.isVisible()
+    assert win.isFullScreen() and not win.ribbon.isVisible() and not win.tab_row.isVisible()
     QTest.keyClick(win.view, Qt.Key.Key_Escape)
-    assert not win.isFullScreen() and win.tool_bar.isVisible() and win.side.isVisible()
+    assert not win.isFullScreen() and win.ribbon.isVisible() and win.tab_row.isVisible() and win.side.isVisible()
+
+
+def test_full_screen_of_the_system_keeps_the_tools(win):
+    win.showFullScreen()  # what the green button of a Mac does
+    win.a_read.trigger()
+    assert win.ribbon.isVisible() and win.tab_row.isVisible() and win.title_row.isVisible()
+    win.a_full.trigger()
+    assert win.isFullScreen() and not win.ribbon.isVisible()
+    win.showNormal()      # and pressing it again
+    assert win.ribbon.isVisible() and win.title_row.isVisible() and not win.isFullScreen()
+
+
+def test_file_in_front_comes_back_when_it_is_opened_from_the_first_screens(win):
+    path = str(DATA / "chrome.pdf")
+    win.load(path)
+    win.show_home()
+    win.home.fileWanted.emit(path)  # chosen among the latest files
+    assert not win.is_at_home()
+    win.show_home()
+    win.receive([path])             # a double click outside the program
+    assert not win.is_at_home()
 
 
 def test_print(win, tmp_path):
@@ -349,8 +370,10 @@ def test_print_without_a_printer_says_so(win, monkeypatch):
 def test_maker_is_shown_in_the_program_only(win, tmp_path):
     from PySide6.QtWidgets import QLabel
     name = "Nuttachat Kumnerdpetch"
-    assert win.credit.isVisible() and name in win.credit.text()
-    assert any(name in w.accessibleName() for w in win.stack.widget(0).findChildren(QLabel))
+    win.resize(1280, 800)
+    win.show_home()
+    QTest.qWait(30)
+    assert any(name in w.text() and w.isVisible() for w in win.home.findChildren(QLabel))
     win.document.save(tmp_path / "out.pdf")
     import pymupdf
     with pymupdf.open(tmp_path / "out.pdf") as saved:
@@ -360,7 +383,7 @@ def test_maker_is_shown_in_the_program_only(win, tmp_path):
 def test_first_screen_has_no_tool_bar(qt):
     w = ui.MainWindow(Catalogue(), load_fonts=False)
     w.show()
-    assert not w.tool_bar.isVisible() and not w.statusBar().isVisible()
+    assert w.is_at_home() and not w.ribbon.isVisible()
 
 
 def test_remove_watermark_from_the_menu(win, tmp_path, monkeypatch):
@@ -397,8 +420,6 @@ def test_moving_over_the_edge_keeps_the_text(win):
     assert win.document.text_items(0)[0].origin == before and not win.document.dirty
 
 
-def test_message_does_not_lie_over_the_credit(win):
+def test_a_message_leaves_the_page_number_in_sight(win):
     win.a_rotate.trigger()
-    assert win.statusBar().currentMessage() and not win.credit.isVisible()
-    win.statusBar().clearMessage()
-    assert win.credit.isVisible()
+    assert win.statusBar().currentMessage() and win.page_box.isVisible() and win.zoom_label.isVisible()

@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pymupdf
 
-from . import celltext, erasing, glyphs, highlights, pagenotes, scans, signatures, tables, thai
+from . import celltext, erasing, glyphs, highlights, pagelinks, pagenotes, scans, signatures, tables, thai, underlines
+from .additions import Additions
+from .signatures import SIGNATURE
 from .contentfilter import differs_outside, prepare, separate_annotations
 from .language import tr
 from .mending import extent, mended
@@ -166,10 +168,17 @@ class Document:
         self._next = 1
         self._cache = {}
         self._warning = None
+        self.additions = Additions(self)
+        self.arranged = []   # [(page number, [where a line starts, ...])]: lines set as one paragraph
         self._read = {}  # {xref of a page: lines read from its pictures}
         self._read_whole = {}   # {page xref: how the page looked when all of it was read}
 
     # -- change tracking -------------------------------------------------
+
+    @property
+    def cache(self) -> dict:
+        """What has been read from the pages as they are now. Every change empties it."""
+        return self._cache
 
     @property
     def dirty(self):
@@ -208,6 +217,10 @@ class Document:
         self._redo.clear()
         self._stamp, self._next = self._next, self._next + 1
         self._cache.clear()
+
+    def page_order(self) -> list[int]:
+        """The number of each page inside the file, which stays with the page when it moves."""
+        return [self.doc.page_xref(number) for number in range(self.page_count)]
 
     def undo(self):
         if self._undo:
@@ -482,6 +495,7 @@ class Document:
             text = _drawn_text(page)
             rows = self._rows(text.extractRAWDICT()) + self._rows(_lines_without_width(text))
             _note_what_is_seen(rows, _drawn_text(page, pymupdf.mupdf.FZ_STEXT_CLIP | pymupdf.TEXT_ACCURATE_BBOXES))
+            underlines.note_underlined(rows, underlines.read(page))
             for note, text in pagenotes.with_text(page):
                 rows += self._rows(text.extractRAWDICT(), note)
         # Fonts that write Thai on this page; the others get a Latin replacement.
@@ -553,7 +567,7 @@ class Document:
             c = s["color"]
             color = ((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255)
             size = round(s["size"] * ratios.get(_font_group(s["font"]), 1.0), 1)
-            run = Run("".join(ch["c"] for ch in s["chars"]), family, size, color, bold, italic)
+            run = Run("".join(ch["c"] for ch in s["chars"]), family, size, color, bold, italic, s.get("underline", False))
             if runs and replace(runs[-1], text="") == replace(run, text=""):
                 runs[-1] = replace(runs[-1], text=runs[-1].text + run.text)
             else:
@@ -641,7 +655,7 @@ class Document:
         key = (pno, "links")
         if key not in self._cache:
             with self.flat(pno) as page:
-                found = page.get_links()
+                found = pagelinks.read(page)
             out = []
             for ln in found:
                 to, uri = ln.get("page", -1), ln.get("uri")
@@ -729,7 +743,10 @@ class Document:
     def _move_along(self, pno, rest, step):
         """Move the rest of a line along the line."""
         dx, dy = rest.direction
-        shift = step * dx, step * dy
+        self.move_line(pno, rest, (step * dx, step * dy))
+
+    def move_line(self, pno, rest, shift):
+        """Move one line of text."""
         if rest.places:
             self._slide_picture(pno, rest, shift)
             return
@@ -748,6 +765,8 @@ class Document:
         try:
             with self.flat(pno) as page:
                 moved = glyphs.move(self.doc, page, strips, shift)
+                if moved:
+                    underlines.slide(page, strips, shift)
         except Exception:  # MuPDF has many kinds of errors for damaged files
             moved = False
         if not moved:
@@ -830,6 +849,7 @@ class Document:
                 # Drawn in a way that the glyphs could not be told apart: clear the places instead.
                 redact(page, [r for s in item.strips for r in s.areas()], images=pymupdf.PDF_REDACT_IMAGE_NONE,
                        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE, text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+            underlines.cut(page, strips)
         if item.hidden:
             # The letters that are seen belong to a scanned picture, so clear them there too.
             erasing.clear(self, pno, [item.bbox], [])
@@ -969,10 +989,10 @@ class Document:
                 with self.flat(pno) as page:
                     stamper.apply(page, rotation)
 
-    def add_signature(self, pno, box, picture, rotation=0):
+    def add_signature(self, pno, box, picture, rotation=0, kind=SIGNATURE):
         """Put picture (the bytes of a PNG) into box, turned counter-clockwise by rotation."""
         with self.change(), self.flat(pno) as page:
-            signatures.put(page, box, picture, rotation)
+            signatures.put(page, box, picture, rotation, kind)
 
     def move_signature(self, pno, signature, box):
         with self.change(), self.flat(pno) as page:
@@ -983,7 +1003,7 @@ class Document:
             with self.flat(pno) as page:
                 signatures.remove(page, signature)
             with self.flat(new_pno) as page:
-                signatures.put(page, box, picture, rotation)
+                signatures.put(page, box, picture, rotation, signature.kind)
 
     def remove_signature(self, pno, signature):
         with self.change(), self.flat(pno) as page:
@@ -1044,7 +1064,7 @@ class Document:
         """Restore the links between different pages that are both in out."""
         place = {old: new for new, old in reversed(list(enumerate(pages)))}
         for new, old in enumerate(pages):
-            for link in self.doc[old].get_links():
+            for link in pagelinks.read(self.doc[old]):
                 goal = link.get("page", -1)
                 if link["kind"] not in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED) or goal == old or goal not in place:
                     continue
@@ -1230,11 +1250,11 @@ def _length(item) -> float:
 def redact(page, areas, fill=False, **what):
     """Apply redactions but keep the links, which MuPDF would remove as well."""
     prepare(page.parent, page)
-    links = page.get_links()
+    links = pagelinks.read(page)
     for r in areas:
         page.add_redact_annot(pymupdf.Rect(r), fill=fill, cross_out=False)
     page.apply_redactions(**what)
-    left = [tuple(ln["from"]) for ln in page.get_links()]
+    left = [tuple(ln["from"]) for ln in pagelinks.read(page)]
     for ln in links:
         if tuple(ln["from"]) not in left:
             ln.pop("xref", None)

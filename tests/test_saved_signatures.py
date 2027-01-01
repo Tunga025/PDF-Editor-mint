@@ -12,9 +12,10 @@ from PySide6.QtWidgets import QMessageBox
 from pdfthai import savedsignatures
 from pdfthai.messages import PICTURE_FILTER
 from pdfthai.paper import trimmed, without_paper
+from pdfthai.sidepanels import SignPanel
 from pdfthai.signature import SignatureDialog
 from test_tools_ui import answer, five  # noqa: F401 (fixture)
-from test_ui import qt, win  # noqa: F401 (fixtures)
+from test_ui import click, qt, win  # noqa: F401 (fixtures)
 
 WIDE, HIGH = 800, 550
 AREA = (250, 200, 300, 120)     # where the ink of the signature is
@@ -140,7 +141,7 @@ def test_a_picture_is_offered_again_next_time(five, monkeypatch, tmp_path):  # n
     _sign(five)
     first = five.view.placement.image
     five.view.commit()
-    answer(monkeypatch, SignatureDialog, lambda d: None)
+    answer(monkeypatch, SignatureDialog, lambda d: pytest.fail("asked again"))
     _sign(five)
     assert five.view.placement.image.size() == first.size()
     five.view.commit()
@@ -148,14 +149,16 @@ def test_a_picture_is_offered_again_next_time(five, monkeypatch, tmp_path):  # n
 
 
 def _sign(window):
+    """Make a signature, or use the one that is remembered, and put it on the page."""
     from pdfthai.tools.pages import Sign
     Sign().run(window)
+    click(window, 200, 350 + 150 * len(window.document.signatures(0)))
 
 
 def test_not_remembered_when_not_wanted(five, monkeypatch):  # noqa: F811
     answer(monkeypatch, SignatureDialog, lambda d: (d.sources.setCurrentIndex(1), d.typed.name.setText("สมชาย"), d.remember.setChecked(False)))
     _sign(five)
-    assert savedsignatures.every_one() == []
+    assert savedsignatures.every_one() == [] and five.view.placement
 
 
 @pytest.mark.parametrize("answered, left", [(QMessageBox.StandardButton.Yes, 1), (QMessageBox.StandardButton.No, 2)])
@@ -163,14 +166,12 @@ def test_delete_a_remembered_one(qt, monkeypatch, answered, left):  # noqa: F811
     savedsignatures.remember(signature("#111111"))
     savedsignatures.remember(signature())
     monkeypatch.setattr(QMessageBox, "question", lambda *_: answered)
-    dialog = SignatureDialog(None)
-    assert dialog.current() is dialog.remembered and not dialog.ink.isEnabled() and not dialog.remember.isEnabled()
-    dialog.remembered._remove()
-    assert len(savedsignatures.every_one()) == dialog.remembered.list.count() == left
-    assert dialog.problem() is None
+    panel = SignPanel()
+    panel.cards[0].removeWanted.emit()
+    assert len(savedsignatures.every_one()) == len(panel.cards) == left and panel.picture() is not None
     if left == 1:
-        dialog.remembered._remove()
-        assert dialog.problem()
+        panel.cards[0].removeWanted.emit()
+        assert panel.picture() is None
 
 
 def test_goes_on_when_it_cannot_be_remembered(five, monkeypatch, no_signatures_yet):  # noqa: F811

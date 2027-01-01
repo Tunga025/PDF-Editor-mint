@@ -108,7 +108,7 @@ def _made_up_drawing(page, xref) -> int | None:
     return _drawing(page.parent, xref)
 
 
-def _numbers(doc, xref, key, otherwise):
+def numbers(doc, xref, key, otherwise):
     kind, value = doc.xref_get_key(xref, key)
     if kind == "xref":
         value = doc.xref_object(int(value.split()[0]), compressed=True)
@@ -121,10 +121,10 @@ def _numbers(doc, xref, key, otherwise):
 
 def _placing(doc, xref, drawing):
     """The matrix that puts the drawing into the note's place (PDF 32000-1, 12.5.5, algorithm 8.1)."""
-    x0, y0, x1, y1 = _numbers(doc, xref, "Rect", (0, 0, 0, 0))
+    x0, y0, x1, y1 = numbers(doc, xref, "Rect", (0, 0, 0, 0))
     place = min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
-    u0, v0, u1, v1 = _numbers(doc, drawing, "BBox", (0, 0, 1, 1))
-    a, b, c, d, e, f = _numbers(doc, drawing, "Matrix", (1, 0, 0, 1, 0, 0))
+    u0, v0, u1, v1 = numbers(doc, drawing, "BBox", (0, 0, 1, 1))
+    a, b, c, d, e, f = numbers(doc, drawing, "Matrix", (1, 0, 0, 1, 0, 0))
     corners = [(a * u + c * v + e, b * u + d * v + f) for u in (u0, u1) for v in (v0, v1)]
     left, bottom = (min(corner[n] for corner in corners) for n in (0, 1))
     wide, high = (max(corner[n] for corner in corners) - low for n, low in ((0, left), (1, bottom)))

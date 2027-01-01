@@ -1,11 +1,12 @@
-"""Signatures that have been put on a page. Each is a PDF stamp, so it can be moved again at any time."""
+"""Signatures and other pictures that have been put on a page. Each is a PDF stamp, so it can be moved again at any time."""
 import re
 from dataclasses import dataclass
 from uuid import uuid4
 
 import pymupdf
 
-MARK = "mint-signature-"   # the names of our stamps begin with this; those of other programs are left alone
+SIGNATURE, PICTURE = "signature", "picture"
+MARKS = {SIGNATURE: "mint-signature-", PICTURE: "mint-picture-"}   # our stamps have such names; those of other programs are left alone
 HIDDEN = 2                 # the PDF flag of an annotation that is not shown
 TURNS = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}   # cosine and sine
 
@@ -14,20 +15,21 @@ TURNS = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}   # cosine and sine
 class Signature:
     xref: int
     box: tuple   # (x0, y0, x1, y1) on the page before it is rotated
+    kind: str = SIGNATURE
 
 
 def read(page) -> list[Signature]:
     """The signatures of a page that can be moved, the one on top last."""
-    return [Signature(note.xref, tuple(note.rect)) for note in _notes(page) if _source(page.parent, note.xref)]
+    return [Signature(note.xref, tuple(note.rect), _kind(note)) for note in _notes(page) if _source(page.parent, note.xref)]
 
 
-def put(page, box, picture, rotation):
+def put(page, box, picture, rotation, kind=SIGNATURE):
     """Stamp picture (the bytes of a PNG) into box, turned counter-clockwise by rotation."""
     area = pymupdf.Rect(box)
     width, height = (area.height, area.width) if rotation in (90, 270) else (area.width, area.height)
     note = page.add_stamp_annot(pymupdf.Rect(area.x0, area.y0, area.x0 + width, area.y0 + height), stamp=picture)
     pdf, xref = page.parent, note.xref
-    pdf.xref_set_key(xref, "NM", f"({MARK}{uuid4().hex})")
+    pdf.xref_set_key(xref, "NM", f"({MARKS[kind]}{uuid4().hex})")
     pdf.xref_set_key(xref, "Contents", "null")
     pdf.xref_set_key(xref, "F", "4")  # printed
     _turn(pdf, xref, rotation)
@@ -83,7 +85,12 @@ def _text(pdf, kind, value):
 
 
 def is_ours(note) -> bool:
-    return note.type[0] == pymupdf.PDF_ANNOT_STAMP and note.info["id"].startswith(MARK)
+    return note.type[0] == pymupdf.PDF_ANNOT_STAMP and _kind(note) is not None
+
+
+def _kind(note) -> str | None:
+    name = note.info["id"]
+    return next((kind for kind, mark in MARKS.items() if name.startswith(mark)), None)
 
 
 def _notes(page, xref=None):

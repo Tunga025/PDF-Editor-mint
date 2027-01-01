@@ -9,6 +9,7 @@ from ..fitting import EvenColumns
 from ..icons import icon
 from ..language import tr
 from ..pagescope import PageScope
+from ..parts import label
 from ..system import SYSTEM
 from .device import Device
 from .layout import Booklet, Direction, Fit, Layout, OnePage, Poster, SeveralPages
@@ -20,7 +21,7 @@ NONE = QPrinter.DuplexMode.DuplexNone
 
 def _heading(text):
     label = QLabel(text)
-    label.setObjectName("section")
+    label.setObjectName("formSection")
     return label
 
 
@@ -266,9 +267,7 @@ class Way(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.about = QLabel(self.explanation(True))
-        self.about.setObjectName("quiet")
-        self.about.setWordWrap(True)
+        self.about = label(self.explanation(True), "quiet", wraps=True)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(10)

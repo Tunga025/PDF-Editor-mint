@@ -7,14 +7,15 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import QGraphicsTextItem
 
 from .celltext import CENTER, LEADING, RIGHT
+from .theme import DEEP
 from .writer import Run
 
 WORD_EDGE = 1.5   # the frame around a word being typed, in points; lines have LINE_EDGE
 LINE_EDGE = 4
 BORDER = 0.4      # points left free inside a cell, so that its border stays in sight
-ACCENT = QColor("#2b3fae")
+ACCENT = QColor(DEEP)
 FINE = 20       # text is laid out this much larger and scaled down, for exact sizes
-FAMILY, BOLD, ITALIC, SIZE = (QTextCharFormat.Property.UserProperty + i for i in range(1, 5))
+FAMILY, BOLD, ITALIC, SIZE, UNDERLINE = (QTextCharFormat.Property.UserProperty + i for i in range(1, 6))
 
 _registered = {}
 
@@ -47,13 +48,15 @@ def char_format(cat, run: Run) -> QTextCharFormat:
     f.setProperty(BOLD, run.bold)
     f.setProperty(ITALIC, run.italic)
     f.setProperty(SIZE, float(run.size))
+    f.setProperty(UNDERLINE, run.underline)
+    f.setFontUnderline(run.underline)
     return f
 
 
 def format_run(f: QTextCharFormat, text: str) -> Run:
     c = f.foreground().color()
     return Run(text, f.property(FAMILY) or "Sarabun", float(f.property(SIZE) or 16),
-               (c.redF(), c.greenF(), c.blueF()), bool(f.property(BOLD)), bool(f.property(ITALIC)))
+               (c.redF(), c.greenF(), c.blueF()), bool(f.property(BOLD)), bool(f.property(ITALIC)), bool(f.property(UNDERLINE)))
 
 
 class Editor(QGraphicsTextItem):

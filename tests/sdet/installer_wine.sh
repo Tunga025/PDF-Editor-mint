@@ -25,5 +25,6 @@ echo stale > "$dir/app/pdfthai/stale.py"
 wine "$new" /S
 check "TC-099 one entry with the new version" "$(version)" "$(sed -n "s/^LABEL = \"\(.*\)\".*/\1/p" "$root/pdfthai/__init__.py")"
 check "TC-099 old files gone" "$(ls "$dir/app/pdfthai" | grep -c stale)" 0
+check "TC-099 only the shortcuts with the new name" "$(find "$home" -name "*.lnk" -printf "%f\n" | sort -u)" "$(sed -n "s/^NAME = \"\(.*\)\"  .*/\1/p" "$root/pdfthai/__init__.py").lnk"
 check "TC-099 settings kept" "$(wine reg query 'HKCU\Software\PDFThai\PDFThai' /v folder | tr -d '\r' | sed -n 's/.*REG_SZ *//p')" keep
 wineserver -k; rm -rf "$WINEPREFIX"

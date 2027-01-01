@@ -8,6 +8,7 @@ from ..fitting import EvenColumns, FittingArea, FittingDialog, ShortenedLabel
 from ..icons import icon
 from ..language import tr
 from ..messages import show_error
+from ..parts import label
 from ..system import SYSTEM
 from .device import Device, default_printer_name, printer_names
 from .job import PrintJob
@@ -38,9 +39,7 @@ class PrintDialog(FittingDialog):
         self.printing = PrinterPart(printer_names(), default_printer_name(), self._driver is not None)
         self.pages = PagesPart(document.page_count, current, marked)
         self.paper, self.ways, self.preview = PaperPart(), LayoutPart(), Preview(document)
-        self.summary = QLabel()
-        self.summary.setObjectName("summary")
-        self.summary.setWordWrap(True)
+        self.summary = label("", "summary", wraps=True)
         self.go, self.stop = QPushButton(tr("พิมพ์")), QPushButton(tr("ยกเลิก"))
         self._build()
         self._connect()
@@ -72,7 +71,7 @@ class PrintDialog(FittingDialog):
         picture = QLabel()
         picture.setPixmap(icon("print").pixmap(20, 20))
         heading = QLabel(tr("พิมพ์เอกสาร"))
-        heading.setObjectName("section")
+        heading.setObjectName("formSection")
         about = ShortenedLabel(tr("{} ({} หน้า)", self._name, self._document.page_count), Qt.TextElideMode.ElideMiddle)
         about.setObjectName("quiet")
         head = QHBoxLayout()

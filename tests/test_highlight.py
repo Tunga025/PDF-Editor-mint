@@ -142,7 +142,7 @@ def test_editing_a_line_keeps_the_highlight(document):
 def marking(win):  # noqa: F811
     win.a_highlight.trigger()
     assert win.view.mode == MARK
-    assert win.highlight_bar.isVisible() and not win.format_bar.isVisible()
+    assert win.tab == "highlight" and not win.format_bar.font_group.isVisible()
     return win
 
 
