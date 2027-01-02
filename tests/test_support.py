@@ -4,7 +4,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QFileDialog, QPushButton
 
 from pdfthai import support
-from pdfthai.settingspage import SettingsPage
+from pdfthai.home import HomePage, Sidebar
 from pdfthai.supportwindow import SupportWindow
 from test_ui import qt, win  # noqa: F401 (fixtures)
 
@@ -24,8 +24,8 @@ def button(window, words):
     return next(each for each in window.findChildren(QPushButton) if each.text() == words)
 
 
-def settings_buttons():
-    return [each.text() for each in SettingsPage([], "").findChildren(QPushButton)]
+def sidebar_entries():
+    return [each.accessibleName() for each in Sidebar().findChildren(QPushButton)]
 
 
 def test_the_program_has_the_code():
@@ -34,11 +34,21 @@ def test_the_program_has_the_code():
 
 def test_nothing_is_shown_without_the_code(qt, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(support, "QR_PICTURE", tmp_path / "missing.png")
-    assert "ดูวิธีสนับสนุน" not in settings_buttons()
+    assert "สนับสนุนผู้พัฒนา" not in sidebar_entries()
 
 
-def test_settings_offer_it_when_ready(qt, ready):  # noqa: F811
-    assert "ดูวิธีสนับสนุน" in settings_buttons()
+def test_it_is_right_below_the_favorites(qt, ready):  # noqa: F811
+    entries = sidebar_entries()
+    assert entries.index("สนับสนุนผู้พัฒนา") == entries.index("ไฟล์โปรด") + 1
+
+
+def test_opening_it_leaves_the_screen_as_it_is(win, ready, monkeypatch):  # noqa: F811
+    opened = []
+    monkeypatch.setattr(HomePage, "show_support", lambda self: opened.append(self.place))
+    home = HomePage(list, None)
+    home.show_place("recent")
+    next(each for each in home.sidebar.findChildren(QPushButton) if each.accessibleName() == "สนับสนุนผู้พัฒนา").click()
+    assert opened == ["recent"] and home.sidebar.places["recent"].isChecked()
 
 
 def test_code_is_saved(win, ready, tmp_path, monkeypatch):  # noqa: F811

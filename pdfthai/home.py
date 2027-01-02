@@ -6,7 +6,7 @@ from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
-from . import NAME, settings
+from . import NAME, settings, support
 from .aboutwindow import NewsWindow
 from .cards import ToolTile, Welcome
 from .filerows import FileList
@@ -40,6 +40,7 @@ RECENT_ROWS = 5
 class Sidebar(QWidget):
     placeWanted = Signal(str)
     languageWanted = Signal(str)
+    supportWanted = Signal()
 
     def __init__(self):
         super().__init__()
@@ -64,21 +65,33 @@ class Sidebar(QWidget):
         self._column.addSpacing(px(20))
         for key, _, _ in PLACES:
             self._column.addWidget(self.places[key])
+        if support.is_ready():
+            self._column.addWidget(self._support())
         self._column.addStretch()
         for part in (self.places[SETTINGS], self.language, self._credit):
             self._column.addWidget(part)
         self.show_slim(False, False)
 
     def _place(self, key, picture, words):
+        button = self._entry(picture, words)
+        button.setCheckable(True)
+        button.clicked.connect(lambda *_: self.placeWanted.emit(key))
+        self._group.addButton(button)
+        return button
+
+    def _support(self):
+        """Opens a window of its own, so it never looks chosen."""
+        button = self._entry("heart", tr("สนับสนุนผู้พัฒนา"))
+        button.clicked.connect(lambda *_: self.supportWanted.emit())
+        return button
+
+    def _entry(self, picture, words):
         button = QPushButton(icon(picture), "")
         button.setObjectName("place")
-        button.setCheckable(True)
         button.setIconSize(QSize(px(24), px(24)))
         button.setFixedHeight(px(50))
         button.setToolTip(words)
         button.setAccessibleName(words)
-        button.clicked.connect(lambda *_: self.placeWanted.emit(key))
-        self._group.addButton(button)
         self._words[button] = f"  {words}"
         return button
 
@@ -130,6 +143,7 @@ class HomePage(QWidget):
         self.sidebar = Sidebar()
         self.sidebar.placeWanted.connect(self.show_place)
         self.sidebar.languageWanted.connect(self.languageWanted)
+        self.sidebar.supportWanted.connect(self.show_support)
         self.back = QPushButton(icon("previous"), "")
         self.back.setObjectName("link")
         self.back.clicked.connect(lambda *_: self.backWanted.emit())
@@ -227,7 +241,6 @@ class HomePage(QWidget):
         page.readingWanted.connect(self.readingWanted)
         page.signaturesRemoved.connect(self.signaturesRemoved)
         page.newsWanted.connect(self.show_news)
-        page.supportWanted.connect(self.show_support)
         yield page
 
     # -- their parts -------------------------------------------------------
