@@ -462,12 +462,15 @@ def test_undo_while_a_field_is_open(form):
     assert not form.view.field and value() == fields[0].value
 
 
+@pytest.mark.parametrize("cropped", (False, True))
 @pytest.mark.parametrize("turned", (0, 90, 180, 270))
-def test_links_between_turned_pages_lead_to_the_same_spot_in_a_new_file(win, tmp_path, turned):  # noqa: F811
+def test_links_between_turned_pages_lead_to_the_same_spot_in_a_new_file(win, tmp_path, turned, cropped):  # noqa: F811
     pdf = pymupdf.open()
     pages = [pdf.new_page(), pdf.new_page()]
     pdf[0].insert_link({"kind": pymupdf.LINK_GOTO, "page": 1, "to": pymupdf.Point(50, 300), "from": pymupdf.Rect(60, 60, 240, 90)})
     for number in range(len(pages)):
+        if cropped:
+            pdf[number].set_cropbox(pymupdf.Rect(40, 70, 500, 700))
         pdf[number].set_rotation(turned)
     pdf.save(tmp_path / "a.pdf")
     win.load(str(tmp_path / "a.pdf"))

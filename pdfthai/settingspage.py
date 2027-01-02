@@ -1,8 +1,9 @@
 """The settings, each in a card of its own."""
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
-from . import LABEL, savedsignatures, settings
+from . import CONTACT_EMAIL, LABEL, savedsignatures, settings, support
 from . import readinglanguages as languages
 from .aboutwindow import PrivacyWindow
 from .fontbox import FontBox
@@ -58,6 +59,7 @@ def _button(words, work, name="") -> QPushButton:
 class SettingsPage(QWidget):
     languageWanted, textSizeWanted = Signal(str), Signal(str)
     fontChanged, readingWanted, signaturesRemoved, newsWanted = Signal(), Signal(), Signal(), Signal()
+    supportWanted = Signal()
 
     def __init__(self, families, sample):
         """families and sample are for the box to choose a font."""
@@ -68,6 +70,8 @@ class SettingsPage(QWidget):
         column.addWidget(label(tr("การตั้งค่า"), "pageTitle"))
         for card in (self._language(), self._text_size(), self._font(families, sample), self._reading(), self._privacy(), self._about()):
             column.addWidget(card)
+        if support.is_ready():
+            column.addWidget(self._support())
         column.addStretch()
 
     def _language(self):
@@ -142,7 +146,23 @@ class SettingsPage(QWidget):
     def _about(self):
         news = _button(tr("ดูว่ามีอะไรใหม่"), self.newsWanted.emit)
         words = tr("สำหรับ Windows และ Mac") + "\n" + tr("จัดทำโดย {}", MAKER)
-        return _card(SettingRow(f"{NAME} {LABEL}", words, news), name="cream")
+        return _card(SettingRow(f"{NAME} {LABEL}", words, news), self._contact(), name="cream")
+
+    @staticmethod
+    def _contact() -> SettingRow:
+        """Copying works for everyone; opening a mail program doesn't."""
+        copy = QPushButton(tr("คัดลอกอีเมล"))
+
+        def copy_address():
+            QGuiApplication.clipboard().setText(CONTACT_EMAIL)
+            copy.setText(tr("คัดลอกแล้ว"))
+
+        copy.clicked.connect(copy_address)
+        return SettingRow(tr("ติดต่อ"), CONTACT_EMAIL, copy)
+
+    def _support(self):
+        ways = _button(tr("ดูวิธีสนับสนุน"), self.supportWanted.emit)
+        return _card(SettingRow(tr("สนับสนุนผู้พัฒนา"), tr("โปรแกรมใช้ฟรีทุกเครื่องมือ"), ways))
 
 
 class _Wrapping(QWidget):

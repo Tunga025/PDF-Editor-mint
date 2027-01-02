@@ -1068,7 +1068,7 @@ class Document:
                 goal = link.get("page", -1)
                 if link["kind"] not in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED) or goal == old or goal not in place:
                     continue
-                spot = (link.get("to") or pymupdf.Point(0, 0)) * self.doc[goal].derotation_matrix  # insert_link counts unturned
+                spot = pagelinks.target(self.doc[goal], link.get("to") or (0, 0))
                 out[new].insert_link({"kind": pymupdf.LINK_GOTO, "from": link["from"], "page": place[goal], "to": spot, "zoom": 0})
 
     def _carry_contents(self, out, pages):

@@ -16,6 +16,7 @@ from .language import LANGUAGES, current_language, tr
 from .messages import MAKER
 from .parts import label
 from .settingspage import SettingsPage
+from .supportwindow import SupportWindow
 from .theme import ORANGE, px
 from .tools import EVERY_TOOL, FAVORED
 
@@ -226,6 +227,7 @@ class HomePage(QWidget):
         page.readingWanted.connect(self.readingWanted)
         page.signaturesRemoved.connect(self.signaturesRemoved)
         page.newsWanted.connect(self.show_news)
+        page.supportWanted.connect(self.show_support)
         yield page
 
     # -- their parts -------------------------------------------------------
@@ -278,6 +280,9 @@ class HomePage(QWidget):
         window = NewsWindow(self.window())
         window.updateWanted.connect(self.updateWanted)
         window.exec()
+
+    def show_support(self):
+        SupportWindow(self.window()).exec()
 
     # -- the room there is -------------------------------------------------
 

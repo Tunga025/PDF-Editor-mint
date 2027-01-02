@@ -81,7 +81,8 @@ class ToolDialog(FittingDialog):
         words = QVBoxLayout()
         words.setSpacing(px(2))
         words.addWidget(label(title, "title"))
-        words.addWidget(label(intro, "cardText", True))
+        if intro:
+            words.addWidget(label(intro, "cardText", True))
         close = picture_button("close", tr("ปิดหน้าต่างนี้"), 20)
         close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         close.clicked.connect(self.reject)
