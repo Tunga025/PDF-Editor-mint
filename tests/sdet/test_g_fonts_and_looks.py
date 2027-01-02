@@ -26,6 +26,15 @@ from test_f_tools import SHAPES, differing, fill, save_to, seen, shaped, sound, 
 
 LOOK, STAMP, SIGN, START = "ฟอนต์ไทย", "ใส่ลายน้ำ", "ใส่ลายเซ็น", "หน้าตาโปรแกรม"
 HARD = "ปู่ปี้ ฟ้าผ่า ฎีกา ญู่ ฐานะ น้ำที่ ผู้ใหญ่ เป๊ะ ป๋า ก็ ศิลป์"
+# TH Baijam moves ใ, ไ and โ away from a tone mark. HarfBuzz does as the font says and Chrome does not,
+# so Chrome can only be the measure for a line without that pair; test_space_after_a_tone_is_what_the_font_asks_for has the pair.
+KERNED_AFTER_TONES = {"TH Baijam"}
+
+
+def line_for(family):
+    return HARD.replace("ผู้ใหญ่", "ผู้ ใหญ่") if family in KERNED_AFTER_TONES else HARD
+
+
 CHROME = os.environ.get("CHROME", "/opt/pw-browsers/chromium")
 FAMILIES = Catalogue().families()
 SIZE, ROW, WIDE, SCALE, SHEET = 20, 100, 600, 3, 40
@@ -41,7 +50,7 @@ def _chrome_sheet(faces, folder):
         pytest.skip("ไม่มี Chrome ให้เทียบ")
     css = "".join(f"@font-face{{font-family:f{n};src:url('file://{f.path}')}}" for n, f in enumerate(faces))
     rows = "".join(f"<div style=\"position:absolute;white-space:pre;left:60px;top:{n * ROW}px;line-height:{ROW}px;"
-                   f"font:{SIZE}px/{ROW}px f{n}\">{HARD}</div>" for n in range(len(faces)))
+                   f"font:{SIZE}px/{ROW}px f{n}\">{line_for(face.family)}</div>" for n, face in enumerate(faces))
     page = folder / "r.html"
     page.write_text(f"<meta charset=utf-8><style>{css}body{{margin:0;background:#fff}}</style>{rows}", "utf-8")
     binary = CHROME if Path(CHROME).is_file() else shutil.which(CHROME)
@@ -58,7 +67,7 @@ def program_rows(cat, styles, folder):
     for n, (family, bold, italic) in enumerate(styles):
         if n:
             d.insert_blank(n)
-        d.set_text(n, None, [[Run(HARD, family, SIZE, bold=bold, italic=italic)]], (60, 100))
+        d.set_text(n, None, [[Run(line_for(family), family, SIZE, bold=bold, italic=italic)]], (60, 100))
     d.save(folder / "p.pdf")
     for n in range(len(styles)):
         sheet = seen(folder / "p.pdf", n, SCALE).convert("L")
@@ -114,7 +123,7 @@ def test_marks_styled(tmp_path):
 def test_copy(tmp_path):
     cat = Catalogue()
     program_rows(cat, [(f, False, False) for f in FAMILIES], tmp_path)
-    bad = [f for n, f in enumerate(FAMILIES) if words(tmp_path / "p.pdf", n).strip() != HARD]
+    bad = [f for n, f in enumerate(FAMILIES) if words(tmp_path / "p.pdf", n).strip() != line_for(f)]
     assert not bad, bad
 
 

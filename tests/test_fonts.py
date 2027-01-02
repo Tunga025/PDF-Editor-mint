@@ -182,3 +182,10 @@ def test_words_are_copied_as_they_were_typed(tmp_path, family):
         assert pdf[0].get_text().strip() == words
     [item] = Document(Catalogue(), tmp_path / "w.pdf").text_items(0)
     assert item.text == words
+
+
+def test_space_after_a_tone_is_what_the_font_asks_for():
+    """TH Baijam keeps ใ clear of a tone mark before it, by 80 of its 1000 units."""
+    def width(text):
+        return shape(Catalogue(), [Run(text, "TH Baijam", 1000)])[1]
+    assert width("ผู้ใ") - width("ผู้") - width("ใ") == pytest.approx(80, abs=1)

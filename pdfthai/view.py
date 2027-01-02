@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsRectItem,
 from .fieldeditor import FieldEditor
 from .editor import ACCENT, LINE_EDGE, WORD_EDGE, CellEditor, Editor
 from .forms import Kind as FieldKind
+from .document import UnknownLetters
 from .language import tr
 from .messages import undo_hint
 from .pagetools import PageTool, link_menu
@@ -918,6 +919,9 @@ class PdfView(QGraphicsView):
 
     def edit_selection(self):
         number, item = self.selection
+        if item.is_unreadable:  # its letters would be lost
+            self.edited.emit(str(UnknownLetters()))
+            return
         page = self.pages[number]
         self._open_editor(page, item, item.paragraphs, item.lines[0][0], item.origin, item.direction,
                           item.width, item.leading if len(item.lines) > 1 else 0, item.indent,

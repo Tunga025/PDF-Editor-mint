@@ -5,13 +5,13 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "words_th.txt"
 
-# Old Thai Windows fonts keep shifted vowels/tone marks in the private use area.
-_PUA = {0xF700: 0x0E10, 0xF70F: 0x0E0D, 0xF710: 0x0E31, 0xF711: 0x0E4D, 0xF712: 0x0E47}
-_PUA.update({0xF701 + i: 0x0E34 + i for i in range(4)})
-_PUA.update({0xF705 + i: 0x0E48 + i for i in range(5)})
-_PUA.update({0xF70A + i: 0x0E48 + i for i in range(5)})
-_PUA.update({0xF713 + i: 0x0E48 + i for i in range(5)})
-_PUA.update({0xF718 + i: 0x0E38 + i for i in range(3)})
+# Old Thai Windows fonts keep shifted vowels/tone marks in the private use area. STANDARD gives the ordinary ones.
+STANDARD = {0xF700: 0x0E10, 0xF70F: 0x0E0D, 0xF710: 0x0E31, 0xF711: 0x0E4D, 0xF712: 0x0E47}
+STANDARD.update({0xF701 + i: 0x0E34 + i for i in range(4)})
+STANDARD.update({0xF705 + i: 0x0E48 + i for i in range(5)})
+STANDARD.update({0xF70A + i: 0x0E48 + i for i in range(5)})
+STANDARD.update({0xF713 + i: 0x0E48 + i for i in range(5)})
+STANDARD.update({0xF718 + i: 0x0E38 + i for i in range(3)})
 
 _TONE = "\u0e48-\u0e4c"
 _VOWEL = "\u0e31\u0e34-\u0e3a\u0e47"
@@ -20,7 +20,7 @@ _DEPENDENT = "\u0e31-\u0e3a\u0e47-\u0e4e"
 
 def normalize(text: str) -> str:
     """Return text in standard Unicode order, undoing common PDF extraction damage."""
-    text = text.translate(_PUA).replace("\u00a0", " ").replace("\u200b", "")
+    text = text.translate(STANDARD).replace("\u00a0", " ").replace("\u200b", "")
     text = re.sub(f" +(?=[{_DEPENDENT}])", "", text)
     text = re.sub(f"\u0e4d([{_TONE}]?)\u0e32", "\\1\u0e33", text)
     text = re.sub(f"([{_TONE}])\u0e4d\u0e32", "\\1\u0e33", text)
@@ -108,7 +108,7 @@ def clusters(chars) -> list[tuple[str, int, int]]:
     """Letters with the marks that belong to them: [(text in standard order, first, end), ...] for a list of characters."""
     out = []
     for n, char in enumerate(chars):
-        plain = char.translate(_PUA)
+        plain = char.translate(STANDARD)
         joins = out and (re.match(f"[{_DEPENDENT}]", plain) and not out[-1][0].isspace() or plain == "\u0e32" and "\u0e4d" in out[-1][0])
         if joins:
             out[-1] = out[-1][0] + plain, out[-1][1], n + 1

@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pymupdf
 
-from . import celltext, erasing, glyphs, highlights, pagelinks, pagenotes, scans, signatures, tables, thai, underlines
+from . import celltext, erasing, glyphs, highlights, misread, pagelinks, pagenotes, scans, signatures, tables, thai, underlines
 from .additions import Additions
 from .signatures import SIGNATURE
 from .contentfilter import differs_outside, prepare, separate_annotations
 from .language import tr
 from .mending import extent, mended
 from .reader import PageText, search_pattern
-from .textitem import TextItem, Unit, around
+from .textitem import UNREADABLE, TextItem, Unit, around
 from .writer import Run, measure, wrap, write_lines
 
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif", ".webp")
@@ -40,6 +40,19 @@ class PasswordNeeded(Exception):
 
 class NotAllowed(Exception):
     pass
+
+
+class UnknownLetters(Exception):
+    """The file does not say what some letters are, so they can't be written again."""
+
+    def __init__(self):
+        super().__init__(tr("ไฟล์นี้ไม่ได้บอกว่าบางตัวอักษรตรงนี้คืออะไร จึงแก้เฉพาะบางส่วนไม่ได้ พิมพ์ข้อความใหม่แทนทั้งหมดได้เลย"))
+
+
+def _refuse_unknown(item, paragraphs):
+    """Keep the letters that the file has drawn rather than put � in their place."""
+    if item and item.is_unreadable and any(UNREADABLE in run.text for runs in paragraphs for run in runs):
+        raise UnknownLetters
 
 
 def open_pdf(path, password=None) -> pymupdf.Document:
@@ -493,7 +506,7 @@ class Document:
     def _lines_of_file(self, pno):
         with self.flat(pno) as page:
             text = _drawn_text(page)
-            rows = self._rows(text.extractRAWDICT()) + self._rows(_lines_without_width(text))
+            rows = self._rows(self._readable(text.extractRAWDICT(), page)) + self._rows(_lines_without_width(text))
             _note_what_is_seen(rows, _drawn_text(page, pymupdf.mupdf.FZ_STEXT_CLIP | pymupdf.TEXT_ACCURATE_BBOXES))
             underlines.note_underlined(rows, underlines.read(page))
             for note, text in pagenotes.with_text(page):
@@ -508,6 +521,14 @@ class Document:
             row["space"] = row["spans"][-1]["chars"][-1]["c"].isspace()
             row["origin"] = tuple(row["spans"][0]["origin"])
         return [r for r in rows if any(x.text.strip() for x in r["runs"])]
+
+    def _readable(self, data, page):
+        """data with the right letters where the file names them wrongly or not at all."""
+        misread.with_circles(data)
+        if misread.has_unnamed(data):
+            numbers = _drawn_text(page, pymupdf.TEXT_CID_FOR_UNKNOWN_UNICODE).extractRAWDICT()
+            misread.name_letters(data, numbers, self.doc, page, self.cat)
+        return data
 
     @staticmethod
     def _rows(data, note=0):
@@ -638,6 +659,7 @@ class Document:
         if key not in self._cache:
             with self.flat(pno) as page:
                 data = page.get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP)
+                data = self._readable(data, page)
             spaced = _has_spaces(data)
             rows = [{"block": bno, "dir": direction, "spans": spans} for bno, block in enumerate(data["blocks"])
                     for direction, spans in _split_cells(block.get("lines", ()), spaced)
@@ -696,6 +718,7 @@ class Document:
 
         The text goes to page target when that is given, else it stays on page pno.
         """
+        _refuse_unknown(item, paragraphs)
         lines = []
         full = item.justified if item else 0.0
         for i, runs in enumerate(paragraphs):
@@ -753,6 +776,7 @@ class Document:
         rest = self._joined(pno, rest) if rest.note else rest
         if not rest.hidden and self._slide_glyphs(pno, rest, shift):
             return
+        _refuse_unknown(rest, rest.lines)
         self._remove(pno, rest, self._snapshot())
         origin = rest.origin[0] + shift[0], rest.origin[1] + shift[1]
         with self.flat(pno) as page:
