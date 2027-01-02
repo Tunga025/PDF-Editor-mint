@@ -10,14 +10,14 @@ HEIGHTS = range(440, 801, 20)
 
 
 @pytest.fixture(params=[theme.NORMAL, theme.LARGE, theme.LARGEST])
-def home_window(qt, request):  # noqa: F811
-    theme.use_text_size(request.param, qt)
+def home_window(qt, request, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(theme, "_scale", theme.SCALES[request.param])
     window = ui.MainWindow(Catalogue(), load_fonts=False)
+    window.setStyleSheet(theme.style())   # only this window: others may still be open, and all would be drawn anew
     window.show()
     window.show_home()
     yield window
     close_unasked(window)
-    theme.use_text_size(theme.NORMAL, qt)
 
 
 @pytest.mark.parametrize("width", [1280, 900])
