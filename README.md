@@ -10,7 +10,7 @@
 
 | ระบบ | เวอร์ชัน | ดาวน์โหลด |
 |---|---|---|
-| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.4.2 Demo | [.exe](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.2-demo.exe) หรือ [.zip](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.2-demo.zip) |
+| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.4.3 Demo | [.exe](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.3-demo.exe) หรือ [.zip](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.3-demo.zip) |
 | **สำหรับ macOS** 12 ขึ้นไป ทั้งชิป Intel และชิป M | [ดูที่ repo ของ macOS](https://github.com/Tunga025/M-T-Craft-PDF-macOS) | [หน้าดาวน์โหลดสำหรับ macOS](https://github.com/Tunga025/M-T-Craft-PDF-macOS) |
 
 **คู่มือใช้งานสำหรับ Windows** (1.4.0 Demo): [เปิดไฟล์ PDF](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Manual-1.4.0-TH.pdf)
@@ -65,7 +65,7 @@
 - พิมพ์ในเซลล์ได้กับตารางที่มีเส้นหรือสีพื้นแยกช่อง ตารางที่ไม่มีเส้นยังแก้ได้ทีละคำ
 - ลายน้ำที่อยู่ในภาพสแกนเป็นภาพเดียวกับเนื้อหา จึงแยกออกมาลบไม่ได้
 - การอ่านตัวอักษรจากภาพอาจผิดบางตัว โดยเฉพาะภาพเบลอ ตัวเล็กมาก หรือลายมือ ตรวจคำที่เลือกก่อนแก้
-- มีฟอนต์ไทยในโปรแกรม 46 แบบ และใช้ฟอนต์ที่ติดตั้งในเครื่องได้ รวมถึงฟอนต์แบบปรับน้ำหนักได้ (Variable font)
+- มีฟอนต์ไทยในโปรแกรม 58 แบบ และใช้ฟอนต์ที่ติดตั้งในเครื่องได้ รวมถึงฟอนต์แบบปรับน้ำหนักได้ (Variable font)
 - ถ้าไม่มีฟอนต์ที่ใช้ในไฟล์ โปรแกรมจะใช้ฟอนต์ใกล้เคียงแทนในบรรทัดที่แก้ (ไทยใช้ Sarabun หรือฟอนต์แห่งชาติรุ่นใหม่ที่ชื่อตรงกัน อังกฤษใช้ Arial หรือ Times New Roman) และปรับขนาดให้กว้างใกล้เคียงเดิม
 - ข้อความในช่องแบบฟอร์มหรือกล่องข้อความ เมื่อแก้ไขแล้วจะเป็นข้อความธรรมดาบนหน้า ช่องนั้นจะกรอกแบบฟอร์มต่อไม่ได้
 - ไฟล์ที่มีรหัสผ่านเปิดได้เมื่อใส่รหัส แต่ไฟล์ที่บันทึกใหม่จะไม่มีรหัสผ่าน
@@ -77,7 +77,7 @@
 
 ### แก้ข้อความใน PDF ภาษาไทยแล้วสระเพี้ยนไหม
 
-สระและวรรณยุกต์วางตำแหน่งถูกต้อง (น้ำ ผู้ใหญ่ ป่า ฝั่ง กตัญญู) และข้อความที่บันทึกยังค้นหาและคัดลอกได้ ในโปรแกรมมีฟอนต์ไทย 46 แบบ
+สระและวรรณยุกต์วางตำแหน่งถูกต้อง (น้ำ ผู้ใหญ่ ป่า ฝั่ง กตัญญู) และข้อความที่บันทึกยังค้นหาและคัดลอกได้ ในโปรแกรมมีฟอนต์ไทย 58 แบบ
 
 ### แก้ไฟล์ PDF ที่สแกนมาได้ไหม
 
@@ -99,7 +99,7 @@ Windows อาจเตือนเพราะโปรแกรมยังไ
 
 **M&T Craft PDF** is a free PDF editor for Windows with full Thai and English support. Edit text in place, edit scanned PDFs with built-in Thai and English OCR, type in table cells, merge and split files, sign, fill in forms, add a password or a watermark. Files stay on your computer. The program's menus can be switched to English.
 
-Needs Windows 10 (version 1809 or later) or Windows 11, 64-bit. [Download 1.4.2 Demo](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.2-demo.exe) (56 MB)
+Needs Windows 10 (version 1809 or later) or Windows 11, 64-bit. [Download 1.4.3 Demo](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.3-demo.exe) (58 MB)
 
 ## ชื่อเดิม
 
