@@ -528,8 +528,7 @@ class Document:
         """data with the right letters where the file names them wrongly or not at all."""
         misread.with_circles(data)
         if misread.has_unnamed(data):
-            numbers = _drawn_text(page, pymupdf.TEXT_CID_FOR_UNKNOWN_UNICODE).extractRAWDICT()
-            misread.name_letters(data, numbers, self.doc, page, self.cat)
+            misread.name_letters(data, self.doc, page, self.cat)
         return data
 
     @staticmethod
@@ -577,7 +576,7 @@ class Document:
                         continue
                 text, real = "", 0.0
                 for c in s["chars"]:
-                    if c["bbox"] and c["c"].strip():
+                    if c["bbox"] and c["c"].strip() and (not exact or _is_upright(c, s["size"])):
                         x0, y0, x1, y1 = c["bbox"]
                         text += c["c"]
                         real += x1 - x0 if abs(dx) >= abs(dy) else y1 - y0
@@ -1228,6 +1227,11 @@ def _drawn_text(page, options=0) -> pymupdf.TextPage:
                                mupdf.FzMatrix(), mupdf.FzCookie())
     mupdf.fz_close_device(device)
     return pymupdf.TextPage(text)
+
+
+def _is_upright(char, size) -> bool:
+    """Whether the letter is neither turned nor slanted, which would make its box wider than the letter."""
+    return abs(char["bbox"][0] - char["origin"][0]) < 0.02 * size
 
 
 def _place(char) -> tuple:

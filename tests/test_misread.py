@@ -8,7 +8,7 @@ import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.scaleUpem import scale_upem
 
-from pdfthai import thai
+from pdfthai import misread, thai
 from pdfthai.document import Document, UnknownLetters
 from pdfthai.fonts import BUNDLED, Catalogue
 from pdfthai.textitem import UNREADABLE, Unit
@@ -128,6 +128,37 @@ def test_text_from_a_larger_edition_of_a_font_keeps_its_size(tmp_path, larger):
     font.save(tmp_path / "edition.ttf")
     document = Document(Catalogue(), make(tmp_path / "a.pdf", tmp_path / "edition.ttf", str))
     assert document.text_items(0)[0].lines[0][0].size == pytest.approx(20 * larger, rel=0.03)
+
+
+def test_slanted_text_keeps_its_size(tmp_path):
+    document = Document(Catalogue())
+    document.set_text(0, None, [[Run("รอบ 1", "Mitr", 16, italic=True)]], (60, 100))
+    document.save(tmp_path / "a.pdf")
+    assert Document(Catalogue(), tmp_path / "a.pdf").text_items(0)[0].lines[0][0].size == 16
+
+
+SIGNS = ".-,|'°+:"
+
+
+@pytest.mark.parametrize("bare", [False, True])
+@pytest.mark.parametrize("name", ["Sarabun-Regular", "Kanit-Italic", "ChakraPetch-Regular", "THSarabunNew-Regular"])
+def test_a_sign_without_a_name_is_never_taken_for_a_mark(name, bare):
+    """A small tone mark is as straight as a hyphen, and the dot below as round as a full stop."""
+    font = TTFont(BUNDLED / f"{name}.ttf")
+    codes, order = font.getBestCmap(), font.getGlyphOrder()
+    looks = {misread._look(font.getGlyphSet(), codes[ord(mark)]): mark for mark in "่้๊๋ิีฺุํ" if ord(mark) in codes}
+    reader = misread._EmbeddedFont.__new__(misread._EmbeddedFont)
+    reader._font, reader._order, reader._glyphs = font, order, font.getGlyphSet()
+    reader._codes = {} if bare else {glyph: chr(code) for code, glyph in codes.items()}
+    reader._looks, reader._similar = looks, Catalogue().face("Sarabun", False, False)
+    if bare:    # a file without names calls its glyphs by number
+        reader._order = order = list(order)
+        reader._glyphs = {f"glyph{n:05d}": reader._glyphs[glyph] for n, glyph in enumerate(order)}
+        places = {sign: order.index(codes[ord(sign)]) for sign in SIGNS if ord(sign) in codes}
+        reader._order = list(reader._glyphs)
+    else:
+        places = {sign: order.index(codes[ord(sign)]) for sign in SIGNS if ord(sign) in codes}
+    assert all(reader.letters(place) in ("" if bare else sign, sign) for sign, place in places.items())
 
 
 def without_marks(letter):

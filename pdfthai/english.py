@@ -700,6 +700,7 @@ _LOOK = {
     "ไฟล์นี้ไม่ได้บอกว่าบางตัวอักษรตรงนี้คืออะไร จึงแก้เฉพาะบางส่วนไม่ได้ พิมพ์ข้อความใหม่แทนทั้งหมดได้เลย": "This file does not say what some of these letters are, so the text cannot be edited in part. Type to replace all of it.",
     "ฟอนต์ใหม่ 12 แบบ รวม TH Sarabun New และฟอนต์ราชการ": "12 new fonts, among them TH Sarabun New and the fonts of Thai government offices",
     "แก้ข้อความไทยได้ถูกต้องขึ้น ในไฟล์ที่เคยทำให้สระอำหรือวรรณยุกต์หาย": "Thai text edits correctly in files that used to lose SARA AM or tone marks",
+    "เมนูด้านซ้ายของหน้าแรกไม่ซ้อนกัน เมื่อหน้าต่างเตี้ย": "The menu on the left of the home page no longer overlaps in low windows",
     "วรรณยุกต์ไม่ทับสระอำ ในบรรทัดที่ขึ้นต้นด้วยอักษรอังกฤษ": "Thai marks stand right in lines that start with English letters",
     "ดูวิธีสนับสนุนผู้พัฒนาได้ที่ปุ่มรูปหัวใจ และอีเมลติดต่ออยู่ในหน้าการตั้งค่า": "The heart button shows how to support the maker. The contact email is in the settings",
     "ไฟล์ PDF มีไอคอนรูปหมากับแมว เมื่อเลือกโปรแกรมนี้เป็นตัวเปิดไฟล์ PDF": "PDF files have an icon with the dog and the cat when this program opens them by default",

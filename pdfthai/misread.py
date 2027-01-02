@@ -8,6 +8,7 @@ import re
 from functools import lru_cache
 
 from fontTools import agl
+from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 
@@ -16,10 +17,15 @@ from .textitem import UNREADABLE
 
 NO_WIDTH = 0.05     # ems; a real space is wider
 MOST_GLYPHS = 3000  # a font with more is not searched for an outline, as that would take long
+MOST_RESIZED = 1.4  # how much smaller or larger the same mark may be for another place
 RESIZED = 0.12      # how far a point may be from its place in an outline of another size, as a part of that
-_MARK = re.compile("[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]")
+_MARK = re.compile("[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]+")
+_BELOW = "\u0e38\u0e39\u0e3a"
+NO_ROOM = 0.01      # in ems; some fonts give a mark a hair of room
+LOWEST_MARK = 0.35  # in ems; where the lowest mark above a letter begins
 _TONES = "\u0e48\u0e49\u0e4a\u0e4b"
 _SARA_AA, _CIRCLE = "\u0e32", "\u0e4d"
+_THAI_ZERO = "\u0e50"   # some fonts draw an o just the same
 
 
 def with_circles(data):
@@ -51,9 +57,9 @@ def has_unnamed(data) -> bool:
     return any(char["c"] == UNREADABLE for line in _lines(data) for span in line["spans"] for char in span["chars"])
 
 
-def name_letters(data, numbers, doc, page, catalogue):
-    """Find out which letters the unnamed ones are. numbers is the same text with glyph numbers in place of them."""
-    glyphs = _glyphs_of_unnamed(data, numbers)
+def name_letters(data, doc, page, catalogue):
+    """Find out which letters the unnamed ones are, from the glyphs that the page draws there."""
+    glyphs = _glyphs_of_unnamed(data, _unnamed_glyphs(page))
     known = {}
     for line in _lines(data):
         for span in line["spans"]:
@@ -66,39 +72,40 @@ def name_letters(data, numbers, doc, page, catalogue):
                              for named in _named(char, known[name], glyphs.get(id(char)))]
 
 
-def _glyphs_of_unnamed(data, numbers) -> dict[int, list[int]]:
-    """{id of an unnamed character: its glyph numbers}. MuPDF makes one of several that start at the same place."""
-    there, here = _by_place(numbers), _by_place(data)
+def _unnamed_glyphs(page) -> dict[tuple, list]:
+    """{place: the glyphs without a name that the page draws there, in order}."""
     out = {}
-    for place, chars in here.items():
-        waiting = [char["c"] for char in there.get(place, ())]
-        for char, following in zip(chars, [*chars[1:], None]):
-            if char["c"] != UNREADABLE:
-                del waiting[:1]
-                continue
-            end = waiting.index(following["c"]) if following and following["c"] in waiting else len(waiting)
-            out[id(char)] = [ord(number) for number in waiting[:end]]
-            del waiting[:end]
+    for span in page.get_texttrace():
+        for code, glyph, origin, _ in span["chars"]:
+            if code == ord(UNREADABLE):
+                out.setdefault(_place(span["font"], origin), []).append(glyph)
     return out
 
 
-def _by_place(data) -> dict[tuple, list]:
-    out = {}
+def _glyphs_of_unnamed(data, drawn) -> dict[int, list[int]]:
+    """{id of an unnamed character: its glyphs}. MuPDF makes one of several that start at the same place."""
+    here = {}
     for line in _lines(data):
         for span in line["spans"]:
             for char in span["chars"]:
-                if not char.get("synthetic"):   # a space that MuPDF puts in
-                    out.setdefault(_place(span, char), []).append(char)
+                if char["c"] == UNREADABLE:
+                    here.setdefault(_place(span["font"], char["origin"]), []).append(char)
+    out = {}
+    for place, chars in here.items():
+        glyphs = drawn.get(place, [])
+        merged = len(glyphs) - len(chars) + 1   # the first character stands for these
+        out[id(chars[0])] = glyphs[:max(merged, 0)]
+        out.update({id(char): [glyph] for char, glyph in zip(chars[1:], glyphs[max(merged, 0):])})
     return out
 
 
-def _place(span, char) -> tuple:
-    return span["font"], *(round(v, 1) for v in char["origin"])
+def _place(font, origin) -> tuple:
+    return font, *(round(v, 1) for v in origin)
 
 
-def _named(char, font, numbers) -> list:
+def _named(char, font, glyphs) -> list:
     """The character, or several when more than one letter stands here. It stays unnamed unless all of them are known."""
-    texts = [font.letters(number) for number in numbers] if char["c"] == UNREADABLE and font and numbers else [""]
+    texts = [font.letters(glyph) for glyph in glyphs] if char["c"] == UNREADABLE and font and glyphs else [""]
     if not all(texts):
         return [char]
     text = "".join(texts)
@@ -128,7 +135,9 @@ class _EmbeddedFont:
         self._child = int(doc.xref_get_key(xref, "DescendantFonts")[1].strip("[] ").split()[0])
         self._places = self._glyph_places(doc)
         self._told = _letters_told(doc, xref)
-        self._codes = {name: chr(code) for code, name in _codes_of(self._font).items()}
+        self._codes = {}
+        for code, name in sorted(_codes_of(self._font).items()):   # "-" before the other hyphens
+            self._codes.setdefault(name, chr(code))
         self._looks = None
 
     def _glyph_places(self, doc) -> bytes:
@@ -144,13 +153,32 @@ class _EmbeddedFont:
             number = int.from_bytes(self._places[2 * number:2 * number + 2], "big")
         return self._order[number] if 0 < number < len(self._order) else None
 
-    def letters(self, number) -> str:
-        glyph = self._glyph(number)
-        if not glyph:
+    def letters(self, place) -> str:
+        """What the glyph at this place in the font stands for, "" when that is not certain."""
+        if not 0 < place < len(self._order):
             return ""
+        glyph = self._order[place]
         text = (self._codes.get(glyph) or agl.toUnicode(glyph)).translate(thai.STANDARD)
-        if _is_thai(text):
+        if text and text.isprintable():
             return text
+        text = self._letters_by_look(glyph)
+        return text if text != _THAI_ZERO and self._can_be(glyph, text) else ""
+
+    def _can_be(self, glyph, text) -> bool:
+        """Whether the glyph lies as these letters do: a mark takes no room and stands clear above or below a letter.
+
+        The dot of ฺ is that of a full stop, and a small ่ is as straight as a hyphen.
+        """
+        em = self._font["head"].unitsPerEm
+        takes_room = self._glyphs[glyph].width > NO_ROOM * em
+        if not _MARK.fullmatch(text):
+            return takes_room
+        pen = BoundsPen(self._glyphs)
+        self._glyphs[glyph].draw(pen)
+        clear = pen.bounds[3] <= 0 if set(text) <= set(_BELOW) else pen.bounds[1] >= LOWEST_MARK * em
+        return clear and not takes_room
+
+    def _letters_by_look(self, glyph) -> str:
         look = _look(self._glyphs, glyph)
         if not look:
             return ""
@@ -206,7 +234,7 @@ def _look(glyphs, name) -> tuple | None:
 
 
 def _most_alike(look, looks) -> str:
-    """The mark that has this outline in another size, as fonts have smaller ones for narrow places."""
+    """The mark that has nearly this outline, as fonts have slightly smaller ones for narrow places."""
     found = {text for other, text in looks.items() if _MARK.fullmatch(text) and _is_resized(look, other)}
     return found.pop() if len(found) == 1 else ""
 
@@ -214,13 +242,19 @@ def _most_alike(look, looks) -> str:
 def _is_resized(look, other) -> bool:
     if [(kind, len(points)) for kind, points in look] != [(kind, len(points)) for kind, points in other]:
         return False
+    if not all(1 / MOST_RESIZED < a / b < MOST_RESIZED for a, b in zip(_box_of(look), _box_of(other))):
+        return False
     return all(abs(a - b) < RESIZED for one, two in zip(_in_unit_box(look), _in_unit_box(other)) for a, b in zip(one, two))
 
 
 def _in_unit_box(look) -> list[tuple]:
-    points = [point for _, places in look for point in places if point]
-    wide, high = (max(1, max(along)) for along in zip(*points))
-    return [(x / wide, y / high) for x, y in points]
+    wide, high = _box_of(look)
+    return [(x / wide, y / high) for _, places in look for x, y in filter(None, places)]
+
+
+def _box_of(look) -> tuple:
+    """Width and height of an outline, which begins at 0, 0."""
+    return tuple(max(1, max(along)) for along in zip(*(point for _, places in look for point in places if point)))
 
 
 @lru_cache(maxsize=16)

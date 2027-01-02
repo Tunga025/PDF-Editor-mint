@@ -211,7 +211,6 @@ QLabel#brand { font-size: 18~; font-weight: 600; background: transparent; }
 QPushButton#place { background: transparent; border: 1px solid transparent; border-radius: 14px; min-height: 48~; padding: 0 18px; text-align: left; font-size: 16~; color: SOFT; }
 QPushButton#place:hover { background: #efeae0; }
 QPushButton#place:checked { background: WASH; color: INK; font-weight: 600; }
-QPushButton#place[slim="true"], QPushButton#language[slim="true"] { padding: 0 10px; }
 QPushButton#place:focus { border-color: DEEP; }
 QPushButton#language { text-align: left; font-size: 15~; min-height: 40~; border-radius: LANGUAGE_CORNERpx; padding: 0 14px; }
 QWidget#start, QScrollArea#startarea { background: PAPER; border: 0; }
