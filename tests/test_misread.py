@@ -130,6 +130,47 @@ def test_text_from_a_larger_edition_of_a_font_keeps_its_size(tmp_path, larger):
     assert document.text_items(0)[0].lines[0][0].size == pytest.approx(20 * larger, rel=0.03)
 
 
+def larger_edition(tmp_path):
+    font = TTFont(SARABUN_NEW)
+    scale_upem(font, 1500)
+    font["head"].unitsPerEm = 1000
+    font.save(tmp_path / "edition.ttf")
+    return make(tmp_path / "a.pdf", tmp_path / "edition.ttf", str)
+
+
+def lines_from_the_top(document):
+    return sorted(document.text_items(0), key=lambda item: item.origin[1])
+
+
+def with_a_letter_more(document, n, tmp_path):
+    """The document after an edit of line n, saved and opened again. Also the size that the line had."""
+    item = lines_from_the_top(document)[n]
+    *runs, last = item.lines[0]
+    document.set_text(0, item, [[*runs, replace(last, text=last.text + "ก")]], item.origin)
+    document.save(tmp_path / "edited.pdf")
+    return Document(Catalogue(), tmp_path / "edited.pdf"), last.size
+
+
+@pytest.mark.parametrize("edited", [[0, 0, 0, 0], [0, 1, 2, 3]])
+def test_edits_change_no_size(tmp_path, edited):
+    """Neither does a line grow each time, nor does one line that was edited change the others."""
+    document, sizes = Document(Catalogue(), larger_edition(tmp_path)), []
+    for n in edited:
+        document, size = with_a_letter_more(document, n, tmp_path)
+        sizes.append(size)
+    assert len(set(sizes)) == 1
+    added = [edited.count(n) * "ก" for n in range(len(LINES))]
+    assert [item.text for item in lines_from_the_top(document)] == [line + more for line, more in zip(LINES, added)]
+
+
+def test_a_font_with_a_long_name_is_found(tmp_path):
+    """MuPDF cuts the name off after 31 bytes."""
+    path = make(tmp_path / "a.pdf", BUNDLED / "GoogleSansThaiLoopless-Bold.ttf", str, "GoogleSansThaiLoopless-Bold")
+    items = Document(Catalogue(), path).text_items(0)
+    assert [item.text for item in items] == LINES
+    assert items[0].lines[0][0].bold
+
+
 def test_slanted_text_keeps_its_size(tmp_path):
     document = Document(Catalogue())
     document.set_text(0, None, [[Run("รอบ 1", "Mitr", 16, italic=True)]], (60, 100))

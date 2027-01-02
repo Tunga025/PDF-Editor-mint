@@ -15,6 +15,7 @@ from fontTools.ttLib import TTFont
 from . import fonts, thai
 from .textitem import UNREADABLE
 
+LONGEST_NAME = 31   # bytes of a font's name that MuPDF keeps
 NO_WIDTH = 0.05     # ems; a real space is wider
 MOST_GLYPHS = 3000  # a font with more is not searched for an outline, as that would take long
 MOST_RESIZED = 1.4  # how much smaller or larger the same mark may be for another place
@@ -113,9 +114,26 @@ def _named(char, font, glyphs) -> list:
     return [{**char, "c": text[0]}] + [{**char, "c": letter, "bbox": end} for letter in text[1:]]
 
 
+def complete_font_names(data, page):
+    """Give the text the whole names of its fonts, so that a "Bold" at the end isn't lost."""
+    spans = [span for line in _lines(data) for span in line["spans"] if len(span["font"].encode()) >= LONGEST_NAME]
+    if not spans:
+        return
+    names = {font[3] for font in page.get_fonts(full=True)}
+    for span in spans:
+        whole = [name for name in names if _is_called(name, span["font"])]
+        if len(whole) == 1:
+            span["font"] = whole[0]
+
+
+def _is_called(name, shown) -> bool:
+    """Whether MuPDF shows a font of this name so. It cuts long names."""
+    return name.encode()[:LONGEST_NAME] == shown.encode()
+
+
 def _font_in_file(doc, page, name, catalogue):
     """The font that the file holds under this name, or None when it cannot be read or several have the name."""
-    found = {font[0] for font in page.get_fonts(full=True) if font[3] == name and font[2] == "Type0"}
+    found = {font[0] for font in page.get_fonts(full=True) if _is_called(font[3], name) and font[2] == "Type0"}
     if len(found) != 1:
         return None
     try:

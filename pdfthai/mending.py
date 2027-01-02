@@ -31,8 +31,13 @@ def extent(spans, dx, dy) -> tuple:
     return min(ends), max(ends)
 
 
+def is_own(font) -> bool:
+    """Whether this program has put the font of this name into the file."""
+    return bool(_OWN_FONT.match(font))
+
+
 def _is_own(row) -> bool:
-    return any(_OWN_FONT.match(span["font"]) for span in row["spans"])
+    return any(is_own(span["font"]) for span in row["spans"])
 
 
 def _neighbour(piece, rows, before):

@@ -17,7 +17,7 @@ from .additions import Additions
 from .signatures import SIGNATURE
 from .contentfilter import differs_outside, prepare, separate_annotations
 from .language import tr
-from .mending import extent, mended
+from .mending import extent, is_own, mended
 from .reader import PageText, search_pattern
 from .textitem import UNREADABLE, TextItem, Unit, around
 from .writer import Run, measure, wrap, write_lines
@@ -529,6 +529,7 @@ class Document:
         misread.with_circles(data)
         if misread.has_unnamed(data):
             misread.name_letters(data, self.doc, page, self.cat)
+        misread.complete_font_names(data, page)
         return data
 
     @staticmethod
@@ -569,7 +570,9 @@ class Document:
             dx, dy = row["dir"]
             for s in row["spans"]:
                 family, exact, bold, italic = self._style(s)
-                group = _font_group(s["font"])
+                if is_own(s["font"]):
+                    continue    # it is the very font that is written again
+                group = _edition(s["font"], exact)
                 if exact:
                     same_name.add(group)
                     if totals.get(group, (0.0, 0.0))[1] > ENOUGH_TO_TELL * s["size"]:
@@ -596,7 +599,7 @@ class Document:
                 missing.append(s["font"])
             c = s["color"]
             color = ((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255)
-            size = round(s["size"] * ratios.get(_font_group(s["font"]), 1.0), 1)
+            size = round(s["size"] * ratios.get(_edition(s["font"], exact), 1.0), 1)
             run = Run("".join(ch["c"] for ch in s["chars"]), family, size, color, bold, italic, s.get("underline", False))
             if runs and replace(runs[-1], text="") == replace(run, text=""):
                 runs[-1] = replace(runs[-1], text=runs[-1].text + run.text)
@@ -1333,6 +1336,11 @@ def _thai(ch):
 def _font_group(name):
     # Some programs scatter one typeface over many small, nameless Type 3 fonts.
     return "Type3" if name.startswith("Type3") else name.split("+")[-1]
+
+
+def _edition(name, exact) -> str:
+    """What fonts share one scale. Two of one name may be different editions, which their tags keep apart."""
+    return name if exact else _font_group(name)
 
 
 def _widen_sara_am(spans, dx, dy):
