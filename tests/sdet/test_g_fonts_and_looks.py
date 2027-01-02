@@ -155,7 +155,7 @@ def test_change_font(win, make, tmp_path):
     assert [i.text for i in again] == ["สวัสดีน้ำใจ"] and again[0].lines[0][0].family == "Kanit"
 
 
-@case(161, LOOK, "เปิดไฟล์ที่ใช้ TH Sarabun New ในเครื่องที่ไม่มีฟอนต์นั้น แล้วแก้ข้อความ", "ใช้ฟอนต์หน้าตาเดียวกันแทน ไม่เป็นกล่องสี่เหลี่ยม")
+@case(161, LOOK, "เปิดไฟล์ที่ใช้ TH Sarabun New ในเครื่องที่ไม่มีฟอนต์นั้น แล้วแก้ข้อความ", "ใช้ TH Sarabun New ที่มากับโปรแกรม ไม่เป็นกล่องสี่เหลี่ยม")
 def test_missing_font(cat, make, tmp_path):
     path = Path(make("a.pdf", ["เอกสารราชการ"]))
     with pymupdf.open(path) as doc:
@@ -167,7 +167,7 @@ def test_missing_font(cat, make, tmp_path):
         doc.save(tmp_path / "b.pdf")
     d = Document(cat, tmp_path / "b.pdf")
     it = item(d, "เอกสาร")
-    assert it.lines[0][0].family == "Sarabun"
+    assert it.lines[0][0].family == "TH Sarabun New"
     d.set_text(0, it, [[Run("แก้ที่นี่แล้ว", it.lines[0][0].family, 16)]], it.origin)
     d.save(tmp_path / "c.pdf")
     assert words(tmp_path / "c.pdf").strip() == "แก้ที่นี่แล้ว"

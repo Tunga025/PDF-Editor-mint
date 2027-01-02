@@ -5,13 +5,18 @@ Qt / PySide6         GNU LGPL 3.0
 Python               PSF License
 HarfBuzz/uharfbuzz   Apache 2.0
 fontTools            MIT
-ฟอนต์ไทย 34 แบบจาก Google Fonts    SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\fonts)
+ฟอนต์ไทย 35 แบบจาก Google Fonts    SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\fonts)
   Anuphan, Google Sans, Noto Sans Thai, Noto Sans Thai Looped, Noto Serif Thai และ Playpen Sans Thai
   แปลงจากฟอนต์แบบปรับน้ำหนักได้ เป็นตัวปกติและตัวหนา
 ฟอนต์ไทย 12 แบบจาก TLWG              GNU GPL 2 ขึ้นไป พร้อมข้อยกเว้นให้ฝังใน PDF ได้
   Garuda, Kinnari, Laksaman, Loma, Norasi, Purisa, Sawasdee, TlwgTypewriter, Tlwg Typist,
   Tlwg Typo, Umpush, Waree (ดูไฟล์ COPYRIGHT-TLWG และ GPL-2 ในโฟลเดอร์ app\fonts)
   ต้นฉบับ: https://linux.thai.net/pub/thailinux/software/fonts-tlwg
+ฟอนต์ราชการ 10 แบบ                 สัญญาอนุญาตของกรมทรัพย์สินทางปัญญาและ SIPA (ดูไฟล์ LICENSE-TH-national-fonts ในโฟลเดอร์ app\fonts)
+  TH SarabunPSK, TH Krub, TH Niramit AS, TH Kodchasal, TH K2D July8, TH Mali Grade 6, TH Chakra Petch,
+  TH Baijam, TH KoHo, TH Fah Kwang แจกจ่ายต่อได้ แต่ห้ามขายแยกต่างหาก
+ฟอนต์ TH Sarabun New                GNU GPL 2 ขึ้นไป พร้อมข้อยกเว้นให้ฝังใน PDF ได้
+  (ดูไฟล์ COPYRIGHT-THSarabunNew และ GPL-2 ในโฟลเดอร์ app\fonts)
 ฟอนต์ IBM Plex Sans Thai Looped, Allura SIL Open Font License 1.1 (ดูไฟล์ OFL ในโฟลเดอร์ app\data\ui)
 ฟอนต์ Anuphan (ใช้ในหน้าติดตั้ง) SIL Open Font License 1.1 (ดูไฟล์ Anuphan.txt)
 รายการคำภาษาไทย     PyThaiNLP

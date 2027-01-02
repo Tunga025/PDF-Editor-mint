@@ -67,6 +67,7 @@ class Shaped:
         return max((glyph.x + glyph.advance for glyph in self.glyphs), default=0.0)
 
 
+_THAI_LETTER = re.compile("[\u0e01-\u0e5b]")
 _TALL = "\u0e1b\u0e1d\u0e1f\u0e2c"
 
 
@@ -97,6 +98,8 @@ def shape(cat: fonts.Catalogue, runs: list[Run]) -> tuple[list[Shaped], float]:
             buf = hb.Buffer()
             buf.add_str(text)
             buf.guess_segment_properties()
+            if _THAI_LETTER.search(text):   # else a line that starts with an English letter gets no Thai rules
+                buf.script = "Thai"
             hb.shape(font, buf)
             k = run.size / upem
             glyphs, x = [], pen

@@ -697,6 +697,8 @@ _LOOK = {
     "ปิด": "Close",
     "มีอะไรใหม่ใน {}": "What's new in {}",
     "เปลี่ยนชื่อจาก {} เป็น {}": "Renamed from {} to {}",
+    "ฟอนต์ใหม่ 12 แบบ รวม TH Sarabun New และฟอนต์ราชการ": "12 new fonts, among them TH Sarabun New and the fonts of Thai government offices",
+    "วรรณยุกต์ไม่ทับสระอำ ในบรรทัดที่ขึ้นต้นด้วยอักษรอังกฤษ": "Thai marks stand right in lines that start with English letters",
     "ดูวิธีสนับสนุนผู้พัฒนาได้ที่ปุ่มรูปหัวใจ และอีเมลติดต่ออยู่ในหน้าการตั้งค่า": "The heart button shows how to support the maker. The contact email is in the settings",
     "ไฟล์ PDF มีไอคอนรูปหมากับแมว เมื่อเลือกโปรแกรมนี้เป็นตัวเปิดไฟล์ PDF": "PDF files have an icon with the dog and the cat when this program opens them by default",
     "หน้าตาใหม่ทั้งโปรแกรม ตัวหนังสือและปุ่มใหญ่ขึ้น": "A new look for the whole program, with larger text and buttons",

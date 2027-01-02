@@ -31,13 +31,16 @@ _TWINS = (("helvetica", _SANS), ("arial", _SANS), ("liberationsans", _SANS), ("a
           ("couriernew", _MONO), ("courier", _MONO), ("liberationmono", _MONO),
           ("calibri", ("Calibri", "Carlito")), ("carlito", ("Carlito", "Calibri")),
           ("cambria", ("Cambria", "Caladea")), ("caladea", ("Caladea", "Cambria")))
-# What to use in place of a Thai font that is not on this computer. The national fonts
-# (TH Sarabun New and the others) have a newer version of the same design in the program.
-_THAI_HEIRS = (("sarabun", "Sarabun"), ("kanit", "Kanit"), ("prompt", "Prompt"), ("mitr", "Mitr"),
+# What to use in place of a Thai font that is not on this computer. The fonts of the Charmonman family may
+# not be passed on, but the program has a newer version of the same design. The fonts of Microsoft Office
+# (Angsana, Cordia and the like) have small letters, as the national fonts do.
+_THAI_HEIRS = (("thsarabun", "TH SarabunPSK"), ("thniramit", "TH Niramit AS"),
+               ("sarabun", "Sarabun"), ("kanit", "Kanit"), ("prompt", "Prompt"), ("mitr", "Mitr"),
                ("krub", "Krub"), ("niramit", "Niramit"), ("kodchas", "Kodchasan"), ("k2d", "K2D"),
                ("chakrapetch", "Chakra Petch"), ("baijam", "Bai Jamjuree"), ("koho", "KoHo"),
                ("fahkwang", "Fahkwang"), ("charmonman", "Charmonman"), ("charm", "Charm"),
-               ("srisakdi", "Srisakdi"), ("thmali", "Mali"), ("angsana", "Kinnari"))
+               ("srisakdi", "Srisakdi"), ("thmali", "Mali"), ("angsana", "Kinnari"), ("eucrosia", "Kinnari"),
+               ("cordia", "TH Sarabun New"), ("browallia", "TH Sarabun New"))
 
 
 @dataclass(frozen=True)
@@ -126,7 +129,8 @@ def _read_faces(path: str) -> list[Face]:
             family = names.getDebugName(16) or family
             faces += [Face(family, weight >= BOLD, italic, path, i, thai, weight) for weight in _weights(f)]
             continue
-        faces.append(Face(family, bool(os2.fsSelection & 32), italic, path, i, thai))
+        bold = bool(os2.fsSelection & 32) or names.getDebugName(2) == "Bold"   # some national fonts lack the flag
+        faces.append(Face(family, bold, italic, path, i, thai))
     return faces
 
 
