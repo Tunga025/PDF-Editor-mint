@@ -1,23 +1,28 @@
-"""The first row of the window: which file is open, undo, redo and save."""
+"""The first row of the window: which file is open, undo, redo and save, and at the far end the way to support the maker."""
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
 
+from . import support
 from .fitting import ShortenedLabel
 from .icons import icon
+from .language import tr
 from .messages import NAME
 from .system import SYSTEM
 from .theme import px
 
 PROGRAM_ICON = Path(__file__).resolve().parent.parent / "data" / "icon.png"
 NARROW = 700        # below this width the buttons show only their pictures
+ROOMY = 1000        # below this width the name of the file needs the room of the words for support
 HEIGHT = 44
 
 
 class TitleRow(QWidget):
     """A plain row of widgets. Where the system allows it, it takes the place of the title bar."""
+
+    supportWanted = Signal()
 
     def __init__(self, undo, redo, save):
         super().__init__()
@@ -44,6 +49,9 @@ class TitleRow(QWidget):
         for button in self.buttons:
             self._row.addWidget(button)
         self._row.addStretch(4)
+        self.support = self._support_button()
+        self._row.addWidget(self.support)
+        self._row.addSpacing(px(14))
         self.setFixedHeight(px(HEIGHT))
 
     @staticmethod
@@ -55,15 +63,32 @@ class TitleRow(QWidget):
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         return button
 
+    def _support_button(self):
+        """Quieter than the buttons for the work on the file."""
+        button = QToolButton()
+        button.setObjectName("support")
+        button.setText(tr("สนับสนุนผู้พัฒนา"))
+        button.setToolTip(tr("สนับสนุนผู้พัฒนา"))
+        button.setIcon(icon("heart"))
+        button.setIconSize(QSize(px(17), px(17)))
+        button.setFixedHeight(px(32))
+        button.clicked.connect(lambda *_: self.supportWanted.emit())
+        return button
+
     def show_file(self, name, open_file):
         """Name the file in front. Without one there is nothing to undo or save."""
         self.name.setText(f"{name}  ·  {NAME}" if open_file else NAME)
         for button in self.buttons:
             button.setVisible(open_file)
+        self.support.setVisible(open_file and support.is_ready())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        style = Qt.ToolButtonStyle
-        words = style.ToolButtonTextBesideIcon if self.width() >= px(NARROW) else style.ToolButtonIconOnly
         for button in (self.undo, self.redo):
-            button.setToolButtonStyle(words)
+            self._show_words(button, self.width() >= px(NARROW))
+        self._show_words(self.support, self.width() >= px(ROOMY))
+
+    @staticmethod
+    def _show_words(button, there_is_room):
+        style = Qt.ToolButtonStyle
+        button.setToolButtonStyle(style.ToolButtonTextBesideIcon if there_is_room else style.ToolButtonIconOnly)

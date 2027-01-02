@@ -1,10 +1,12 @@
 """The ways to support the maker: hidden until they are ready, and then used as a person uses them."""
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QFileDialog, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
 
 from pdfthai import support
 from pdfthai.home import HomePage, Sidebar
+from pdfthai import worktabs
 from pdfthai.supportwindow import SupportWindow
 from test_ui import qt, win  # noqa: F401 (fixtures)
 
@@ -61,3 +63,28 @@ def test_code_is_saved(win, ready, tmp_path, monkeypatch):  # noqa: F811
 def test_saving_can_be_given_up(win, ready, monkeypatch):  # noqa: F811
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: ("", ""))
     button(SupportWindow(win), "บันทึกรูป QR").click()
+
+
+def test_it_is_at_hand_while_a_file_is_open(win):  # noqa: F811
+    heart = win.title_row.support
+    assert heart.isVisible()
+    win.show_home()
+    assert not heart.isVisible()  # the sidebar has it there
+
+
+def test_a_narrow_window_keeps_the_room_for_the_name_of_the_file(win):  # noqa: F811
+    for width, words in ((1300, Qt.ToolButtonStyle.ToolButtonTextBesideIcon), (820, Qt.ToolButtonStyle.ToolButtonIconOnly)):
+        win.resize(width, 700)
+        QApplication.processEvents()
+        assert win.title_row.support.toolButtonStyle() == words
+
+
+def test_typing_is_kept_when_it_is_opened(win, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(SupportWindow, "exec", lambda self: self.close())
+    win.open_tab(worktabs.EDIT)
+    win.view.select((0, win.document.text_items(0)[0]))
+    win.view.edit_selection()
+    win.view.editor.setPlainText("Kept")
+    win.title_row.support.click()
+    win.view.commit()
+    assert "Kept" in win.document.doc[0].get_text()

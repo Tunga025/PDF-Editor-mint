@@ -697,7 +697,7 @@ _LOOK = {
     "ปิด": "Close",
     "มีอะไรใหม่ใน {}": "What's new in {}",
     "เปลี่ยนชื่อจาก {} เป็น {}": "Renamed from {} to {}",
-    "ดูวิธีสนับสนุนผู้พัฒนาได้ที่เมนูใต้ไฟล์โปรด และอีเมลติดต่ออยู่ในหน้าการตั้งค่า": "See how to support the maker below Favorites. The contact email is in the settings",
+    "ดูวิธีสนับสนุนผู้พัฒนาได้ที่ปุ่มรูปหัวใจ และอีเมลติดต่ออยู่ในหน้าการตั้งค่า": "The heart button shows how to support the maker. The contact email is in the settings",
     "ไฟล์ PDF มีไอคอนรูปหมากับแมว เมื่อเลือกโปรแกรมนี้เป็นตัวเปิดไฟล์ PDF": "PDF files have an icon with the dog and the cat when this program opens them by default",
     "หน้าตาใหม่ทั้งโปรแกรม ตัวหนังสือและปุ่มใหญ่ขึ้น": "A new look for the whole program, with larger text and buttons",
     "แต่ละแท็บทำงานเดียว หาเครื่องมือได้ง่ายขึ้น": "Each tab does one job, so tools are easier to find",

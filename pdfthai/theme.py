@@ -53,6 +53,9 @@ QWidget#titleRow QToolButton { background: #ffffff; border: 1px solid LINE; bord
 QWidget#titleRow QToolButton:hover { border-color: RIM; background: CREAM; }
 QWidget#titleRow QToolButton:focus { border-color: DEEP; }
 QWidget#titleRow QToolButton:disabled { background: transparent; }
+QWidget#titleRow QToolButton#support { background: transparent; border-color: transparent; color: SOFT; }
+QWidget#titleRow QToolButton#support:hover { background: WASH; }
+QWidget#titleRow QToolButton#support:focus { border-color: DEEP; }
 QWidget#titleRow QToolButton#save { background: FIRE; border: 1px solid ORANGE; border-radius: SAVE_CORNERpx; color: #ffffff; font-weight: 600; padding: 3px 24px; }
 QWidget#titleRow QToolButton#save:hover { background: FIRE_LIT; }
 QWidget#titleRow QToolButton#save:focus { border-color: INK; }

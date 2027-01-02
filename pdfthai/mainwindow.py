@@ -196,6 +196,7 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.home)
         self.stack.addWidget(self._build_work_area())
+        self.title_row.supportWanted.connect(self.home.show_support)
         center = _column(self.title_row, self.tab_row, self.update_bar, self.stack)
         SYSTEM.join_title_row(self, self.title_row)
         return center
