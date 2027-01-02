@@ -10,7 +10,7 @@
 
 | ระบบ | เวอร์ชัน | ดาวน์โหลด |
 |---|---|---|
-| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.4.1 Demo | [.exe](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.1-demo.exe) หรือ [.zip](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.1-demo.zip) |
+| **สำหรับ Windows** 10 (รุ่น 1809 ขึ้นไป) และ 11 แบบ 64 บิต | 1.4.2 Demo | [.exe](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.2-demo.exe) หรือ [.zip](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.2-demo.zip) |
 | **สำหรับ macOS** 12 ขึ้นไป ทั้งชิป Intel และชิป M | [ดูที่ repo ของ macOS](https://github.com/Tunga025/M-T-Craft-PDF-macOS) | [หน้าดาวน์โหลดสำหรับ macOS](https://github.com/Tunga025/M-T-Craft-PDF-macOS) |
 
 **คู่มือใช้งานสำหรับ Windows** (1.4.0 Demo): [เปิดไฟล์ PDF](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Manual-1.4.0-TH.pdf)
@@ -99,7 +99,7 @@ Windows อาจเตือนเพราะโปรแกรมยังไ
 
 **M&T Craft PDF** is a free PDF editor for Windows with full Thai and English support. Edit text in place, edit scanned PDFs with built-in Thai and English OCR, type in table cells, merge and split files, sign, fill in forms, add a password or a watermark. Files stay on your computer. The program's menus can be switched to English.
 
-Needs Windows 10 (version 1809 or later) or Windows 11, 64-bit. [Download 1.4.1 Demo](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.1-demo.exe) (56 MB)
+Needs Windows 10 (version 1809 or later) or Windows 11, 64-bit. [Download 1.4.2 Demo](https://github.com/Tunga025/M-T-Craft-PDF/raw/download/MT-Craft-PDF-Setup-1.4.2-demo.exe) (56 MB)
 
 ## ชื่อเดิม
 
