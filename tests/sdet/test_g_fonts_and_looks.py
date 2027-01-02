@@ -61,13 +61,13 @@ def _chrome_sheet(faces, folder):
     return [whole.crop((0, n * ROW * SCALE, WIDE * SCALE, (n + 1) * ROW * SCALE)) for n in range(len(faces))]
 
 
-def program_rows(cat, styles, folder):
+def program_rows(cat, styles, folder, line=lambda family: HARD):
     d = Document(cat)
     out = []
     for n, (family, bold, italic) in enumerate(styles):
         if n:
             d.insert_blank(n)
-        d.set_text(n, None, [[Run(line_for(family), family, SIZE, bold=bold, italic=italic)]], (60, 100))
+        d.set_text(n, None, [[Run(line(family), family, SIZE, bold=bold, italic=italic)]], (60, 100))
     d.save(folder / "p.pdf")
     for n in range(len(styles)):
         sheet = seen(folder / "p.pdf", n, SCALE).convert("L")
@@ -94,7 +94,7 @@ def unlike(a, b):
 
 
 def compare(cat, styles, folder):
-    mine = program_rows(cat, styles, folder)
+    mine = program_rows(cat, styles, folder, line_for)
     chrome = chrome_rows([cat.face(*s) for s in styles], folder)
     bad = {}
     for style, a, b in zip(styles, mine, chrome):
@@ -123,7 +123,7 @@ def test_marks_styled(tmp_path):
 def test_copy(tmp_path):
     cat = Catalogue()
     program_rows(cat, [(f, False, False) for f in FAMILIES], tmp_path)
-    bad = [f for n, f in enumerate(FAMILIES) if words(tmp_path / "p.pdf", n).strip() != line_for(f)]
+    bad = [f for n, f in enumerate(FAMILIES) if words(tmp_path / "p.pdf", n).strip() != HARD]
     assert not bad, bad
 
 
