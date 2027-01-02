@@ -581,10 +581,11 @@ Section
 
   ; Offer the program under "Open with"; the default PDF program is left alone.
   WriteRegStr HKCU "Software\Classes\PDFThai.Document" "" "เอกสาร PDF"
-  WriteRegStr HKCU "Software\Classes\PDFThai.Document\DefaultIcon" "" "$INSTDIR\PDFThai.exe,0"
+  WriteRegStr HKCU "Software\Classes\PDFThai.Document\DefaultIcon" "" "$INSTDIR\PDFThai.exe,1"
   WriteRegStr HKCU "Software\Classes\PDFThai.Document\shell\open\command" "" '"$INSTDIR\PDFThai.exe" "%1"'
   WriteRegStr HKCU "Software\Classes\.pdf\OpenWithProgids" "PDFThai.Document" ""
   WriteRegStr HKCU "Software\Classes\Applications\PDFThai.exe" "FriendlyAppName" "${APP}"
+  WriteRegStr HKCU "Software\Classes\Applications\PDFThai.exe\DefaultIcon" "" "$INSTDIR\PDFThai.exe,1"
   WriteRegStr HKCU "Software\Classes\Applications\PDFThai.exe\shell\open\command" "" '"$INSTDIR\PDFThai.exe" "%1"'
 
   ; Lets Windows list the program under Settings > Default apps.

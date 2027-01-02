@@ -1079,7 +1079,8 @@ class MainWindow(QMainWindow):
         The system's own full screen, such as the green button of a Mac, keeps all tools: it is only a larger window.
         """
         on = self._shows_only_page = not self._shows_only_page
-        self.showFullScreen() if on else self.showNormal()
+        whole_screen = Qt.WindowState.WindowFullScreen
+        self.setWindowState(self.windowState() | whole_screen if on else self.windowState() & ~whole_screen)  # a maximised window stays so
         if on and self.tab == worktabs.PAGES:
             self.open_tab(worktabs.VIEW)
         if on:

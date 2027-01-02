@@ -460,3 +460,30 @@ def test_undo_while_a_field_is_open(form):
     assert form.view.field and value() == "one"
     form.undo()
     assert not form.view.field and value() == fields[0].value
+
+
+@pytest.mark.parametrize("turned", (0, 90, 180, 270))
+def test_links_between_turned_pages_lead_to_the_same_spot_in_a_new_file(win, tmp_path, turned):  # noqa: F811
+    pdf = pymupdf.open()
+    pages = [pdf.new_page(), pdf.new_page()]
+    pdf[0].insert_link({"kind": pymupdf.LINK_GOTO, "page": 1, "to": pymupdf.Point(50, 300), "from": pymupdf.Rect(60, 60, 240, 90)})
+    for number in range(len(pages)):
+        pdf[number].set_rotation(turned)
+    pdf.save(tmp_path / "a.pdf")
+    win.load(str(tmp_path / "a.pdf"))
+    win.document.extract_pages([0, 1], tmp_path / "b.pdf")
+
+    def target(path):
+        with pymupdf.open(path) as file:
+            [link] = file[0].get_links()
+            return tuple(link["to"])
+    assert target(tmp_path / "b.pdf") == pytest.approx(target(tmp_path / "a.pdf"), abs=0.5)
+
+
+def test_a_maximised_window_is_maximised_after_full_screen(five):  # noqa: F811
+    five.showMaximized()
+    five.a_full.trigger()
+    assert five.isFullScreen()
+    five.a_full.trigger()
+    assert five.isMaximized() and not five.isFullScreen()
+    five.showNormal()
