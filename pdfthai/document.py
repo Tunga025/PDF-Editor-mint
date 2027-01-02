@@ -29,6 +29,8 @@ SMALL_VIEW = 1500           # dots; a page with such a picture is never drawn wi
 RAISED = 0.4     # in ems; how far marks may stand from the baseline of their letters
 LETTER = 0.7     # in ems; about the width of a wide letter
 CELL_GAP = 0.22  # in ems; wider gaps without a space separate table cells
+ENOUGH_TO_TELL = 40    # widths of text in ems after which the size of a font with a known name is clear
+OTHER_EDITION = 0.15   # how much wider or narrower letters have to be to come from another edition of a font
 
 pymupdf.TOOLS.mupdf_display_errors(False)
 pymupdf.TOOLS.mupdf_display_warnings(False)
@@ -558,14 +560,21 @@ class Document:
         return family, exact, bold, italic
 
     def _size_ratios(self, rows):
-        """Scale for each unavailable font so its replacement takes the same width."""
-        totals = {}
+        """Scale for each font so that the one written in its place takes the same width.
+
+        A font of the same name needs it only when it is another edition: the web edition of TH Sarabun New
+        has letters half as large again.
+        """
+        totals, same_name = {}, set()
         for row in rows:
             dx, dy = row["dir"]
             for s in row["spans"]:
                 family, exact, bold, italic = self._style(s)
+                group = _font_group(s["font"])
                 if exact:
-                    continue
+                    same_name.add(group)
+                    if totals.get(group, (0.0, 0.0))[1] > ENOUGH_TO_TELL * s["size"]:
+                        continue
                 text, real = "", 0.0
                 for c in s["chars"]:
                     if c["bbox"] and c["c"].strip():
@@ -574,10 +583,11 @@ class Document:
                         real += x1 - x0 if abs(dx) >= abs(dy) else y1 - y0
                 text = thai.normalize(text)
                 if text:
-                    got = totals.setdefault(_font_group(s["font"]), [0.0, 0.0])
+                    got = totals.setdefault(group, [0.0, 0.0])
                     got[0] += real
                     got[1] += measure(self.cat, [Run(text, family, s["size"], bold=bold, italic=italic)])
-        return {f: min(1.6, max(0.5, a / b)) for f, (a, b) in totals.items() if a > 0 and b > 0}
+        ratios = {f: min(1.6, max(0.5, a / b)) for f, (a, b) in totals.items() if a > 0 and b > 0}
+        return {f: ratio for f, ratio in ratios.items() if f not in same_name or abs(ratio - 1) > OTHER_EDITION}
 
     def _runs(self, spans, ratios):
         runs, missing = [], []

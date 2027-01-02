@@ -6,6 +6,7 @@ import pymupdf
 import pytest
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.scaleUpem import scale_upem
 
 from pdfthai import thai
 from pdfthai.document import Document, UnknownLetters
@@ -116,6 +117,17 @@ def test_an_edit_keeps_the_marks_of_the_line(tmp_path, win):  # noqa: F811
         document.set_text(0, item, [[Run(item.text + " X", "TH Sarabun New", 20)]], item.origin)
         document.save(tmp_path / f"{n}-after.pdf")
         assert Document(Catalogue(), tmp_path / f"{n}-after.pdf").text_items(0)[3].text == LINES[3] + " X"
+
+
+@pytest.mark.parametrize("larger", [1, 1.5])
+def test_text_from_a_larger_edition_of_a_font_keeps_its_size(tmp_path, larger):
+    """The web edition of TH Sarabun New has letters half as large again as the usual one."""
+    font = TTFont(SARABUN_NEW)
+    scale_upem(font, round(font["head"].unitsPerEm * larger))
+    font["head"].unitsPerEm = 1000
+    font.save(tmp_path / "edition.ttf")
+    document = Document(Catalogue(), make(tmp_path / "a.pdf", tmp_path / "edition.ttf", str))
+    assert document.text_items(0)[0].lines[0][0].size == pytest.approx(20 * larger, rel=0.03)
 
 
 def without_marks(letter):
