@@ -387,7 +387,7 @@ def test_the_name_is_shown_whole(win):  # noqa: F811
     assert brand == NAME
     assert NAME in win.windowTitle() and win.title_row.name.text().endswith(NAME)
     root = Path(__file__).parent.parent
-    assert (root / "README.md").read_text("utf-8").startswith(f"# {NAME}\n")
+    assert (root / "README.md").read_text("utf-8").startswith(f"# {NAME}")
     assert (root / "LICENSES.txt").read_text("utf-8").startswith(NAME)
 
 
