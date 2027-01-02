@@ -41,16 +41,11 @@ def at_size(picture, size) -> Image.Image:
     return icon
 
 
-def with_few_colors(icon) -> Image.Image:
-    """Takes much less room, which is scarce in the file for the Mac."""
-    return icon.quantize(256, Image.Quantize.FASTOCTREE)
-
-
 def save_icons(folder):
     picture = Image.open(PICTURE).convert("RGBA")
     for_windows = [at_size(picture, size) for size in reversed(WINDOWS_SIZES)]
     for_windows[0].save(folder / "document.ico", sizes=[icon.size for icon in for_windows], append_images=for_windows[1:])
-    for_mac = [with_few_colors(at_size(picture, size)) for size in reversed(MAC_SIZES)]
+    for_mac = [at_size(picture, size) for size in reversed(MAC_SIZES)]
     for_mac[0].save(folder / "document.icns", append_images=for_mac[1:])
 
 
